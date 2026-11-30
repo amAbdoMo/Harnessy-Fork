@@ -1,4 +1,5 @@
 import { uuidv4 } from "../../lib/uuid";
+import { HAS_HARNESSY_BRAND } from "../../components/brandAssets";
 import { ThreadUndoNotice } from "./ThreadUndoNotice";
 import { use } from "react";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
@@ -164,7 +165,7 @@ export function HomeRouteScreen() {
     <AndroidHomeFabLayout onStartNewTask={startNewTask}>
       <>
         <WorkspaceListHeader
-          accessibilityLabel={gt("T3 Code, Threads")}
+          accessibilityLabel={HAS_HARNESSY_BRAND ? gt("Harnessy, Threads") : gt("T3 Code, Threads")}
           onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
           search={{
             value: searchQuery,

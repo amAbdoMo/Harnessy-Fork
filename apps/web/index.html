@@ -686,8 +686,11 @@
     <script>
       // Desktop's preload injects branding before page scripts. Titling before the <title> below
       // parses keeps Electron from reporting the web build's channel to the window first.
-      const desktopDisplayName = window.desktopBridge?.getAppBranding?.()?.displayName;
-      if (desktopDisplayName) document.title = desktopDisplayName;
+      const desktopBranding = window.desktopBridge?.getAppBranding?.();
+      if (desktopBranding?.displayName) document.title = desktopBranding.displayName;
+      if (desktopBranding?.baseName === "Harnessy") {
+        document.querySelector('link[rel="icon"]')?.setAttribute("href", "/harnessy-mark.png");
+      }
     </script>
     <!-- vite.config.ts stamps the web build's channel into this title. -->
     <title>T3 Code</title>
@@ -702,6 +705,14 @@
       </div>
     </div>
     <script>
+      if (desktopBranding?.baseName === "Harnessy") {
+        document
+          .getElementById("boot-shell-card")
+          ?.setAttribute("aria-label", "Harnessy splash screen");
+        const bootLogo = document.getElementById("boot-shell-logo");
+        bootLogo?.setAttribute("src", "/harnessy-mark.png");
+        bootLogo?.setAttribute("alt", "Harnessy");
+      }
       const migrationLabel = document.getElementById("boot-shell-progress");
       const readMigrationProgress = window.desktopBridge?.getDatabaseMigrationProgress;
       if (readMigrationProgress && migrationLabel) {

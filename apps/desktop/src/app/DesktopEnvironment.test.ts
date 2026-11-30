@@ -71,6 +71,7 @@ describe("DesktopEnvironment", () => {
       assert.equal(environment.baseDir, "/Users/alice/AppData/Roaming/T3 Workbench/data");
       assert.equal(environment.stateDir, "/Users/alice/AppData/Roaming/T3 Workbench/data/userdata");
       assert.equal(environment.appUserModelId, "io.github.t3workbench.preview");
+      assert.equal(environment.displayName, "Harnessy");
     }),
   );
 

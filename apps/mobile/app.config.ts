@@ -57,13 +57,13 @@ const PREVIEW_ASSETS = {
   appIcon: "./assets/workbench-icon.png",
   iosIcon: "./assets/workbench-icon.png",
   splashIcon: "./assets/workbench-icon.png",
-  androidAdaptiveForeground: "./assets/workbench-mark.png",
-  androidAdaptiveBackgroundColor: "#12263D",
+  androidAdaptiveForeground: "./assets/workbench-icon.png",
+  androidAdaptiveBackgroundColor: "#0b5970",
   androidAdaptiveBackgroundImage: undefined,
   androidSplashIcon: "./assets/workbench-icon.png",
   androidMonochromeIcon: "./assets/workbench-mark.png",
   androidNotificationIcon: "./assets/workbench-mark.png",
-  androidNotificationColor: "#12263D",
+  androidNotificationColor: "#0b5970",
 } as const;
 
 const RELEASE_ASSETS = {
@@ -89,7 +89,7 @@ const VARIANT_CONFIG = {
     assets: DEVELOPMENT_ASSETS,
   },
   preview: {
-    appName: "T3 Workbench",
+    appName: "Harnessy",
     scheme: "t3-workbench",
     iosBundleIdentifier: "io.github.t3workbench.preview",
     androidPackage: "io.github.t3workbench.preview",
@@ -311,6 +311,7 @@ const config: ExpoConfig = {
   android: {
     icon: variant.assets.appIcon,
     package: variant.androidPackage,
+    ...(APP_VARIANT === "preview" ? { versionCode: 2 } : {}),
     ...(repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE
       ? { googleServicesFile: repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE }
       : {}),

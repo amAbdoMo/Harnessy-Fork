@@ -86,7 +86,8 @@ export class DesktopEnvironment extends Context.Service<
   }
 >()("@t3tools/desktop/app/DesktopEnvironment") {}
 
-const APP_BASE_NAME = "T3 Workbench";
+const APP_BASE_NAME = "Harnessy";
+const WINDOWS_PROFILE_DIRECTORY = "T3 Workbench";
 
 function resolveDesktopAppStageLabel(input: {
   readonly isDevelopment: boolean;
@@ -107,7 +108,7 @@ export function resolveDesktopAppBranding(input: {
   return {
     baseName: APP_BASE_NAME,
     stageLabel,
-    displayName: `${APP_BASE_NAME} (${stageLabel})`,
+    displayName: APP_BASE_NAME,
   };
 }
 
@@ -155,7 +156,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
           Option.getOrElse(config.appDataDirectory, () =>
             path.join(homeDirectory, "AppData", "Roaming"),
           ),
-          APP_BASE_NAME,
+          WINDOWS_PROFILE_DIRECTORY,
         )
       : input.platform === "darwin"
         ? path.join(homeDirectory, "Library", "Application Support")
