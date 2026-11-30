@@ -537,8 +537,14 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
     clientSession.client.browser ?? null,
     clientSession.client.ipAddress ?? null,
   ].filter((value): value is string => value !== null);
+  const savedLabel = clientSession.client.label;
+  // Saved sessions and peer links can retain their original automatic labels.
+  const clientLabel = savedLabel?.replace(
+    /^T3 Code(?= (?:Mobile|Desktop|client)$| · )/,
+    "Harnessy",
+  );
   const primaryLabel =
-    clientSession.client.label ??
+    clientLabel ??
     ([clientSession.client.os, clientSession.client.browser].filter(Boolean).join(" · ") ||
       clientSession.subject);
 

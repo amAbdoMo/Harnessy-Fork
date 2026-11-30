@@ -7,8 +7,8 @@
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <meta name="theme-color" content="#000000" />
-    <link rel="icon" href="/favicon.ico" sizes="48x48" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" href="/harnessy-mark.png" sizes="64x64" />
+    <link rel="apple-touch-icon" href="/harnessy-app-192.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <script>
       (() => {
@@ -688,31 +688,20 @@
       // parses keeps Electron from reporting the web build's channel to the window first.
       const desktopBranding = window.desktopBridge?.getAppBranding?.();
       if (desktopBranding?.displayName) document.title = desktopBranding.displayName;
-      if (desktopBranding?.baseName === "Harnessy") {
-        document.querySelector('link[rel="icon"]')?.setAttribute("href", "/harnessy-mark.png");
-      }
     </script>
     <!-- vite.config.ts stamps the web build's channel into this title. -->
-    <title>T3 Code</title>
+    <title>Harnessy</title>
   </head>
   <body>
     <div id="root">
       <div id="boot-shell">
-        <div id="boot-shell-card" aria-label="T3 Code splash screen">
-          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="T3 Code" />
+        <div id="boot-shell-card" aria-label="Harnessy splash screen">
+          <img id="boot-shell-logo" src="/harnessy-app-192.png" alt="Harnessy" />
           <p id="boot-shell-progress" role="status" aria-live="polite"></p>
         </div>
       </div>
     </div>
     <script>
-      if (desktopBranding?.baseName === "Harnessy") {
-        document
-          .getElementById("boot-shell-card")
-          ?.setAttribute("aria-label", "Harnessy splash screen");
-        const bootLogo = document.getElementById("boot-shell-logo");
-        bootLogo?.setAttribute("src", "/harnessy-mark.png");
-        bootLogo?.setAttribute("alt", "Harnessy");
-      }
       const migrationLabel = document.getElementById("boot-shell-progress");
       const readMigrationProgress = window.desktopBridge?.getDatabaseMigrationProgress;
       if (readMigrationProgress && migrationLabel) {
