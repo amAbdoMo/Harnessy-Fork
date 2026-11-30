@@ -53,4 +53,7 @@ it("isolates the Workbench preview identity and updates", async () => {
   expect(config.android?.package).toBe("io.github.t3workbench.preview");
   expect(config.android?.intentFilters).toEqual([]);
   expect(config.updates).toEqual({ enabled: false });
+  expect(config.owner).toBeUndefined();
+  expect(config.extra?.eas.projectId).toBe("549a1c3c-5068-400c-b45b-9a6d29784179");
+  expect(config.extra?.eas.observe.endpointUrl).toBe("https://observe.invalid");
 });

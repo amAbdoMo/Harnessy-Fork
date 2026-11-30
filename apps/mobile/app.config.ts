@@ -18,6 +18,8 @@ const runtimeVersionPolicy =
 
 const personalTeamBundleIdentifier = repoEnv.T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID?.trim();
 const IOS_BUNDLE_IDENTIFIER_PATTERN = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
+// Expo Observe requires a manifest project ID at startup, even with dispatch disabled.
+const WORKBENCH_LOCAL_PROJECT_ID = "549a1c3c-5068-400c-b45b-9a6d29784179";
 
 // Compiled into the native project. Without a relay, Observe's native side could dispatch to
 // Expo's own ingest before observe.ts turns it off; `.invalid` never resolves (RFC 6761).
@@ -517,7 +519,10 @@ const config: ExpoConfig = {
       tracesToken: repoEnv.EXPO_PUBLIC_OTLP_TRACES_TOKEN ?? null,
     },
     eas: {
-      ...(APP_VARIANT === "preview" ? {} : { projectId: "d763fcb8-d37c-41ea-a773-b54a0ab4a454" }),
+      projectId:
+        APP_VARIANT === "preview"
+          ? WORKBENCH_LOCAL_PROJECT_ID
+          : "d763fcb8-d37c-41ea-a773-b54a0ab4a454",
       observe: { endpointUrl: observeEndpointUrl },
     },
   },
