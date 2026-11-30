@@ -3,6 +3,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   EnvironmentHttpApi,
+  FORK_ANDROID_UPDATE_PATH,
 } from "@t3tools/contracts";
 import { isDevProxiedPath } from "@t3tools/shared/devProxy";
 import {
@@ -70,6 +71,7 @@ import {
   MCP_HTTP_PATH,
 } from "./httpCors.ts";
 import { requestUrl } from "./requestUrl.ts";
+import { serveForkAndroidUpdate } from "./forkAndroidUpdate.ts";
 
 const OTLP_TRACES_PROXY_PATH = "/api/observability/v1/traces";
 const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "::1", "localhost"]);
@@ -391,6 +393,18 @@ const authenticateRawRouteWithScope =
       return yield* failEnvironmentScopeRequired(scope);
     }
   });
+
+export const layerForkAndroidUpdateRoute = HttpRouter.add(
+  "GET",
+  `${FORK_ANDROID_UPDATE_PATH}/*`,
+  Effect.gen(function* () {
+    yield* authenticateRawRouteWithScope(AuthOrchestrationReadScope);
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const url = requestUrl(request);
+    if (Option.isNone(url)) return HttpServerResponse.empty({ status: 400 });
+    return yield* serveForkAndroidUpdate(url.value.pathname);
+  }),
+);
 
 export const layerServerEnvironmentHttpApi = HttpApiBuilder.group(
   EnvironmentHttpApi,

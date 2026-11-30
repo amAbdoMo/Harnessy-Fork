@@ -12,6 +12,7 @@ import androidx.annotation.RequiresApi
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import expo.modules.kotlin.Promise
+import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -20,10 +21,39 @@ import java.net.URI
 
 class T3NativeControlsModule : Module() {
   private var filePreviewPromise: Promise? = null
+  private val forkUpdates = ForkAndroidUpdates()
 
   @Suppress("TooGenericExceptionCaught") // Clear the pending promise before rethrowing.
   override fun definition() = ModuleDefinition {
     Name("T3NativeControls")
+
+    Events("forkUpdateInstalling")
+
+    Function("getForkUpdateAbi") {
+      appContext.reactContext?.let(forkUpdates::abi)
+    }
+
+    Function("canInstallForkUpdate") {
+      appContext.reactContext?.let(forkUpdates::canInstall) ?: false
+    }
+
+    AsyncFunction("openForkUpdatePermission") {
+      val activity = appContext.currentActivity ?: error("The app is not active.")
+      forkUpdates.openInstallSettings(activity)
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("checkForkUpdate") Coroutine { url: String, headers: Map<String, String> ->
+      val context = appContext.reactContext ?: error("The app is not active.")
+      forkUpdates.check(context, url, headers)
+    }
+
+    AsyncFunction("installForkUpdate") Coroutine {
+      url: String, headers: Map<String, String>, version: Int, bytes: Int, sha256: String ->
+      val context = appContext.reactContext ?: error("The app is not active.")
+      forkUpdates.install(context, { appContext.currentActivity }, url, headers, version, bytes, sha256) {
+        sendEvent("forkUpdateInstalling")
+      }
+    }
 
     // React Native sets this once, at launch, from the system theme rather than the app's.
     AsyncFunction("setNavigationBarStyle") { light: Boolean ->

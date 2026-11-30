@@ -20,6 +20,7 @@ import {
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsScreen } from "./components/SettingsScreen";
+import { ForkAndroidUpdateRows } from "./ForkAndroidUpdateRows";
 
 export function SettingsAboutRouteScreen() {
   const gt = useGT();
@@ -153,6 +154,7 @@ function AppSettingsSection() {
       ) : (
         versionRow
       )}
+      <ForkAndroidUpdateRows />
     </SettingsSection>
   );
 }

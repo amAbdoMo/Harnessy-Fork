@@ -5939,5 +5939,16 @@
   "147c5de729a54fbb": "Send to a Harnessy thread",
   "8dfaf78ac9e8ca5c": "Wait for a Harnessy thread",
   "af279f4e47d214a2": "Interrupt a Harnessy thread",
-  "751c8c1d01b17f92": "Update Harnessy thread metadata"
+  "751c8c1d01b17f92": "Update Harnessy thread metadata",
+  "fc49f1abc13cedb3": "Connect to Harnessy on Windows",
+  "d1b0e1f12e8570b7": "Connect to your paired Windows app to check for updates.",
+  "116a21f6cc215e5f": "Update check failed",
+  "c677e0f07b0228ec": "Check that the paired Windows app is running and supports Android updates.",
+  "92dbaa3498dd73af": "Allow Harnessy to install updates",
+  "d690841463268295": "Allow installs from Harnessy in Android settings, then return and tap Update again.",
+  "15d2b59ed458aea3": "Open Android settings",
+  "f90263a74ca4adfb": "Android could not open installation settings.",
+  "53852ed782dd803c": "The update could not be verified or installed. Check for updates again.",
+  "093e7834f0d07e3a": "No newer Android build is available.",
+  "e2f4b677b552b46a": "Build {version} · {size} MB"
 }
