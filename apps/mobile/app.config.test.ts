@@ -28,7 +28,6 @@ it.each(["prod", ""])("rejects APP_VARIANT=%j before selecting production IDs", 
 it.each([
   [undefined, "com.t3tools.t3code"],
   ["development", "com.t3tools.t3code.dev"],
-  ["preview", "com.t3tools.t3code.preview"],
   ["production", "com.t3tools.t3code"],
 ])("keeps the iOS and Android identifiers for APP_VARIANT=%j", async (value, identifier) => {
   const config = await loadConfig(value);
@@ -44,4 +43,14 @@ it.each([
     { scheme: "https", host, pathPrefix: "/threads/" },
   ]);
   expect(assetLinks.map((link) => link.target.package_name)).toContain(identifier);
+});
+
+it("isolates the Workbench preview identity and updates", async () => {
+  const config = await loadConfig("preview");
+  expect(config.name).toBe("T3 Workbench");
+  expect(config.scheme).toBe("t3-workbench");
+  expect(config.ios?.bundleIdentifier).toBe("io.github.t3workbench.preview");
+  expect(config.android?.package).toBe("io.github.t3workbench.preview");
+  expect(config.android?.intentFilters).toEqual([]);
+  expect(config.updates).toEqual({ enabled: false });
 });

@@ -60,6 +60,20 @@ describe("DesktopEnvironment", () => {
     }),
   );
 
+  it.effect("keeps the Windows fork separate from official app data", () =>
+    Effect.gen(function* () {
+      const environment = yield* makeEnvironment(
+        { platform: "win32", isPackaged: true },
+        { APPDATA: "/Users/alice/AppData/Roaming" },
+      );
+
+      assert.equal(environment.appDataDirectory, "/Users/alice/AppData/Roaming/T3 Workbench");
+      assert.equal(environment.baseDir, "/Users/alice/AppData/Roaming/T3 Workbench/data");
+      assert.equal(environment.stateDir, "/Users/alice/AppData/Roaming/T3 Workbench/data/userdata");
+      assert.equal(environment.appUserModelId, "io.github.t3workbench.preview");
+    }),
+  );
+
   it.effect("keeps implicit development state separate from production state", () =>
     Effect.gen(function* () {
       const development = yield* makeEnvironment(

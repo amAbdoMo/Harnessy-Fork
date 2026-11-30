@@ -79,6 +79,15 @@ function resolveSourceTreeIconPath(
   ext: keyof DesktopIconPaths,
 ): string | undefined {
   if (environment.isPackaged || ext === "icns") return undefined;
+  if (environment.platform === "win32" && ext === "ico") {
+    return environment.path.join(
+      environment.rootDir,
+      "apps",
+      "desktop",
+      "resources",
+      "workbench.ico",
+    );
+  }
   const brand = environment.isDevelopment ? "dev" : "prod";
   const fileNames = sourceTreeIconFileNames[brand];
   const fileName =

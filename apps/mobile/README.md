@@ -11,7 +11,7 @@
 This app has three variants:
 
 - `development`: Expo dev client, installable side-by-side as `T3 Code Dev`
-- `preview`: persistent internal preview build, installable side-by-side as `T3 Code Preview`
+- `preview`: local fork build, installable side-by-side as `T3 Workbench`. It uses its own app ID and does not receive upstream Expo updates.
 - `production`: store/release build as `T3 Code`
 
 Run commands from `apps/mobile`.
