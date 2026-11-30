@@ -7,8 +7,8 @@ function resolveLoopbackAuthorizationStage(): LoopbackAuthorizationStage {
 }
 
 const stageBrands = {
-  dev: "T3 Code (Dev)",
-  nightly: "T3 Code (Nightly)",
+  dev: "Harnessy (Dev)",
+  nightly: "Harnessy (Nightly)",
   latest: "Harnessy",
 } as const satisfies Record<LoopbackAuthorizationStage, string>;
 

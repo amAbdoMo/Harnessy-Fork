@@ -1,3 +1,5 @@
+export const MOBILE_BRAND_NAME = "Harnessy";
+
 export type MobileStageLabel = "Beta" | "Dev" | "Nightly";
 
 export function resolveMobileStageLabel(appVariant: unknown): MobileStageLabel {

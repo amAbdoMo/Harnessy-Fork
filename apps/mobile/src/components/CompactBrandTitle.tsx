@@ -1,3 +1,4 @@
+import { MOBILE_BRAND_NAME } from "../lib/mobileBranding";
 import { NATIVE_WORKSPACE_COLUMNS_SUPPORTED } from "../native/NativeWorkspaceColumns";
 import Constants from "expo-constants";
 import { Image } from "expo-image";
@@ -6,14 +7,12 @@ import { useState } from "react";
 import { Platform, View } from "react-native";
 
 import { AppText as Text } from "./ui/AppText";
-import { T3Wordmark } from "./T3Wordmark";
-import { HAS_HARNESSY_BRAND, MOBILE_BRAND_MARK_SOURCE, MOBILE_BRAND_NAME } from "./brandAssets";
+import { MOBILE_BRAND_MARK_SOURCE } from "./brandAssets";
 import { IPAD_HOME_TITLE_OFFSET } from "../lib/layoutMetrics";
 import { resolveMobileStageLabel } from "../lib/mobileBranding";
 import { useAndroidControlSizing } from "./ui/useAndroidControlSizing";
 
 const BRAND_MAX_FONT_SCALE = 1.4;
-const WORDMARK_SUFFIX = "Code";
 
 export function brandTitleOffset(): number {
   if (Platform.OS !== "ios") return 0;
@@ -36,7 +35,7 @@ export function CompactBrandTitle(
   // Measured only while the badge shows, so hiding it does not make it look like it fits.
   const [fullWidth, setFullWidth] = useState<number | null>(null);
   const showStage =
-    !HAS_HARNESSY_BRAND &&
+    Constants.expoConfig?.extra?.appVariant !== "preview" &&
     (!props.fit || availableWidth === null || fullWidth === null || fullWidth <= availableWidth);
 
   const title = (
@@ -45,10 +44,7 @@ export function CompactBrandTitle(
         props.fit && showStage ? (event) => setFullWidth(event.nativeEvent.layout.width) : undefined
       }
       aria-level={1}
-      accessibilityLabel={
-        props.accessibilityLabel ??
-        (HAS_HARNESSY_BRAND ? gt("Harnessy, Threads") : gt("T3 Code, Threads"))
-      }
+      accessibilityLabel={props.accessibilityLabel ?? gt("Harnessy, Threads")}
       accessible
       role="heading"
       className="flex-row items-center gap-1.5"
@@ -58,26 +54,15 @@ export function CompactBrandTitle(
         props.fit && { flexShrink: 0 },
       ]}
     >
-      {HAS_HARNESSY_BRAND ? (
-        <Image
-          source={MOBILE_BRAND_MARK_SOURCE}
-          style={{ width: 23 * scale, height: 23 * scale }}
-        />
-      ) : (
-        <T3Wordmark colorClassName="accent-icon" height={Math.round(15 * scale)} />
-      )}
+      <Image source={MOBILE_BRAND_MARK_SOURCE} style={{ width: 23 * scale, height: 23 * scale }} />
       {/* A logo beside a fixed-size wordmark: it may grow with Dynamic Type, not crowd the bar. */}
       <Text
         allowFontScaling={props.allowFontScaling}
         maxFontSizeMultiplier={BRAND_MAX_FONT_SCALE}
-        className={
-          HAS_HARNESSY_BRAND
-            ? "font-t3-bold text-foreground"
-            : "font-t3-medium text-foreground-muted"
-        }
+        className="font-t3-bold text-foreground"
         style={{ fontSize: 21 * scale, letterSpacing: -0.5 * scale }}
       >
-        {HAS_HARNESSY_BRAND ? MOBILE_BRAND_NAME : WORDMARK_SUFFIX}
+        {MOBILE_BRAND_NAME}
       </Text>
       {showStage ? (
         <View

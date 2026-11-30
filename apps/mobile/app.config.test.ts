@@ -53,6 +53,7 @@ it("isolates the Workbench preview identity and updates", async () => {
   expect(config.scheme).toBe("t3-workbench");
   expect(config.ios?.bundleIdentifier).toBe("io.github.t3workbench.preview");
   expect(config.android?.package).toBe("io.github.t3workbench.preview");
+  expect(config.android?.versionCode).toBe(3);
   expect(config.android?.intentFilters).toEqual([]);
   expect(config.updates).toEqual({ enabled: false });
   expect(config.owner).toBeUndefined();

@@ -4,21 +4,13 @@ import {
   type UserProfileCustomPage,
   UserProfileView,
 } from "@clerk/expo/native-components";
+import { useGT } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { T3ConnectProfilePage } from "../cloud/T3ConnectProfilePage";
-
-const USER_PROFILE_CUSTOM_PAGES = [
-  {
-    path: "t3-connect",
-    label: "T3 Connect",
-    icon: "globe",
-    content: <T3ConnectProfilePage />,
-  },
-] satisfies UserProfileCustomPage[];
 
 // Without cloud config the app has no entry point here and appLinking drops the deep link.
 export function SettingsAuthRouteScreen() {
@@ -28,6 +20,15 @@ export function SettingsAuthRouteScreen() {
 function ConfiguredSettingsAuthRouteScreen() {
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const navigation = useNavigation();
+  const gt = useGT();
+  const customPages: UserProfileCustomPage[] = [
+    {
+      path: "t3-connect",
+      label: gt("Remote Access"),
+      icon: "globe",
+      content: <T3ConnectProfilePage />,
+    },
+  ];
   const handleHostBack = () => navigation.goBack();
   // Once signed in, stay on the profile view so signing out pops back instead of
   // flashing the sign-in form.
@@ -48,7 +49,7 @@ function ConfiguredSettingsAuthRouteScreen() {
       {isLoaded ? (
         hasBeenSignedIn ? (
           <UserProfileView
-            customPages={USER_PROFILE_CUSTOM_PAGES}
+            customPages={customPages}
             isDismissible={false}
             onHostBack={handleHostBack}
           />

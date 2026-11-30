@@ -1,10 +1,11 @@
+import { MOBILE_BRAND_NAME } from "../lib/mobileBranding";
 import Constants from "expo-constants";
 import { Image } from "expo-image";
 import { msg, T, useMessages } from "gt-react-native";
 import { View } from "react-native";
 
 import { AppText as Text } from "./ui/AppText";
-import { MOBILE_BRAND_MARK_SOURCE, MOBILE_BRAND_NAME } from "./brandAssets";
+import { MOBILE_BRAND_MARK_SOURCE } from "./brandAssets";
 
 const appVariant = Constants.expoConfig?.extra?.appVariant;
 const DEFAULT_STAGE_LABEL =
