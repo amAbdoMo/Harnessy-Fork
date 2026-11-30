@@ -23,12 +23,23 @@ interface ForkUpdateNative {
   canInstallForkUpdate(): boolean;
   openForkUpdatePermission(): Promise<void>;
   checkForkUpdate(url: string, headers: Record<string, string>): Promise<string | null>;
+  getForkUpdateBaseSha256(): Promise<string | null>;
   installForkUpdate(
     url: string,
     headers: Record<string, string>,
     version: number,
     bytes: number,
     sha256: string,
+  ): Promise<"installed" | "cancelled">;
+  installForkUpdateDelta(
+    url: string,
+    headers: Record<string, string>,
+    version: number,
+    apkBytes: number,
+    apkSha256: string,
+    patchBytes: number,
+    patchSha256: string,
+    baseSha256: string,
   ): Promise<"installed" | "cancelled">;
 }
 
@@ -56,6 +67,7 @@ type UpdateSource = PreparedConnection & {
 export interface ForkAndroidOffer {
   readonly manifest: ForkAndroidUpdateManifest;
   readonly environmentId: SavedRemoteConnection["environmentId"];
+  readonly delta?: ForkAndroidUpdateManifest["delta"];
 }
 
 const decodeManifest = Schema.decodeUnknownSync(Schema.fromJsonString(ForkAndroidUpdateManifest));
@@ -114,6 +126,11 @@ export async function findForkAndroidUpdate(
     }
   }
   if (!reachable) throw new Error("No paired update source responded.");
+  const delta = latest?.manifest.delta;
+  if (latest && delta && delta.bytes < latest.manifest.bytes) {
+    const installedSha256 = await updater.native.getForkUpdateBaseSha256().catch(() => null);
+    if (installedSha256 === delta.baseSha256) return { ...latest, delta };
+  }
   return latest;
 }
 
@@ -124,6 +141,20 @@ export async function installForkAndroidUpdate(
 ) {
   if (source.environmentId !== offer.environmentId) throw new Error("The update source changed.");
   const { versionCode, bytes, sha256 } = offer.manifest;
+  if (offer.delta) {
+    const delta = offer.delta;
+    const url = updateUrl(source, updater.abi, `${delta.sha256}.hyd`);
+    return updater.native.installForkUpdateDelta(
+      url,
+      await requestHeaders(source, url),
+      versionCode,
+      bytes,
+      sha256,
+      delta.bytes,
+      delta.sha256,
+      delta.baseSha256,
+    );
+  }
   const url = updateUrl(source, updater.abi, `${sha256}.apk`);
   return updater.native.installForkUpdate(
     url,

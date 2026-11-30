@@ -25,8 +25,23 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val FORK_PACKAGE = "io.github.t3workbench.preview"
-private const val MAX_APK_BYTES = 300 * 1024 * 1024
 private const val MAX_MANIFEST_BYTES = 4096
+private val SHA256 = Regex("[a-f0-9]{64}")
+
+internal data class ForkUpdateDownload(
+  val url: String,
+  val headers: Map<String, String>,
+  val bytes: Int,
+  val sha256: String,
+)
+
+internal data class ForkUpdateRequest(
+  val download: ForkUpdateDownload,
+  val version: Int,
+  val apkBytes: Int,
+  val apkSha256: String,
+  val baseSha256: String? = null,
+)
 
 /** Downloads updates for the private fork and hands verified APKs to Android. */
 internal class ForkAndroidUpdates {
@@ -51,6 +66,17 @@ internal class ForkAndroidUpdates {
     if (Build.VERSION.SDK_INT >= 26) {
       activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")))
     }
+  }
+
+  suspend fun baseSha256(context: Context): String? = withContext(Dispatchers.IO) {
+    require(context.packageName == FORK_PACKAGE)
+    installedApk(context)?.let(ForkApkDelta::digest)
+  }
+
+  private fun installedApk(context: Context): File? {
+    val app = context.applicationInfo
+    if (!app.splitSourceDirs.isNullOrEmpty()) return null
+    return File(app.sourceDir).takeIf { it.isFile && it.length() in 1L..MAX_FORK_APK_BYTES.toLong() }
   }
 
   suspend fun check(context: Context, url: String, headers: Map<String, String>): String? = withContext(Dispatchers.IO) {
@@ -80,28 +106,45 @@ internal class ForkAndroidUpdates {
   suspend fun install(
     context: Context,
     activity: () -> Activity?,
-    url: String,
-    headers: Map<String, String>,
-    version: Int,
-    bytes: Int,
-    digest: String,
+    request: ForkUpdateRequest,
     onInstalling: () -> Unit,
   ): String = withContext(Dispatchers.IO) {
     require(canInstall(context))
-    require(version > installedVersion(context) && bytes in 1..MAX_APK_BYTES)
-    require(digest.matches(Regex("[a-f0-9]{64}")))
+    require(request.version > installedVersion(context) && request.apkBytes in 1..MAX_FORK_APK_BYTES)
+    require(SHA256.matches(request.apkSha256))
     check(installing.compareAndSet(false, true)) { "An update is already in progress." }
     var file: File? = null
     try {
       val apk = File.createTempFile("harnessy-update-", ".apk", context.cacheDir)
       file = apk
-      download(apk, url, headers, bytes, digest)
-      verifyArchive(context, apk, version)
+      materializeApk(context, apk, request)
+      verifyArchive(context, apk, request.version)
       onInstalling()
       installPackage(context, activity, apk)
     } finally {
       file?.delete()
       installing.set(false)
+    }
+  }
+
+  private fun materializeApk(context: Context, apk: File, request: ForkUpdateRequest) {
+    val deltaBase = request.baseSha256
+    val transfer = request.download
+    if (deltaBase == null) {
+      require(transfer.bytes == request.apkBytes && transfer.sha256 == request.apkSha256)
+      download(apk, transfer)
+      return
+    }
+    require(SHA256.matches(deltaBase) && transfer.bytes in 1 until request.apkBytes)
+    val installed = installedApk(context) ?: error("The installed APK cannot be used for a delta.")
+    check(ForkApkDelta.digest(installed) == deltaBase) { "The delta base no longer matches the installed APK." }
+    val patch = File.createTempFile("harnessy-update-", ".hyd", context.cacheDir)
+    try {
+      download(patch, transfer)
+      val rebuiltSha256 = ForkApkDelta.apply(installed, patch, apk, request.apkBytes)
+      check(rebuiltSha256 == request.apkSha256) { "The reconstructed APK failed verification." }
+    } finally {
+      patch.delete()
     }
   }
 
@@ -122,8 +165,10 @@ internal class ForkAndroidUpdates {
     }
   }
 
-  private fun download(file: File, url: String, headers: Map<String, String>, bytes: Int, sha256: String) {
-    get(url, headers) { request ->
+  private fun download(file: File, transfer: ForkUpdateDownload) {
+    val bytes = transfer.bytes
+    require(bytes in 1..MAX_FORK_APK_BYTES && SHA256.matches(transfer.sha256))
+    get(transfer.url, transfer.headers) { request ->
       check(request.responseCode == 200) { "The update download is unavailable." }
       val size = request.getHeaderField("Content-Length")?.toLongOrNull()
       check(size == null || size == bytes.toLong()) { "The update size changed." }
@@ -142,8 +187,9 @@ internal class ForkAndroidUpdates {
           }
         }
       }
-      val downloaded = digest.digest().joinToString("") { "%02x".format(it) }
-      check(total == bytes && downloaded == sha256) { "The downloaded update failed verification." }
+      check(total == bytes && digest.digest().forkHex() == transfer.sha256) {
+        "The downloaded update failed verification."
+      }
     }
   }
 
@@ -227,6 +273,8 @@ internal class ForkAndroidUpdates {
           apk.inputStream().use { input -> input.copyTo(output) }
           session.fsync(output)
         }
+        // Android owns the staged bytes and can terminate this process during commit.
+        apk.delete()
         session.commit(pending.intentSender)
       }
       val status = withTimeout(5 * 60 * 1000L) { result.await() }

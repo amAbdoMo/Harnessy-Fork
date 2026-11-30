@@ -26,7 +26,7 @@ export const serveForkAndroidUpdate = Effect.fnUntraced(function* (suffix: strin
     extra !== undefined ||
     !isForkAndroidUpdateAbi(abi) ||
     name === undefined ||
-    (name !== "latest.json" && !/^[a-f0-9]{64}\.apk$/.test(name))
+    (name !== "latest.json" && !/^[a-f0-9]{64}\.(?:apk|hyd)$/.test(name))
   )
     return notFound;
 
@@ -50,20 +50,38 @@ export const serveForkAndroidUpdate = Effect.fnUntraced(function* (suffix: strin
   );
   if (manifest === null) return HttpServerResponse.empty({ status: 503, headers });
 
-  const filename = `${manifest.sha256}.apk`;
-  if (name !== "latest.json" && name !== filename) return notFound;
-  const artifact = path.join(releaseDirectory, filename);
-  const available = yield* fs.stat(artifact).pipe(
-    Effect.map((info) => info.type === "File" && info.size === BigInt(manifest.bytes)),
-    Effect.orElseSucceed(() => false),
-  );
-  if (!available) return HttpServerResponse.empty({ status: 503, headers });
-  if (name === "latest.json") return HttpServerResponse.jsonUnsafe(manifest, { headers });
+  const apkFilename = `${manifest.sha256}.apk`;
+  const delta =
+    manifest.delta && manifest.delta.bytes < manifest.bytes ? manifest.delta : undefined;
+  const deltaFilename = delta && `${delta.sha256}.hyd`;
+  const existsWithSize = (filename: string, bytes: number) =>
+    fs.stat(path.join(releaseDirectory, filename)).pipe(
+      Effect.map((info) => info.type === "File" && info.size === BigInt(bytes)),
+      Effect.orElseSucceed(() => false),
+    );
+  if (name === "latest.json") {
+    if (!(yield* existsWithSize(apkFilename, manifest.bytes))) {
+      return HttpServerResponse.empty({ status: 503, headers });
+    }
+    const { delta: _storedDelta, ...full } = manifest;
+    if (delta && deltaFilename && (yield* existsWithSize(deltaFilename, delta.bytes))) {
+      return HttpServerResponse.jsonUnsafe({ ...full, delta }, { headers });
+    }
+    return HttpServerResponse.jsonUnsafe(full, { headers });
+  }
+  const isDelta = delta !== undefined && name === deltaFilename;
+  if (!isDelta && name !== apkFilename) return notFound;
+  if (!(yield* existsWithSize(name, isDelta ? delta.bytes : manifest.bytes))) return notFound;
+  const artifact = path.join(releaseDirectory, name);
   return yield* HttpServerResponse.file(artifact, {
     headers: {
       ...headers,
-      "content-type": "application/vnd.android.package-archive",
-      "content-disposition": 'attachment; filename="Harnessy.apk"',
+      "content-type": isDelta
+        ? "application/octet-stream"
+        : "application/vnd.android.package-archive",
+      "content-disposition": isDelta
+        ? 'attachment; filename="Harnessy.hyd"'
+        : 'attachment; filename="Harnessy.apk"',
     },
   }).pipe(Effect.orElseSucceed(() => notFound));
 });

@@ -5,12 +5,15 @@ Registers a signed Harnessy fork APK for paired Android devices.
 A signed, single-architecture Harnessy preview APK.
 .PARAMETER StateDirectory
 The Windows fork's userdata directory, or an isolated test server's userdata directory.
+.PARAMETER NodeExecutable
+Node used to build a delta from the previous release.
 #>
 [CmdletBinding()]
 param(
   [Parameter(Mandatory)][string]$Apk,
   [Parameter(Mandatory)][string]$StateDirectory,
-  [string]$BuildTools = (Join-Path $PSScriptRoot '../.local-tools/android-build-sdk/build-tools/37.0.0')
+  [string]$BuildTools = (Join-Path $PSScriptRoot '../.local-tools/android-build-sdk/build-tools/37.0.0'),
+  [string]$NodeExecutable = (Join-Path $PSScriptRoot '../.local-tools/node-v26.13.1-win-x64/node.exe')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -46,7 +49,9 @@ $lock = [IO.File]::Open((Join-Path $directory '.publish.lock'), 'OpenOrCreate', 
 $id = [guid]::NewGuid().ToString('N')
 $manifest = Join-Path $directory 'latest.json'
 $stagedApk = Join-Path $directory "$id.apk.tmp"
+$stagedDelta = Join-Path $directory "$id.hyd.tmp"
 $stagedManifest = Join-Path $directory "$id.json.tmp"
+$published = $null
 try {
   [IO.File]::Copy($signedApk.FullName, $stagedApk)
   $hash = (Get-FileHash -LiteralPath $stagedApk -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -62,14 +67,36 @@ try {
     if ($published.versionCode -ge $version) { throw 'Publish a higher Android build number.' }
   }
   $size = (Get-Item -LiteralPath $stagedApk).Length
-  $payload = @{versionCode = $version; bytes = $size; sha256 = $hash} | ConvertTo-Json -Compress
-  [IO.File]::WriteAllText($stagedManifest, $payload)
+  $release = @{versionCode = $version; bytes = $size; sha256 = $hash}
+  if ($published -and $published.sha256 -cmatch '^[a-f0-9]{64}$') {
+    $baseApk = Join-Path $directory ($published.sha256 + '.apk')
+    if (Test-Path -LiteralPath $baseApk -PathType Leaf) {
+      if (-not (Test-Path -LiteralPath $NodeExecutable -PathType Leaf)) {
+        $NodeExecutable = (Get-Command node -ErrorAction Stop).Source
+      }
+      $metadata = & $NodeExecutable (Join-Path $PSScriptRoot 'build-fork-apk-delta.mjs') $baseApk $stagedApk $stagedDelta
+      if ($LASTEXITCODE) { throw 'Could not build the Android delta.' }
+      $delta = $metadata | ConvertFrom-Json
+      if ($delta) {
+        $deltaFile = Get-Item -LiteralPath $stagedDelta
+        if ($delta.baseSha256 -ne $published.sha256 -or $delta.targetSha256 -ne $hash -or
+            $delta.sha256 -cnotmatch '^[a-f0-9]{64}$' -or $delta.bytes -ne $deltaFile.Length -or
+            $delta.bytes -ge $size -or (Get-FileHash -LiteralPath $stagedDelta).Hash -ne $delta.sha256) {
+          throw 'The Android delta did not match the release files.'
+        }
+        $release.delta = @{baseSha256 = $delta.baseSha256; sha256 = $delta.sha256; bytes = $delta.bytes}
+        [IO.File]::Move($stagedDelta, (Join-Path $directory ($delta.sha256 + '.hyd')), $true)
+        "Delta is $($delta.bytes) of $size APK bytes."
+      }
+    }
+  }
+  [IO.File]::WriteAllText($stagedManifest, ($release | ConvertTo-Json -Compress))
   [IO.File]::Move($stagedApk, (Join-Path $directory "$hash.apk"), $true)
   [IO.File]::Move($stagedManifest, $manifest, $true)
   "Harnessy Android Build $version ($abi) is available to paired devices."
 } finally {
   $lock.Dispose()
-  foreach ($file in @($stagedApk, $stagedManifest)) {
+  foreach ($file in @($stagedApk, $stagedDelta, $stagedManifest)) {
     Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
   }
 }

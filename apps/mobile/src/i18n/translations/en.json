@@ -5950,5 +5950,6 @@
   "f90263a74ca4adfb": "Android could not open installation settings.",
   "53852ed782dd803c": "The update could not be verified or installed. Check for updates again.",
   "093e7834f0d07e3a": "No newer Android build is available.",
-  "e2f4b677b552b46a": "Build {version} · {size} MB"
+  "e2f4b677b552b46a": "Build {version} · {size} MB",
+  "175519fa3e91f783": "Build {version} · {size} MB delta"
 }

@@ -47,10 +47,28 @@ class T3NativeControlsModule : Module() {
       forkUpdates.check(context, url, headers)
     }
 
+    AsyncFunction("getForkUpdateBaseSha256").Coroutine<String?> {
+      val context = appContext.reactContext ?: error("The app is not active.")
+      forkUpdates.baseSha256(context)
+    }
+
     AsyncFunction("installForkUpdate") Coroutine {
       url: String, headers: Map<String, String>, version: Int, bytes: Int, sha256: String ->
       val context = appContext.reactContext ?: error("The app is not active.")
-      forkUpdates.install(context, { appContext.currentActivity }, url, headers, version, bytes, sha256) {
+      val download = ForkUpdateDownload(url, headers, bytes, sha256)
+      val request = ForkUpdateRequest(download, version, bytes, sha256)
+      forkUpdates.install(context, { appContext.currentActivity }, request) {
+        sendEvent("forkUpdateInstalling")
+      }
+    }
+
+    AsyncFunction("installForkUpdateDelta") Coroutine {
+      url: String, headers: Map<String, String>, version: Int, apkBytes: Int, apkSha256: String,
+      patchBytes: Int, patchSha256: String, baseSha256: String ->
+      val context = appContext.reactContext ?: error("The app is not active.")
+      val download = ForkUpdateDownload(url, headers, patchBytes, patchSha256)
+      val request = ForkUpdateRequest(download, version, apkBytes, apkSha256, baseSha256)
+      forkUpdates.install(context, { appContext.currentActivity }, request) {
         sendEvent("forkUpdateInstalling")
       }
     }

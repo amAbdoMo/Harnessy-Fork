@@ -102,6 +102,15 @@ export function ForkAndroidUpdateRows() {
   }
 
   const installing = state === "downloading" || state === "installing";
+  const offerSize = offer
+    ? {
+        version: offer.manifest.versionCode,
+        size: Math.max(
+          0.1,
+          Math.round((offer.delta?.bytes ?? offer.manifest.bytes) / 100_000) / 10,
+        ),
+      }
+    : null;
   return (
     <>
       <ListActionRow
@@ -112,7 +121,7 @@ export function ForkAndroidUpdateRows() {
         disabled={installing}
         onPress={() => void check()}
       />
-      {offer ? (
+      {offer && offerSize ? (
         <ListActionRow
           icon="arrow.up.circle"
           label={gt("Update", { $context: "verb, install an update" })}
@@ -121,10 +130,9 @@ export function ForkAndroidUpdateRows() {
               ? gt("Downloading update…")
               : state === "installing"
                 ? gt("Installing update…")
-                : gt("Build {version} · {size} MB", {
-                    version: offer.manifest.versionCode,
-                    size: Math.ceil(offer.manifest.bytes / (1024 * 1024)),
-                  })
+                : offer.delta
+                  ? gt("Build {version} · {size} MB delta", offerSize)
+                  : gt("Build {version} · {size} MB", offerSize)
           }
           loading={installing}
           disabled={state === "checking"}
