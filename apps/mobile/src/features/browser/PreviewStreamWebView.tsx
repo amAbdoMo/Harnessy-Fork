@@ -56,7 +56,7 @@ export interface PreviewPictureInPictureState {
 
 type NativeStreamBridge = {
   readonly ref?: Ref<PreviewStreamRef>;
-  readonly onUnauthorized: () => void;
+  readonly onRefreshAccess: () => void;
   /** Asks for fresh access after a refusal, once `delayMs` has passed. */
   readonly onRefused: (delayMs: number) => void;
   readonly onGone?: () => void;
@@ -122,7 +122,7 @@ const MAX_REFUSALS = 3;
 
 export function PreviewStreamWebView(
   props: Omit<PreviewStreamConfiguration, "access" | "labels"> &
-    Omit<NativeStreamBridge, "onUnauthorized" | "onRefused"> & {
+    Omit<NativeStreamBridge, "onRefreshAccess" | "onRefused"> & {
       readonly environmentId: EnvironmentId;
       readonly paused?: boolean;
     },
@@ -134,7 +134,7 @@ export function PreviewStreamWebView(
       <AuthorizedPreviewStream
         {...props}
         access={access}
-        onUnauthorized={refresh}
+        onRefreshAccess={refresh}
         onRefused={retryAfter}
       />
     );
@@ -182,6 +182,7 @@ function AuthorizedPreviewStream({
     setAttempt((current) => current + 1);
   }
   const processRetried = useRef(false);
+  const bootstrapRetried = useRef(false);
   const unauthorized = useRef(0);
   const configuration = JSON.stringify({
     access: props.access,
@@ -210,12 +211,20 @@ function AuthorizedPreviewStream({
       }}
       onRetry={() => {
         processRetried.current = false;
+        bootstrapRetried.current = false;
         unauthorized.current = 0;
-        props.onUnauthorized();
+        props.onRefreshAccess();
       }}
       onStreaming={() => {
         processRetried.current = false;
+        bootstrapRetried.current = false;
         unauthorized.current = 0;
+      }}
+      onRecoverBootstrap={() => {
+        if (bootstrapRetried.current) return false;
+        bootstrapRetried.current = true;
+        props.onRefreshAccess();
+        return true;
       }}
       onRecoverProcess={() => {
         if (processRetried.current) return false;
@@ -242,13 +251,15 @@ function PreviewStreamDocumentView({
   onStreamingChange,
   onRetry,
   onStreaming,
+  onRecoverBootstrap,
   onRecoverProcess,
-}: Omit<NativeStreamBridge, "onUnauthorized" | "onRefused"> & {
+}: Omit<NativeStreamBridge, "onRefreshAccess" | "onRefused"> & {
   readonly configuration: string;
   readonly background: string;
   readonly onUnauthorized: () => boolean;
   readonly onRetry: () => void;
   readonly onStreaming: () => void;
+  readonly onRecoverBootstrap: () => boolean;
   readonly onRecoverProcess: () => boolean;
 }) {
   const webView = useRef<WebView<object>>(null);
@@ -309,9 +320,13 @@ function PreviewStreamDocumentView({
     setError(message);
     setStatus("error");
   };
-  const bootstrapTimedOut = useEffectEvent(() =>
-    fail(m(msg("Browser viewer could not start. Reconnect to try again."))),
-  );
+  const bootstrapTimedOut = useEffectEvent(() => {
+    bootstrapTimer.current = null;
+    if (!active.current || failed.current) return;
+    if (!onRecoverBootstrap()) {
+      fail(m(msg("Browser viewer could not start. Reconnect to try again.")));
+    }
+  });
   const streamEnded = useEffectEvent(() => {
     onStreamingChange?.(false);
     onControl?.(null);
