@@ -57,9 +57,11 @@ For the first installation over an unpacked fork, close that fork and select its
 
 ### Private HTTPS route for the Harnessy fork
 
-Set `T3CODE_FORK_REMOTE_HTTPS_ORIGIN` on the Windows fork to the dedicated HTTPS relay origin. While connected on Wi-Fi, Android learns the route from the same host and reuses its saved pairing. The Wi-Fi route keeps priority.
+Save the relay's HTTPS origin in `fork-relay-origin.txt` under the fork's `userdata` directory, or set `T3CODE_FORK_REMOTE_HTTPS_ORIGIN` for a single launch. While connected on Wi-Fi, Android learns the route from the same host and reuses its saved pairing. The Wi-Fi route keeps priority.
 
 Use a dedicated hostname with a trusted certificate and the [relay site](../../scripts/fork-relay/nginx-site.conf) and [proxy](../../scripts/fork-relay/nginx-proxy.conf) configuration. Point the proxy at a reverse SSH listener bound to the VPS loopback interface. Restrict the tunnel key to that listener. The Windows fork requires existing device credentials for the relay and refuses pairing-code exchanges at its relay origin. Create pairings over Wi-Fi.
+
+Run the [Windows tunnel supervisor](../../scripts/fork-relay/windows-tunnel.ps1) as the Windows user who runs the fork. It opens the relay while that user's configured fork is ready and reconnects the tunnel after network interruptions.
 
 ## One-time credentials setup
 

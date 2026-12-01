@@ -177,6 +177,26 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
     }),
   );
 
+  it.effect("loads the fork's HTTPS relay from its own userdata directory", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-fork-relay-" });
+      const stateDir = path.join(baseDir, "userdata");
+      const originFile = path.join(stateDir, "fork-relay-origin.txt");
+      yield* fs.makeDirectory(stateDir);
+      const readConfig = resolveServerConfig(minimalDesktopFlags(baseDir), Option.none()).pipe(
+        Effect.provide(
+          Layer.merge(NetService.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
+        ),
+      );
+      yield* fs.writeFileString(originFile, "https://fork-relay.example.test/\n");
+      expect((yield* readConfig).forkRemoteHttpsOrigin).toBe("https://fork-relay.example.test");
+      yield* fs.writeFileString(originFile, "http://fork-relay.example.test");
+      expect(Result.isFailure(yield* Effect.result(readConfig))).toBe(true);
+    }),
+  );
+
   const acquireOwnership = (baseDir: string) =>
     acquireServerOwnership(NodePath.join(baseDir, "userdata", "server-runtime.json")).pipe(
       Effect.provide(Layer.merge(ProcessRunner.layer, NodeCrypto.layer)),

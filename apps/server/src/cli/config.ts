@@ -104,6 +104,21 @@ export const traceMaxFilesConfig = Config.Int("T3CODE_TRACE_MAX_FILES").pipe(
   Config.withDefault(10),
 );
 
+function parseForkRemoteHttpsOrigin(value: string) {
+  const origin = normalizeSecureRelayUrl(value);
+  return origin === null
+    ? Effect.fail(
+        new Config.ConfigError(
+          new Schema.SchemaError(
+            new SchemaIssue.InvalidValue({
+              message: "The Harnessy fork relay address must be an absolute HTTPS origin.",
+            }),
+          ),
+        ),
+      )
+    : Effect.succeed(origin);
+}
+
 const EnvServerConfig = Config.all({
   logLevel: Config.LogLevel("T3CODE_LOG_LEVEL").pipe(Config.withDefault("Info")),
   traceMinLevel: Config.LogLevel("T3CODE_TRACE_MIN_LEVEL").pipe(Config.withDefault("Info")),
@@ -176,20 +191,7 @@ const EnvServerConfig = Config.all({
     Config.map(Option.getOrUndefined),
   ),
   forkRemoteHttpsOrigin: Config.String("T3CODE_FORK_REMOTE_HTTPS_ORIGIN").pipe(
-    Config.mapEffect((value) => {
-      const origin = normalizeSecureRelayUrl(value);
-      return origin === null
-        ? Effect.fail(
-            new Config.ConfigError(
-              new Schema.SchemaError(
-                new SchemaIssue.InvalidValue({
-                  message: "T3CODE_FORK_REMOTE_HTTPS_ORIGIN must be an absolute HTTPS origin.",
-                }),
-              ),
-            ),
-          )
-        : Effect.succeed(origin);
-    }),
+    Config.mapEffect(parseForkRemoteHttpsOrigin),
     Config.option,
     Config.map(Option.getOrUndefined),
   ),
@@ -397,6 +399,15 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   const persistedObservabilitySettings = yield* loadPersistedObservabilitySettings(
     derivedPaths.settingsPath,
   );
+  const forkRemoteHttpsOrigin =
+    env.forkRemoteHttpsOrigin ??
+    (yield* fs.readFileString(path.join(derivedPaths.stateDir, "fork-relay-origin.txt")).pipe(
+      Effect.flatMap(parseForkRemoteHttpsOrigin),
+      Effect.catchIf(
+        (error) => error._tag === "PlatformError" && error.reason._tag === "NotFound",
+        () => Effect.succeed(undefined),
+      ),
+    ));
   const startupPresentation = options?.startupPresentation ?? "browser";
   const isHeadlessStartup = startupPresentation === "headless";
   const noBrowser = Option.getOrElse(
@@ -573,9 +584,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     logWebSocketEvents,
     tailscaleServeEnabled,
     tailscaleServePort,
-    ...(env.forkRemoteHttpsOrigin === undefined
-      ? {}
-      : { forkRemoteHttpsOrigin: env.forkRemoteHttpsOrigin }),
+    ...(forkRemoteHttpsOrigin === undefined ? {} : { forkRemoteHttpsOrigin }),
   };
 
   return config;
