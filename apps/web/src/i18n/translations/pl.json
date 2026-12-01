@@ -13752,5 +13752,35 @@
   "af279f4e47d214a2": "Przerwij wątek Harnessy",
   "751c8c1d01b17f92": "Zaktualizuj metadane wątku Harnessy",
   "6b1db1c219dd85fa": "Natywne liczniki wskazują, który proces odczytuje lub zapisuje. Te liczniki na poziomie aplikacji wskazują znane operacje Harnessy, dzięki czemu skoki procesów można powiązać z konkretnymi ścieżkami trwałości i logowania.",
-  "5d2e21d356f5e349": "Powiąż środowisko z jego lokalnych Ustawień, aby było dostępne przez Remote Access."
+  "5d2e21d356f5e349": "Powiąż środowisko z jego lokalnych Ustawień, aby było dostępne przez Remote Access.",
+  "9b365ff0afa7b03d": "Use a separate Codex CLI login to see usage and banked resets here.",
+  "ac53106911eea324": "Use existing Codex CLI login",
+  "4c4f9e389fd7ce88": "Codex accounts",
+  "c9ad41faf74e4915": "Codex",
+  "6c1594d1f8872ff9": "Sign-in required",
+  "45ce42bfee1da5a4": "Show or hide email for {account}",
+  "a97773203e91a3ac": "Manage {account}",
+  "e896cc817d38ff69": "5h",
+  "1cf3e947caa82011": "7d",
+  "22b4900ff385eebe": "Reset time unavailable",
+  "1bd52e31eca7b295": "{count} available",
+  "500f8819130f15d4": "Next expires {date}",
+  "179539b72f7b4877": "Refresh failed. Showing the last reported usage.",
+  "1b169a2798a1f9f0": "Usage is unavailable for this account.",
+  "27291755f29e210e": "Refresh usage",
+  "1c28362da41c53aa": "Choose your work or personal account from the model picker in each chat.",
+  "7180abf807aebb5e": "Set up a Codex account to see its usage here.",
+  "9f90d63bcad3e2a7": "Manage",
+  "6a6090ab9126ebe6": "Banked resets",
+  "fda95d8e948bff56": "Open ChatGPT Usage with this account to see its limits and banked resets.",
+  "9c3acc6479dcf239": "Use separate sign-ins for work and personal accounts.",
+  "a73ee83b48b14660": [
+    "We do not recommend managing multiple ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " accounts in Harnessy."
+  ]
 }
