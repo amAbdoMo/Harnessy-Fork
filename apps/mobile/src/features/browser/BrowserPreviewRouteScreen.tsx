@@ -11,6 +11,8 @@ import { Platform, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ControlPill } from "../../components/ui/ControlPill";
+import { AppText } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
 import { Menu } from "../../components/ui/Menu";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { m } from "../../i18n/messages";
@@ -92,6 +94,7 @@ function BrowserPreviewScreen({
   const [selectedTabId, setSelectedTabId] = useState(initialTabId);
   const [pictureInPicture, setPictureInPicture] = useState(NO_PICTURE_IN_PICTURE);
   const [streaming, setStreaming] = useState(false);
+  const [sharingStopped, setSharingStopped] = useState(false);
   const [canControl, setCanControl] = useState(false);
   const streamRef = useRef<PreviewStreamRef>(null);
   const { tabs, loaded } = useThreadServerBrowserTabs({ environmentId, threadId, enabled: true });
@@ -115,9 +118,9 @@ function BrowserPreviewScreen({
     setPictureInPicture(NO_PICTURE_IN_PICTURE);
     setSelectedTabId(next);
   };
-  const live = (focused && foreground) || pictureInPicture.active;
+  const live = !sharingStopped && ((focused && foreground) || pictureInPicture.active);
 
-  const ready = streaming && canControl;
+  const ready = live && streaming && canControl;
   const command: PreviewStreamRef["command"] = (input) => streamRef.current?.command(input);
   const showPictureInPicture =
     // Android WebView cannot play video in picture in picture.
@@ -189,9 +192,14 @@ function BrowserPreviewScreen({
                 <BrowserTabMenu
                   environmentId={environmentId}
                   tab={tab}
-                  streaming={streaming}
+                  streaming={live && streaming}
                   onPaste={ready ? () => streamRef.current?.paste() : undefined}
                   onReleaseControl={ready ? () => command({ type: "releaseControl" }) : undefined}
+                  onStopSharing={
+                    Platform.OS === "android" && !sharingStopped
+                      ? () => setSharingStopped(true)
+                      : undefined
+                  }
                 />
               ) : null}
             </>
@@ -215,6 +223,15 @@ function BrowserPreviewScreen({
                 onScrollDirection={onScrollDirection}
                 onControl={(control) => setCanControl(control?.controller === "you")}
               />
+            ) : sharingStopped && focused && foreground ? (
+              <View className="flex-1 items-center justify-center gap-4 px-6">
+                <AppText className="text-sm text-foreground-muted">{gt("Sharing stopped")}</AppText>
+                <Button
+                  label={gt("Resume sharing")}
+                  tone="secondary"
+                  onPress={() => setSharingStopped(false)}
+                />
+              </View>
             ) : (
               <View className="flex-1" />
             )
