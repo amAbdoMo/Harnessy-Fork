@@ -43,6 +43,18 @@ Labeling a same-repo PR `relay:preview` deploys stage `pr-<number>` (cleaned up 
 
 Windows packages the bundled server and its unpacked native modules in `resources/server.asar` (+ `server.asar.unpacked`) and embeds the matching-architecture Linux CLI archive as `resources/wsl-runtime.tar.gz` + SHA-256 sidecar (passed via `--wsl-runtime`). Avoid whole-package smart unpacking (keeps unpacked file counts and NSIS differential blockmaps bounded). `scripts/build-desktop-artifact.ts` enforces all structural, native-load, and WSL archive checks at build time.
 
+### Private Harnessy fork for Windows
+
+Build the Windows x64 NSIS installer with a new numeric version. Register the installer, blockmap, and bundled update manifest from its artifact directory in the existing fork's `userdata` directory. The app serves the release only to its updater on this PC and keeps the prior installer blockmaps for differential updates.
+
+```powershell
+node scripts/build-desktop-artifact.ts --platform win --arch x64 --target nsis --build-version 0.1.14 --output-dir .local-tools/artifacts/windows-0.1.14
+$forkState = Join-Path $env:APPDATA 'T3 Workbench/data/userdata'
+vp run release:fork:win -- .local-tools/artifacts/windows-0.1.14 $forkState
+```
+
+For the first installation over an unpacked fork, close that fork and select its existing program folder in the installer to retain the executable path used by Windows Firewall. The installer uses the existing fork's profile under `%APPDATA%\T3 Workbench`. Subsequent versions are available through **Check for updates** inside Harnessy.
+
 ## One-time credentials setup
 
 ### npm OIDC trusted publishing

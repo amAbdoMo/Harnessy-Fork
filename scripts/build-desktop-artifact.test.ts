@@ -603,6 +603,27 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
+  it.effect("wires the private feed into the Windows x64 installer", () =>
+    Effect.gen(function* () {
+      const installer = yield* createBuildConfig(
+        "win",
+        "nsis",
+        "1.2.3",
+        false,
+        false,
+        undefined,
+        undefined,
+        false,
+        "x64",
+      );
+      assert.deepEqual(installer.publish, [
+        { provider: "generic", url: "http://127.0.0.1/harnessy-windows-updates/" },
+      ]);
+      assert.nestedPropertyVal(installer, "nsis.shortcutName", "Harnessy Fork");
+      assert.notProperty(installer, "afterPack");
+    }),
+  );
+
   it.effect("packages every platform with Node inspector flags off and run-as-Node left on", () =>
     Effect.gen(function* () {
       const fuses = (platform: "mac" | "linux" | "win", target: string, signed: boolean) =>

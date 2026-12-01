@@ -21,6 +21,7 @@ import { clerkFrontendApiHostnameFromPublishableKey } from "@t3tools/shared/rela
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import rootPackageJson from "../package.json" with { type: "json" };
 import desktopPackageJson from "../apps/desktop/package.json" with { type: "json" };
+import { FORK_WINDOWS_UPDATE_MARKER } from "../apps/desktop/src/updates/ForkWindowsUpdateFeed.ts";
 import gnomeCaptureBundle from "../apps/desktop/gnome-extension/bundle.json" with { type: "json" };
 import serverPackageJson from "../apps/server/package.json" with { type: "json" };
 
@@ -68,6 +69,12 @@ const WORKBENCH_WINDOWS_APP_ID = "io.github.t3workbench.preview";
 const WORKBENCH_WINDOWS_ICON = "apps/desktop/resources/workbench.ico";
 // Windows Firewall rules for existing fork pairings refer to this executable path.
 const WORKBENCH_WINDOWS_EXECUTABLE_NAME = "T3 Workbench";
+const usesForkWindowsFeed = (
+  platform: string,
+  target: string,
+  arch: string | undefined,
+  mock: boolean,
+) => platform === "win" && target === "nsis" && arch === "x64" && !mock;
 const APPLE_TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/u;
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
@@ -2823,9 +2830,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   wslRuntimeBundled = false,
   arch?: typeof BuildArch.Type,
 ) {
-  // Running the staged Windows executable can leave it locked when electron-builder applies fuses.
+  // Running the staged Windows executable can leave it locked while electron-builder edits it.
   const buildConfig: Record<string, unknown> = {
-    ...(platform === "win" && target === "dir"
+    ...(platform === "win"
       ? {}
       : {
           afterPack: (yield* Path.Path).join(
@@ -2882,7 +2889,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   const updateChannel = resolveDesktopUpdateChannel(version);
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
   buildConfig.publish = null;
-  if (!isDesktopPreviewVersion(version)) {
+  if (usesForkWindowsFeed(platform, target, arch, mockUpdates)) {
+    buildConfig.publish = [{ provider: "generic", url: FORK_WINDOWS_UPDATE_MARKER }];
+  } else if (!isDesktopPreviewVersion(version)) {
     const publishConfig = yield* resolveGitHubPublishConfig(updateChannel);
     if (publishConfig) {
       buildConfig.publish = [publishConfig];
@@ -3036,6 +3045,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     buildConfig.nsis = {
       differentialPackage: true,
       include: "apps/desktop/resources/installer.nsh",
+      oneClick: false,
+      allowToChangeInstallationDirectory: true,
+      shortcutName: "Harnessy Fork",
+      uninstallDisplayName: "Harnessy Fork",
+      createDesktopShortcut: false,
     };
     const winConfig: Record<string, unknown> = {
       target: [target],
@@ -3988,8 +4002,14 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     options.platform === "win"
       ? path.join(stageAppDir, WINDOWS_SERVER_RESOURCE_SOURCE_DIR, WINDOWS_SERVER_ASAR_RESOURCE)
       : undefined;
+  const privateWindowsRelease = usesForkWindowsFeed(
+    options.platform,
+    options.target,
+    options.arch,
+    options.mockUpdates,
+  );
   const stagePackageJson: StagePackageJson = {
-    name: "t3code",
+    name: privateWindowsRelease ? "harnessy-fork" : "t3code",
     version: appVersion,
     buildVersion: appVersion,
     t3codeCommitHash: commitHash,
@@ -4001,7 +4021,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       "Harnessy is an open-source desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.",
     license: "MIT",
     homepage: "https://t3.codes",
-    author: "T3 Tools",
+    author: privateWindowsRelease ? "Harnessy" : "T3 Tools",
     main: "apps/desktop/dist-electron/boot.cjs",
     build: yield* createBuildConfig(
       options.platform,

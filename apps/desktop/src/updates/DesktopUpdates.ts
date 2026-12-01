@@ -40,6 +40,11 @@ import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import {
+  FORK_WINDOWS_UPDATE_DIRECTORY,
+  FORK_WINDOWS_UPDATE_MARKER,
+  serveForkWindowsUpdates,
+} from "./ForkWindowsUpdateFeed.ts";
+import {
   normalizeDesktopUpdateReleaseNotes,
   releaseNotesOfOfferedVersion,
 } from "./releaseNotes.ts";
@@ -400,6 +405,13 @@ export const make = Effect.gen(function* () {
   const mockUpdates = config.mockUpdates && policy.message === null;
 
   const appUpdateYmlConfigRef = yield* Ref.make<Option.Option<AppUpdateYmlConfig>>(Option.none());
+  const privateFeedUnavailable = yield* Ref.make(false);
+  const isPrivateWindowsFeed = (updateConfig: Option.Option<AppUpdateYmlConfig>) =>
+    environment.platform === "win32" &&
+    Option.exists(
+      updateConfig,
+      (value) => value.provider === "generic" && value.url === FORK_WINDOWS_UPDATE_MARKER,
+    );
   const activeUpdateActionRef = yield* Ref.make<Option.Option<UpdateAction>>(Option.none());
   const installRunningBackendsRef = yield* Ref.make<
     ReadonlyArray<DesktopBackendPool.DesktopBackendInstance>
@@ -485,7 +497,11 @@ export const make = Effect.gen(function* () {
   );
 
   const resolveDisabledReason = Effect.gen(function* () {
+    if (yield* Ref.get(privateFeedUnavailable)) {
+      return Option.some("The private Windows update feed could not start.");
+    }
     const hasFeedConfig = yield* hasUpdateFeedConfig;
+    const privateFeed = isPrivateWindowsFeed(yield* Ref.get(appUpdateYmlConfigRef));
     return Option.fromNullishOr(
       getAutoUpdateDisabledReason({
         policy,
@@ -494,7 +510,7 @@ export const make = Effect.gen(function* () {
         platform: environment.platform,
         appImage: Option.getOrUndefined(config.appImagePath),
         isDebPackage,
-        disabledByEnv: config.disableAutoUpdate,
+        disabledByEnv: Option.getOrElse(config.disableAutoUpdate, () => !privateFeed),
         hasUpdateFeedConfig: hasFeedConfig,
       }),
     );
@@ -1330,6 +1346,7 @@ export const make = Effect.gen(function* () {
 
       const appUpdateYmlConfig = yield* readAppUpdateYml;
       yield* Ref.set(appUpdateYmlConfigRef, appUpdateYmlConfig);
+      yield* Ref.set(privateFeedUnavailable, false);
 
       const notAppliedVersion = yield* readNotAppliedInstallVersion;
       yield* Ref.set(notAppliedVersionRef, notAppliedVersion);
@@ -1351,6 +1368,22 @@ export const make = Effect.gen(function* () {
           provider: "generic",
           url: policy.feedUrl,
         } as ElectronUpdater.ElectronUpdaterFeedUrl);
+      } else if (
+        isPrivateWindowsFeed(appUpdateYmlConfig) &&
+        Option.isNone(yield* resolveDisabledReason)
+      ) {
+        const feed = yield* serveForkWindowsUpdates(
+          environment.path.join(environment.stateDir, FORK_WINDOWS_UPDATE_DIRECTORY),
+        ).pipe(Effect.option);
+        if (Option.isSome(feed)) {
+          yield* electronUpdater.setFeedURL({
+            provider: "generic",
+            url: feed.value,
+            useMultipleRangeRequest: false,
+          });
+        } else {
+          yield* Ref.set(privateFeedUnavailable, true);
+        }
       }
 
       const settings = yield* desktopSettings.get;
