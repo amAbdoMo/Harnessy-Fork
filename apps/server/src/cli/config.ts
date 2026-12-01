@@ -6,6 +6,7 @@ import {
   type SignalExport,
 } from "@t3tools/shared/observability";
 import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
+import { normalizeSecureRelayUrl } from "@t3tools/shared/relayUrl";
 import { parsePersistedServerObservabilitySettings } from "@t3tools/shared/serverSettings";
 import { DesktopBackendBootstrap, PortSchema } from "@t3tools/contracts";
 import * as Config from "effect/Config";
@@ -171,6 +172,24 @@ const EnvServerConfig = Config.all({
     Config.map(Option.getOrUndefined),
   ),
   tailscaleServePort: Config.Port("T3CODE_TAILSCALE_SERVE_PORT").pipe(
+    Config.option,
+    Config.map(Option.getOrUndefined),
+  ),
+  forkRemoteHttpsOrigin: Config.String("T3CODE_FORK_REMOTE_HTTPS_ORIGIN").pipe(
+    Config.mapEffect((value) => {
+      const origin = normalizeSecureRelayUrl(value);
+      return origin === null
+        ? Effect.fail(
+            new Config.ConfigError(
+              new Schema.SchemaError(
+                new SchemaIssue.InvalidValue({
+                  message: "T3CODE_FORK_REMOTE_HTTPS_ORIGIN must be an absolute HTTPS origin.",
+                }),
+              ),
+            ),
+          )
+        : Effect.succeed(origin);
+    }),
     Config.option,
     Config.map(Option.getOrUndefined),
   ),
@@ -554,6 +573,9 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     logWebSocketEvents,
     tailscaleServeEnabled,
     tailscaleServePort,
+    ...(env.forkRemoteHttpsOrigin === undefined
+      ? {}
+      : { forkRemoteHttpsOrigin: env.forkRemoteHttpsOrigin }),
   };
 
   return config;

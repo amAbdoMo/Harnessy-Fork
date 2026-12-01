@@ -30,6 +30,7 @@ import * as AuthHttp from "./http.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 
 const DEV_TOKEN = "reusable-dev-auth-token-that-is-long-enough";
+const FORK_RELAY_ORIGIN = "https://fork-relay.example.test";
 class AuthTestApi extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.auth) {}
 
 const layerConfig = Layer.effect(
@@ -41,6 +42,7 @@ const layerConfig = Layer.effect(
       mode: "web",
       devUrl: new URL("http://127.0.0.1:5173"),
       devAuthToken: Redacted.make(DEV_TOKEN),
+      forkRemoteHttpsOrigin: FORK_RELAY_ORIGIN,
     } satisfies ServerConfig.ServerConfig["Service"];
   }),
 ).pipe(Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-auth-http-test-" })));
@@ -224,10 +226,10 @@ it.live("checks token-endpoint DPoP proofs without writing replay state", () =>
     const url = "http://127.0.0.1/oauth/token";
     const key = makeDpopKey();
     const iat = Math.floor((yield* DateTime.now).epochMilliseconds / 1_000);
-    const tokenRequest = (subjectToken: string, proof: string) =>
-      new Request(url, {
+    const tokenRequest = (subjectToken: string, proof: string, requestUrl = url) =>
+      new Request(requestUrl, {
         method: "POST",
-        headers: { host: "127.0.0.1", dpop: proof },
+        headers: { host: new URL(requestUrl).host, dpop: proof },
         body: new URLSearchParams({
           grant_type: AuthTokenExchangeGrantType,
           subject_token: subjectToken,
@@ -245,6 +247,18 @@ it.live("checks token-endpoint DPoP proofs without writing replay state", () =>
           );
           expect(unknownToken.status).toBe(401);
           expect(await unknownToken.json()).not.toHaveProperty("dpopFailureReason");
+
+          const relayUrl = `${FORK_RELAY_ORIGIN}/oauth/token`;
+          const relayPairing = await environment.handler(
+            tokenRequest(
+              DEV_TOKEN,
+              key.sign({ method: "POST", url: relayUrl, token: "", iat }),
+              relayUrl,
+            ),
+            requestContext,
+          );
+          expect(relayPairing.status).toBe(401);
+          expect(await relayPairing.json()).toMatchObject({ reason: "invalid_credential" });
 
           const accepted = await environment.handler(
             tokenRequest(DEV_TOKEN, key.sign({ method: "POST", url, token: "", iat })),

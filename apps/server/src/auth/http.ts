@@ -41,6 +41,7 @@ import { traceAuthenticatedRelayRequest, traceRelayRequest } from "../cloud/trac
 import { deriveAuthClientMetadata } from "./utils.ts";
 import { checkRequestDpopProof } from "./dpop.ts";
 import { requestUrl } from "../requestUrl.ts";
+import * as ServerConfig from "../config.ts";
 
 const CREDENTIAL_RESPONSE_HEADERS = {
   "cache-control": "no-store",
@@ -383,6 +384,16 @@ export const layer = HttpApiBuilder.group(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.name);
             const request = yield* HttpServerRequest.HttpServerRequest;
+            const { forkRemoteHttpsOrigin } = yield* ServerConfig.ServerConfig;
+            const origin = Option.getOrUndefined(requestUrl(request))?.origin;
+            if (
+              forkRemoteHttpsOrigin !== undefined &&
+              origin === forkRemoteHttpsOrigin &&
+              args.payload.subject_token_type !== AuthAccessTokenType
+            ) {
+              yield* appendCredentialResponseHeaders;
+              return yield* failEnvironmentAuthInvalid("invalid_credential");
+            }
             const requestedScopes =
               args.payload.scope === undefined
                 ? undefined

@@ -55,6 +55,12 @@ vp run release:fork:win -- .local-tools/artifacts/windows-0.1.14 $forkState
 
 For the first installation over an unpacked fork, close that fork and select its existing program folder in the installer to retain the executable path used by Windows Firewall. The installer uses the existing fork's profile under `%APPDATA%\T3 Workbench`. Subsequent versions are available through **Check for updates** inside Harnessy.
 
+### Private HTTPS route for the Harnessy fork
+
+Set `T3CODE_FORK_REMOTE_HTTPS_ORIGIN` on the Windows fork to the dedicated HTTPS relay origin. While connected on Wi-Fi, Android learns the route from the same host and reuses its saved pairing. The Wi-Fi route keeps priority.
+
+Use a dedicated hostname with a trusted certificate and the [relay site](../../scripts/fork-relay/nginx-site.conf) and [proxy](../../scripts/fork-relay/nginx-proxy.conf) configuration. Point the proxy at a reverse SSH listener bound to the VPS loopback interface. Restrict the tunnel key to that listener. The Windows fork requires existing device credentials for the relay and refuses pairing-code exchanges at its relay origin. Create pairings over Wi-Fi.
+
 ## One-time credentials setup
 
 ### npm OIDC trusted publishing

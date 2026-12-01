@@ -112,6 +112,8 @@ export class ServerConfig extends Context.Service<
     readonly logWebSocketEvents: boolean;
     readonly tailscaleServeEnabled: boolean;
     readonly tailscaleServePort: number;
+    /** Advertised HTTPS relay origin for clients with an existing pairing. */
+    readonly forkRemoteHttpsOrigin?: string;
   }
 >()("t3/config/ServerConfig") {
   static readonly layerTest = (

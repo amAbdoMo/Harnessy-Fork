@@ -205,6 +205,10 @@ export const make = Effect.gen(function* () {
     ];
     const servedUrl = yield* Ref.get(servedEndpoint);
     if (Option.isSome(servedUrl)) endpoints.push({ kind: "tailnet", httpBaseUrl: servedUrl.value });
+    // Existing Android builds learn configured HTTPS addresses through the non-tailnet kind.
+    if (config.forkRemoteHttpsOrigin !== undefined) {
+      endpoints.push({ kind: "lan", httpBaseUrl: `${config.forkRemoteHttpsOrigin}/` });
+    }
     return endpoints;
   });
 
