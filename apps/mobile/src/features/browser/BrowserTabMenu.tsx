@@ -58,14 +58,12 @@ export function BrowserTabMenu({
   streaming,
   onPaste,
   onReleaseControl,
-  onStopSharing,
 }: {
   readonly environmentId: EnvironmentId;
   readonly tab: PreviewSessionSnapshot;
   readonly streaming: boolean;
   readonly onPaste?: () => void;
   readonly onReleaseControl?: () => void;
-  readonly onStopSharing?: () => void;
 }) {
   const openLocalPreview = useOpenLocalPreview();
   const tunnelOff = useEnvironmentPreviewTunnelOff(environmentId);
@@ -101,11 +99,7 @@ export function BrowserTabMenu({
   const openOnDevice: MenuAction[] = deviceUrl
     ? [{ id: "open-on-device", title: gt("Open on this device"), image: "iphone" }]
     : [];
-  const stopSharing: MenuAction[] = onStopSharing
-    ? [{ id: "stop-sharing", title: gt("Stop sharing"), image: "stop.circle" }]
-    : [];
   const actions: MenuAction[] = [
-    ...stopSharing,
     ...openOnDevice,
     ...(onPaste
       ? [{ id: "paste", title: gt("Paste", { $context: "verb" }), image: "doc.on.clipboard" }]
@@ -173,7 +167,6 @@ export function BrowserTabMenu({
     }
     if (id === "paste") return onPaste?.();
     if (id === "release-control") return onReleaseControl?.();
-    if (id === "stop-sharing") return onStopSharing?.();
     if (id === "hard-reload") return void run({ hardReload: true });
     if (id === "zoom:in") return void run({ zoomFactor: zoomTo(1) });
     if (id === "zoom:out") return void run({ zoomFactor: zoomTo(-1) });
@@ -200,11 +193,11 @@ export function BrowserTabMenu({
     <Menu
       // Remount when streaming changes, so an open menu never keeps offering
       // the other state's actions.
-      key={streaming ? "streaming" : onStopSharing ? "connecting" : "idle"}
+      key={streaming ? "streaming" : "idle"}
       accessible
       accessibilityLabel={gt("Browser tab options")}
       accessibilityRole="button"
-      actions={streaming ? actions : [...stopSharing, ...openOnDevice, closeAction]}
+      actions={streaming ? actions : [...openOnDevice, closeAction]}
       onPressAction={({ nativeEvent }) => onAction(nativeEvent.event)}
     >
       <ControlPill icon="ellipsis" accessibilityLabel={gt("Browser tab options")} />

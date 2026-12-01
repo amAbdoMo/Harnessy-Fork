@@ -86,6 +86,7 @@ function BrowserPreviewScreen({
 }) {
   const gt = useGT();
   const resolveMessage = useMessages();
+  const { bottom } = useSafeAreaInsets();
   const { themeVariables } = useAppearancePreferences();
   const prepared = usePreparedConnection(environmentId);
   const httpBaseUrl = Option.isSome(prepared) ? prepared.value.httpBaseUrl : null;
@@ -195,11 +196,6 @@ function BrowserPreviewScreen({
                   streaming={live && streaming}
                   onPaste={ready ? () => streamRef.current?.paste() : undefined}
                   onReleaseControl={ready ? () => command({ type: "releaseControl" }) : undefined}
-                  onStopSharing={
-                    Platform.OS === "android" && !sharingStopped
-                      ? () => setSharingStopped(true)
-                      : undefined
-                  }
                 />
               ) : null}
             </>
@@ -226,11 +222,13 @@ function BrowserPreviewScreen({
             ) : sharingStopped && focused && foreground ? (
               <View className="flex-1 items-center justify-center gap-4 px-6">
                 <AppText className="text-sm text-foreground-muted">{gt("Sharing stopped")}</AppText>
-                <Button
-                  label={gt("Resume sharing")}
-                  tone="secondary"
-                  onPress={() => setSharingStopped(false)}
-                />
+                <View className="flex-row justify-center">
+                  <Button
+                    label={gt("Resume sharing")}
+                    tone="secondary"
+                    onPress={() => setSharingStopped(false)}
+                  />
+                </View>
               </View>
             ) : (
               <View className="flex-1" />
@@ -244,6 +242,18 @@ function BrowserPreviewScreen({
           )
         }
       </BrowserChrome>
+      {Platform.OS === "android" && tab && live ? (
+        <View
+          className="flex-row justify-center border-t border-secondary-border px-3 pt-2"
+          style={{ paddingBottom: bottom + 8 }}
+        >
+          <Button
+            label={gt("Stop sharing")}
+            tone="secondary"
+            onPress={() => setSharingStopped(true)}
+          />
+        </View>
+      ) : null}
     </SafeAreaView>
   );
 }
