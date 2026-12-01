@@ -4,6 +4,10 @@ T3 Code is a minimal GUI for coding agents. A Node WebSocket server wraps provid
 
 You can think of T3 Code as an open source "bring-your-own-subscription" alternative to apps like Claude Desktop, Codex App, Cursor Glass and Conductor.
 
+## Harnessy fork checkpoints
+
+Use the private `amAbdoMo/Harnessy-Fork` repository as the source backup for this checkout. After verifying a completed fork change, commit it and push `codex/local-fork` to `origin`. Keep `upstream` for pulling T3 Code changes. Keep pairing data, relay keys, signing credentials, and local build outputs outside Git. Source checkpoints do not publish app updates.
+
 ## What makes T3 Code special?
 
 We have over 500,000 users who love T3 Code. It's important we maintain the things they love as we continue to iterate on the product. Here's a brief list of the things we can never compromise on.
