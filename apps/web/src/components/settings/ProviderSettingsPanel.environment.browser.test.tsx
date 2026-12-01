@@ -250,6 +250,102 @@ async function setup() {
 }
 
 describe("EnvironmentProviderSettings routing", () => {
+  it("keeps usage and banked resets tied to each Codex sign-in", async () => {
+    await setup();
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [customId]: {
+          driver: ProviderDriverKind.make("codex"),
+          enabled: true,
+          displayName: "Work",
+        },
+      },
+    };
+    const providerLimits = (fiveHour: number, weekly: number, credits: number) => ({
+      checkedAt: "2026-07-24T12:00:00.000Z",
+      windows: [
+        {
+          id: "primary",
+          label: "Session",
+          kind: "session" as const,
+          usedPercent: fiveHour,
+          windowDurationMins: 300,
+          resetsAt: "2099-07-24T12:00:00.000Z",
+        },
+        {
+          id: "secondary",
+          label: "Weekly",
+          kind: "weekly" as const,
+          usedPercent: weekly,
+          windowDurationMins: 10_080,
+        },
+      ],
+      resetCredits: { availableCount: credits },
+    });
+    await setProviders([
+      {
+        ...provider(),
+        displayName: "Personal",
+        usageLimits: providerLimits(12, 95, 3),
+      },
+      {
+        ...provider(),
+        instanceId: customId,
+        displayName: "Work",
+        usageLimits: providerLimits(37, 100, 0),
+      },
+    ]);
+    await using screen = await render(panel());
+    const personal = screen.getByRole("article", { name: "Personal" });
+    const work = screen.getByRole("article", { name: "Work" });
+    await expect
+      .element(personal.getByRole("meter", { name: "5h" }))
+      .toHaveAttribute("aria-valuenow", "12");
+    await expect
+      .element(work.getByRole("meter", { name: "5h" }))
+      .toHaveAttribute("aria-valuenow", "37");
+    await expect
+      .element(personal.getByRole("meter", { name: "7d" }))
+      .toHaveAttribute("aria-valuenow", "95");
+    await expect
+      .element(work.getByRole("meter", { name: "7d" }))
+      .toHaveAttribute("aria-valuenow", "100");
+    await expect.element(personal.getByText("3 available")).toBeVisible();
+    await expect.element(work.getByText("0 available")).toBeVisible();
+    await expect.element(personal.getByText(/resets in/).first()).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Refresh usage" }));
+    expect(state.refresh).toHaveBeenCalledWith({ environmentId, input: { limitsOnly: true } });
+    await userEvent.click(work.getByRole("button", { name: "Manage Work" }));
+    await expect
+      .element(screen.getByRole("button", { name: "Select Work" }))
+      .toHaveAttribute("aria-pressed", "true");
+    expect(state.mutateProviderInstance).not.toHaveBeenCalled();
+  });
+
+  it("opens Codex setup from the account overview and links managed usage to ChatGPT", async () => {
+    await setup();
+    await setProviders([
+      {
+        ...provider(),
+        auth: { status: "authenticated", subscriptionSharing: true },
+        usageLimits: {
+          checkedAt: "2026-07-24T12:00:00.000Z",
+          windows: [],
+          externalUsage: { label: "ChatGPT usage", url: "https://chatgpt.com/#settings/Usage" },
+        },
+      },
+    ]);
+    await using screen = await render(panel());
+    const codex = screen.getByRole("article", { name: "Codex", exact: true });
+    await expect.element(codex.getByRole("button", { name: "Manage usage" })).toBeVisible();
+    expect(codex.getByRole("meter").query()).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Add account", exact: true }));
+    await expect
+      .element(screen.getByRole("button", { name: "Use existing Codex CLI login" }))
+      .toBeVisible();
+  });
+
   it("does not substitute another account when the requested instance was removed", async () => {
     await setup();
     await setProviders([provider()]);

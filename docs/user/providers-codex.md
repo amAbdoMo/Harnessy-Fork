@@ -37,6 +37,12 @@ CODEX_HOME=~/.codex_personal codex login
 
 To switch accounts mid-thread, pick another compatible Codex instance sharing the same **CODEX_HOME path** from the model picker.
 
+## Account overview in Harnessy
+
+Open **Settings → Providers → Codex accounts** to compare usage by account. Use **Add account** for another sign-in and **Manage** to edit or disconnect an existing instance. Select the account for a chat from its model picker. On Windows, for a CLI sign-in with fully separate sessions, set a fresh `CODEX_HOME` in PowerShell with `$env:CODEX_HOME = "$env:USERPROFILE/.codex-work"`, run `codex login`, and enter that directory as the **CODEX_HOME path** when you configure the instance manually. Leave **Shadow home path** empty for separate sessions.
+
+The account cards show the usage windows, reset times, and any banked reset count returned by Codex CLI. If you connected through managed ChatGPT sign-in, open **Manage usage** on that card to see current limits in ChatGPT.
+
 ## Features and options
 
 - **Image generation**: Supported when your Codex version, model, and account allow it. If disabled in Codex config, add `-c features.image_generation=true` to the instance's **Launch arguments** (applies to new sessions).

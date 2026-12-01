@@ -153,6 +153,7 @@ interface AddProviderInstanceDialogProps {
   readonly onCreated?: (instanceId: ProviderInstanceId, driver: ProviderDriverKind) => void;
   /** Opens with "Show more" expanded, so the ACP Registry search is in view. */
   readonly showMoreProviders?: boolean;
+  readonly initialDriver?: ProviderDriverKind | undefined;
 }
 
 export function AddProviderInstanceDialog({
@@ -162,6 +163,7 @@ export function AddProviderInstanceDialog({
   onOpenChange,
   onCreated,
   showMoreProviders: initialShowMoreProviders = false,
+  initialDriver,
 }: AddProviderInstanceDialogProps) {
   const gt = useGT();
   const m = useMessages();
@@ -183,6 +185,9 @@ export function AddProviderInstanceDialog({
   const acpRegistryAllowed = isManagedDriverAllowed(managedPolicy, ACP_REGISTRY_DRIVER_KIND);
   const [driver, setDriver] = useState<ProviderDriverKind>(
     () =>
+      (initialDriver && featuredDriverOptions.some((option) => option.driverKind === initialDriver)
+        ? initialDriver
+        : undefined) ??
       (featuredDriverOptions[0] ?? moreDriverOptions[0])?.driverKind ??
       (acpRegistryAllowed ? ACP_REGISTRY_DRIVER_KIND : DEFAULT_DRIVER_KIND),
   );
@@ -512,6 +517,11 @@ export function AddProviderInstanceDialog({
                   onValueChange={selectDriver}
                   aria-labelledby="add-instance-driver-label"
                 />
+                {initialDriver === "codex" && driver === "codex" ? (
+                  <p className="text-xs text-muted-foreground">
+                    <T>Use a separate Codex CLI login to see usage and banked resets here.</T>
+                  </p>
+                ) : null}
                 <MultipleAccountsNote environmentId={environmentId} driver={driver} />
               </div>
 
@@ -783,7 +793,11 @@ export function AddProviderInstanceDialog({
               {wizardStep === 0 && driver === "codex" ? (
                 <>
                   <Button variant="outline" size="sm" onClick={() => navigateToStep(1)}>
-                    <T>Configure manually</T>
+                    {initialDriver === "codex" ? (
+                      <T>Use existing Codex CLI login</T>
+                    ) : (
+                      <T>Configure manually</T>
+                    )}
                   </Button>
                   {driverLocks?.configKeys.has("setupMode") ? null : (
                     <ChatGptConnectionButton

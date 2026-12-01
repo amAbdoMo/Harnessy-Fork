@@ -22,6 +22,7 @@ import {
   defaultInstanceIdForDriver,
   type EnvironmentId,
   type AcpRegistryUrlAuthAction,
+  isManagedDriverAllowed,
   PROVIDER_DISPLAY_NAMES,
   ProviderDriverKind,
   type ProjectId,
@@ -106,6 +107,7 @@ import { UsageProviderSettings } from "./UsageProviderSettings";
 import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
+import { CodexAccountsSection } from "./CodexAccountsSection";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import { getProviderReinstallCommand } from "./providerStatus";
 import { providerClients } from "./providerDriverMeta";
@@ -584,6 +586,9 @@ export function EnvironmentProviderSettings({
   // A policy that allows no provider leaves nothing to add.
   const canAddProvider =
     !readOnly && managedPolicy?.limits?.providers?.allowedDrivers?.length !== 0;
+  const codexDriver = ProviderDriverKind.make("codex");
+  const canShowCodexAccounts = isManagedDriverAllowed(managedPolicy, codexDriver);
+  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const canRefreshProviders = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
@@ -610,7 +615,8 @@ export function EnvironmentProviderSettings({
     reportFailure: false,
   });
   const [isRefreshingProviders, setIsRefreshingProviders] = useState(false);
-  const [isAddInstanceDialogOpen, setIsAddInstanceDialogOpen] = useState(false);
+  const [addProviderTarget, setAddProviderTarget] = useState<"providers" | "codex" | null>(null);
+  const providerDetailRef = useRef<HTMLDivElement>(null);
   const [selectedInstanceId, setSelectedInstanceId] = useState<ProviderInstanceId | null>(
     targetInstanceId ?? null,
   );
@@ -666,7 +672,7 @@ export function EnvironmentProviderSettings({
   );
   const defaultProviderHealthRefreshIntervalSeconds = durationToSeconds(providerHealthPreset);
 
-  const refreshProviders = () => {
+  const refreshProviders = (limitsOnly = false) => {
     if (refreshingRef.current || !readEnvironmentScope(environmentId, AuthOrchestrationReadScope))
       return;
     refreshingRef.current = true;
@@ -674,7 +680,7 @@ export function EnvironmentProviderSettings({
     void (async () => {
       const result = await refreshServerProviders({
         environmentId,
-        input: { refreshModels: true, reloadSecrets: true },
+        input: limitsOnly ? { limitsOnly: true } : { refreshModels: true, reloadSecrets: true },
       });
       refreshingRef.current = false;
       setIsRefreshingProviders(false);
@@ -1026,6 +1032,19 @@ export function EnvironmentProviderSettings({
 
   return (
     <>
+      {canShowCodexAccounts ? (
+        <CodexAccountsSection
+          accounts={serverProviders.filter((provider) => provider.driver === codexDriver)}
+          onAdd={!readOnly && canManageProviders ? () => setAddProviderTarget("codex") : undefined}
+          onManage={(instanceId) => {
+            setSelectedInstanceId(instanceId);
+            providerDetailRef.current?.focus({ preventScroll: true });
+            providerDetailRef.current?.scrollIntoView({ block: "nearest" });
+          }}
+          onRefresh={canRefreshProviders ? () => refreshProviders(true) : undefined}
+          refreshing={isRefreshingProviders}
+        />
+      ) : null}
       <SettingsSection
         {...searchableSetting("providers")}
         variant="plain"
@@ -1036,7 +1055,7 @@ export function EnvironmentProviderSettings({
                 <Button
                   size="icon-xs"
                   variant="ghost-muted"
-                  onClick={() => setIsAddInstanceDialogOpen(true)}
+                  onClick={() => setAddProviderTarget("providers")}
                   aria-label={gt("Add provider")}
                 >
                   <PlusIcon />
@@ -1118,7 +1137,7 @@ export function EnvironmentProviderSettings({
                   <button
                     type="button"
                     className="flex w-full cursor-pointer items-center gap-3 px-3 py-3 text-left text-sm text-muted-foreground transition-colors outline-none hover:bg-muted/25 hover:text-foreground focus-visible:bg-muted/25 focus-visible:text-foreground sm:px-4"
-                    onClick={() => setIsAddInstanceDialogOpen(true)}
+                    onClick={() => setAddProviderTarget("providers")}
                   >
                     <PlusIcon className="size-4 shrink-0" />
                     <T>Add provider</T>
@@ -1128,7 +1147,12 @@ export function EnvironmentProviderSettings({
             </ScrollArea>
           </div>
 
-          <div data-provider-detail className="min-w-0 @min-[48rem]/providers:min-h-0">
+          <div
+            ref={providerDetailRef}
+            data-provider-detail
+            tabIndex={-1}
+            className="min-w-0 scroll-mt-4 @min-[48rem]/providers:min-h-0"
+          >
             {selectedRow ? (
               <ScrollArea scrollFade chainVerticalScroll className="@min-[48rem]/providers:h-full">
                 {/* Flat sections run dividers edge to edge and inset text like the list beside them. */}
@@ -1241,12 +1265,15 @@ export function EnvironmentProviderSettings({
         <CompactIdleThreadsRow />
       </SettingsSection>
 
-      {isAddInstanceDialogOpen && !readOnly ? (
+      {addProviderTarget !== null && !readOnly ? (
         <AddProviderInstanceDialog
           open
           environmentId={environmentId}
           environmentLabel={environmentLabel}
-          onOpenChange={setIsAddInstanceDialogOpen}
+          initialDriver={addProviderTarget === "codex" ? codexDriver : undefined}
+          onOpenChange={(open) => {
+            if (!open) setAddProviderTarget(null);
+          }}
           onCreated={setSelectedInstanceId}
         />
       ) : null}

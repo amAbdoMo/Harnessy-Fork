@@ -35,17 +35,21 @@ export function MultipleAccountsNote({
       <InfoIcon aria-hidden />
       <AlertDescription>
         <p>
-          <T>
-            We do not recommend managing multiple <Var>{providerName}</Var> accounts in Harnessy.{" "}
-            <a
-              href={MULTIPLE_ACCOUNTS_FAQ_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="underline underline-offset-2 hover:text-foreground"
-            >
-              More info
-            </a>
-          </T>
+          {driver === "codex" ? (
+            <T>Use separate sign-ins for work and personal accounts.</T>
+          ) : (
+            <T>
+              We do not recommend managing multiple <Var>{providerName}</Var> accounts in Harnessy.
+            </T>
+          )}{" "}
+          <a
+            href={MULTIPLE_ACCOUNTS_FAQ_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-2 hover:text-foreground"
+          >
+            <T>More info</T>
+          </a>
         </p>
       </AlertDescription>
     </Alert>
