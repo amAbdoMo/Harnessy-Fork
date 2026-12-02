@@ -3888,7 +3888,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
-      <SidebarChromeFooter />
+      <SidebarChromeFooter
+        environmentId={
+          routeThreadRef?.environmentId ?? routeDraftThread?.environmentId ?? primaryEnvironmentId
+        }
+        currentInstanceId={newThreadContext.activeThread?.modelSelection?.instanceId ?? null}
+      />
     </SidebarFolderDrop>
   );
 }

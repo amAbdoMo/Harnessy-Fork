@@ -29,7 +29,6 @@ import {
 } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { ModelListRow } from "./ModelListRow";
-import { CodexAccountPickerStrip } from "./CodexAccountPickerStrip";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
 import { getProviderStatusMessage, hasProviderSetup } from "./ProviderStatusBanner";
@@ -642,14 +641,6 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   );
   const isLocked = lockedProvider !== null;
   const isSearching = searchQuery.trim().length > 0;
-  const codexAccounts = instanceEntries.filter(
-    (entry) =>
-      entry.driverKind === "codex" &&
-      entry.enabled &&
-      entry.snapshot.auth.status === "authenticated",
-  );
-  const codexStripUnits =
-    codexAccounts.length === 0 ? 0 : 7 + 7 * Math.min(3, codexAccounts.length);
   // Fit the tallest tab so switching tabs never resizes the popup and moves the rail under the cursor.
   const tallestTabUnits = (() => {
     const unitsByTab = new Map<ProviderInstanceId | "favorites", number>();
@@ -675,16 +666,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     for (const [instanceId, subProviders] of subProvidersByInstance) {
       for (const _subProvider of subProviders) addRow(instanceId);
     }
-    return Math.max(
-      0,
-      ...[...unitsByTab].map(
-        ([tab, units]) =>
-          units +
-          (tab !== "favorites" && entryByInstanceId.get(tab)?.driverKind === "codex"
-            ? codexStripUnits
-            : 0),
-      ),
-    );
+    return Math.max(0, ...unitsByTab.values());
   })();
   const lockedDisabledInstanceIds = (() => {
     if (!isLocked) {
@@ -1159,19 +1141,6 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               onMouseDown={(e) => e.stopPropagation()}
               onTouchStart={(e) => e.stopPropagation()}
             />
-
-            {!isSearching && selectedEntry?.driverKind === "codex" && codexAccounts.length > 0 ? (
-              <CodexAccountPickerStrip
-                accounts={codexAccounts}
-                selectedInstanceId={selectedEntry.instanceId}
-                canBrowse={(entry) =>
-                  matchesLockedProvider(entry) &&
-                  (isProviderInstancePickerReady(entry) ||
-                    (selectableUnavailableInstanceIds?.has(entry.instanceId) ?? false))
-                }
-                onBrowse={handleSelectInstance}
-              />
-            ) : null}
 
             <ModelPickerList
               listRef={modelListRef}

@@ -13684,15 +13684,11 @@
   "1cf3e947caa82011": "7d",
   "22b4900ff385eebe": "Reset time unavailable",
   "1bd52e31eca7b295": "{count} available",
-  "500f8819130f15d4": "Next expires {date}",
   "179539b72f7b4877": "Refresh failed. Showing the last reported usage.",
   "1b169a2798a1f9f0": "Usage is unavailable for this account.",
   "27291755f29e210e": "Refresh usage",
-  "1c28362da41c53aa": "Choose your work or personal account from the model picker in each chat.",
-  "7180abf807aebb5e": "Set up a Codex account to see its usage here.",
   "9f90d63bcad3e2a7": "Manage",
   "6a6090ab9126ebe6": "Banked resets",
-  "fda95d8e948bff56": "Open ChatGPT Usage with this account to see its limits and banked resets.",
   "9c3acc6479dcf239": "Use separate sign-ins for work and personal accounts.",
   "a73ee83b48b14660": [
     "We do not recommend managing multiple ",
@@ -13703,7 +13699,15 @@
     },
     " accounts in Harnessy."
   ],
-  "2a69f5faf20126ce": "Browse models for {account}",
-  "f0e6df8e0f029541": "Account",
-  "5197aefcbaef3590": "This account is unavailable in this chat."
+  "6f02ea7339e05bdd": "{window} usage unavailable",
+  "1ed040d78c2b25cb": "{window}: {used}% used",
+  "35746006f96f5781": "Near limit",
+  "5af471e0a5efa5d6": "Warn near limit",
+  "884646a5cf4253d5": "Codex accounts",
+  "a0ed99e9ab085f64": "Choose the account for each chat from its model picker.",
+  "fa09f1c594a6aaca": "Warn near limit",
+  "93c8553088aa9303": "Mark accounts at 95% usage.",
+  "edc49e42e6e68c6f": "Current chat",
+  "d388674736fa81a1": "Near limit",
+  "7dbcf5f5e659a7d2": "Use the next available credit for {account}? This clears the current rate-limit windows and cannot be undone."
 }

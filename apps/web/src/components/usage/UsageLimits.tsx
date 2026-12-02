@@ -343,41 +343,63 @@ export function ResetCredits({
   input,
   credits,
   now,
+  compact = false,
+  accountName,
+  disabled = false,
 }: {
   readonly environmentId: EnvironmentId;
   readonly input: ProviderConsumeResetCreditInput;
   readonly credits: ServerProviderResetCredits;
   readonly now: number;
+  readonly compact?: boolean;
+  readonly accountName?: string;
+  readonly disabled?: boolean;
 }) {
   const { canManageProviders, choice, confirming, setConfirming, confirm, busy, status, redeem } =
     useResetCredit(environmentId);
   const gt = useGT();
   const m = useMessages();
-  if (credits.availableCount === 0 && status === null) return null;
+  if (!compact && credits.availableCount === 0 && status === null) return null;
   return (
     <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-      {resetCreditChoices(credits, input, now, false, m).map((choice) => (
+      {resetCreditChoices(credits, input, now, compact, m).map((choice) => (
         <div key={choice.key} className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="tabular-nums">{choice.summary}</span>
           {choice.availableCount > 0 ? (
             <Button
               size="xs"
               variant="outline"
-              disabled={busy || !canManageProviders}
-              onClick={() => confirm(choice)}
+              disabled={disabled || busy || !canManageProviders}
+              onClick={() =>
+                confirm(
+                  accountName
+                    ? {
+                        ...choice,
+                        confirmDescription: gt(
+                          "Use the next available credit for {account}? This clears the current rate-limit windows and cannot be undone.",
+                          { account: accountName },
+                        ),
+                      }
+                    : choice,
+                )
+              }
             >
               {busy ? gt("Using…") : choice.actionLabel}
             </Button>
           ) : null}
         </div>
       ))}
-      {status ? <span className="text-foreground">{status}</span> : null}
+      {status ? (
+        <span role="status" className="text-foreground">
+          {status}
+        </span>
+      ) : null}
       <ResetCreditDialog
         open={confirming}
         onOpenChange={setConfirming}
         choice={choice}
         onConfirm={() => void redeem()}
-        disabled={!canManageProviders}
+        disabled={disabled || busy || !canManageProviders}
       />
     </div>
   );

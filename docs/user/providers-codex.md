@@ -39,11 +39,11 @@ To switch accounts mid-thread, pick another compatible Codex instance sharing th
 
 ## Account overview in Harnessy
 
-Open **Settings → Providers → Codex accounts** to compare usage by account. Use **Add account** for another sign-in and **Manage** to edit or disconnect an existing instance. Select the account for a chat from its model picker. On Windows, for a CLI sign-in with fully separate sessions, set a fresh `CODEX_HOME` in PowerShell with `$env:CODEX_HOME = "$env:USERPROFILE/.codex-work"`, run `codex login`, and enter that directory as the **CODEX_HOME path** when you configure the instance manually. Leave **Shadow home path** empty for separate sessions.
+Open **Codex accounts** above the sidebar footer to compare usage by account. Use **Add account** for another sign-in and **Manage** to edit or disconnect an existing instance. Select the account for a chat from its model picker. On Windows, for a CLI sign-in with fully separate sessions, set a fresh `CODEX_HOME` in PowerShell with `$env:CODEX_HOME = "$env:USERPROFILE/.codex-work"`, run `codex login`, and enter that directory as the **CODEX_HOME path** when you configure the instance manually. Leave **Shadow home path** empty for separate sessions.
 
 The account cards show the usage windows, reset times, and any banked reset count returned by Codex CLI. If you connected through managed ChatGPT sign-in, open **Manage usage** on that card to see current limits in ChatGPT.
 
-In the model picker, open a Codex tab to see the 5-hour and weekly usage and banked resets for your signed-in Codex accounts. Select an account row to browse its models. The chat uses that account once you choose a model. Hover over or focus an account row for reset times.
+Enable **Warn near limit** to mark accounts at 95% usage in the sidebar or account popup. For an account with banked credits, **Use reset** opens a confirmation for the next available credit. The card shows the time until the next credit expires when Codex provides it.
 
 ## Features and options
 
