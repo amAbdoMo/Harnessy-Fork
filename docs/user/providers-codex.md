@@ -39,7 +39,7 @@ To switch accounts mid-thread, pick another compatible Codex instance sharing th
 
 ## Account overview in Harnessy
 
-Open **Codex accounts** above the sidebar footer to compare usage by account. Use **Add account** for another sign-in and **Manage** to edit or disconnect an existing instance. Select the account for a chat from its model picker. On Windows, for a CLI sign-in with fully separate sessions, set a fresh `CODEX_HOME` in PowerShell with `$env:CODEX_HOME = "$env:USERPROFILE/.codex-work"`, run `codex login`, and enter that directory as the **CODEX_HOME path** when you configure the instance manually. Leave **Shadow home path** empty for separate sessions.
+Open **Provider usage** above the sidebar footer to compare usage by account. Use **Add account** for another sign-in and **Manage** to edit or disconnect an existing instance. Select the account for a chat from its model picker. On Windows, for a CLI sign-in with fully separate sessions, set a fresh `CODEX_HOME` in PowerShell with `$env:CODEX_HOME = "$env:USERPROFILE/.codex-work"`, run `codex login`, and enter that directory as the **CODEX_HOME path** when you configure the instance manually. Leave **Shadow home path** empty for separate sessions.
 
 The account cards show the usage windows, reset times, and any banked reset count returned by Codex CLI. If you connected through managed ChatGPT sign-in, open **Manage usage** on that card to see current limits in ChatGPT.
 

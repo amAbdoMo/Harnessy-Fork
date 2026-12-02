@@ -13760,7 +13760,6 @@
   "5d2e21d356f5e349": "在环境本地的“设置”中关联它，即可通过 Remote Access 访问。",
   "9b365ff0afa7b03d": "Use a separate Codex CLI login to see usage and banked resets here.",
   "ac53106911eea324": "Use existing Codex CLI login",
-  "4c4f9e389fd7ce88": "Codex accounts",
   "c9ad41faf74e4915": "Codex",
   "6c1594d1f8872ff9": "Sign-in required",
   "45ce42bfee1da5a4": "Show or hide email for {account}",
@@ -13788,11 +13787,15 @@
   "1ed040d78c2b25cb": "{window}: {used}% used",
   "35746006f96f5781": "Near limit",
   "5af471e0a5efa5d6": "Warn near limit",
-  "884646a5cf4253d5": "Codex accounts",
   "a0ed99e9ab085f64": "Choose the account for each chat from its model picker.",
   "fa09f1c594a6aaca": "Warn near limit",
   "93c8553088aa9303": "Mark accounts at 95% usage.",
   "edc49e42e6e68c6f": "Current chat",
   "d388674736fa81a1": "Near limit",
-  "7dbcf5f5e659a7d2": "Use the next available credit for {account}? This clears the current rate-limit windows and cannot be undone."
+  "7dbcf5f5e659a7d2": "Use the next available credit for {account}? This clears the current rate-limit windows and cannot be undone.",
+  "be65d5b478a58d3d": "Provider usage",
+  "67b8072f65e2efbd": "Filter providers",
+  "814e0bb6af9c1bd3": "Provider usage",
+  "a65ad03dda72be9a": "All",
+  "5145033d80646adf": "Account {account}. {description}"
 }

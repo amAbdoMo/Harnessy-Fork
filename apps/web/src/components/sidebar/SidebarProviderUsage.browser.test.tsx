@@ -50,7 +50,7 @@ vi.mock(import("../../state/managedPolicy"), async (original) => ({
   useManagedPolicy: () => undefined,
 }));
 
-import { SidebarCodexAccounts } from "./SidebarCodexAccounts";
+import { SidebarProviderUsage } from "./SidebarProviderUsage";
 
 const environmentId = EnvironmentId.make("local");
 const workId = ProviderInstanceId.make("codex");
@@ -101,18 +101,27 @@ function account(
   };
 }
 
-async function setup() {
+async function setup(options?: {
+  readonly accounts: ReadonlyArray<ServerProvider>;
+  readonly currentInstanceId: ProviderInstanceId;
+}) {
   state.consume.mockReset().mockResolvedValue({ _tag: "Success", value: { outcome: "reset" } });
   state.refresh.mockReset().mockResolvedValue({ _tag: "Success", value: undefined });
   await act(() =>
-    appAtomRegistry.set(state.providers, [
-      account(workId, "Work", 12, 95, 3),
-      account(personalId, "Personal", 37, 42, 2),
-    ]),
+    appAtomRegistry.set(
+      state.providers,
+      options?.accounts ?? [
+        account(workId, "Work", 12, 95, 3),
+        account(personalId, "Personal", 37, 42, 2),
+      ],
+    ),
   );
   return render(
     <RegistryContext.Provider value={appAtomRegistry}>
-      <SidebarCodexAccounts environmentId={environmentId} currentInstanceId={workId} />
+      <SidebarProviderUsage
+        environmentId={environmentId}
+        currentInstanceId={options?.currentInstanceId ?? workId}
+      />
     </RegistryContext.Provider>,
   );
 }
@@ -130,11 +139,11 @@ function isolateWarningPreference() {
 it("shows the current chat's rings and saves an opt-in warning", async () => {
   using _preference = isolateWarningPreference();
   await using screen = await setup();
-  const trigger = screen.getByRole("button", { name: "Codex accounts" });
+  const trigger = screen.getByRole("button", { name: "Provider usage" });
   await expect.element(trigger.getByRole("img", { name: /5h: 12% used/ })).toBeVisible();
   await expect.element(trigger.getByRole("img", { name: /7d: 95% used/ })).toBeVisible();
   await trigger.click();
-  const dialog = page.getByRole("dialog", { name: "Codex accounts" });
+  const dialog = page.getByRole("dialog", { name: "Provider usage" });
   const work = dialog.getByRole("article", { name: "Work" });
   const personal = dialog.getByRole("article", { name: "Personal" });
   await expect.element(work.getByText("Current chat")).toBeVisible();
@@ -155,7 +164,7 @@ it("shows the current chat's rings and saves an opt-in warning", async () => {
 it("uses only the selected account's next reset after confirmation", async () => {
   using _preference = isolateWarningPreference();
   await using screen = await setup();
-  await screen.getByRole("button", { name: "Codex accounts" }).click();
+  await screen.getByRole("button", { name: "Provider usage" }).click();
   const accountCard = page.getByRole("article", { name: "Personal" });
   await accountCard.getByRole("button", { name: "Use reset" }).click();
   const confirm = page.getByRole("alertdialog", { name: "Use a reset credit?" });
@@ -179,8 +188,107 @@ it("keeps reset and account setup controls unavailable without permission", asyn
   state.canManage = false;
   using _preference = isolateWarningPreference();
   await using screen = await setup();
-  await userEvent.click(screen.getByRole("button", { name: "Codex accounts" }));
+  await userEvent.click(screen.getByRole("button", { name: "Provider usage" }));
   const accountCard = page.getByRole("article", { name: "Work" });
   await expect.element(accountCard.getByRole("button", { name: "Use reset" })).toBeDisabled();
   expect(page.getByRole("button", { name: "Add account" }).query()).toBeNull();
+});
+
+it("shows each provider's own windows and explains when usage is unavailable", async () => {
+  using _preference = isolateWarningPreference();
+  const claudeId = ProviderInstanceId.make("claudeAgent");
+  const cursorId = ProviderInstanceId.make("cursor");
+  const grokId = ProviderInstanceId.make("grok");
+  const antigravityId = ProviderInstanceId.make("antigravity");
+  const checkedAt = "2026-12-02T00:00:00.000Z";
+  const claude: ServerProvider = {
+    ...account(claudeId, "Claude Work", 20, 40, 1),
+    driver: ProviderDriverKind.make("claudeAgent"),
+    auth: { status: "unknown" },
+    usageLimits: {
+      ...account(claudeId, "Claude Work", 20, 40, 1).usageLimits!,
+      resetCredits: {
+        availableCount: 1,
+        options: [
+          {
+            creditId: "weekly",
+            label: "Weekly credit",
+            description: "Clears the weekly window.",
+            availableCount: 1,
+          },
+        ],
+      },
+    },
+  };
+  const cursor: ServerProvider = {
+    ...account(cursorId, "Cursor Work", 0, 0, 0),
+    driver: ProviderDriverKind.make("cursor"),
+    usageLimits: {
+      checkedAt,
+      windows: [{ id: "overall", label: "Overall", kind: "monthly", usedPercent: 68 }],
+    },
+  };
+  const grok: ServerProvider = {
+    ...account(grokId, "Grok Work", 0, 0, 0),
+    driver: ProviderDriverKind.make("grok"),
+    usageLimits: { checkedAt, windows: [], needsUsageAccess: true },
+  };
+  const antigravity: ServerProvider = {
+    ...account(antigravityId, "Antigravity Work", 0, 0, 0),
+    driver: ProviderDriverKind.make("antigravity"),
+  };
+  const { usageLimits: _limits, ...antigravityWithoutLimits } = antigravity;
+  await using screen = await setup({
+    accounts: [
+      account(workId, "Codex Work", 12, 95, 3),
+      claude,
+      cursor,
+      grok,
+      antigravityWithoutLimits,
+    ],
+    currentInstanceId: cursorId,
+  });
+  const trigger = screen.getByRole("button", { name: "Provider usage" });
+  await expect.element(trigger.getByRole("img", { name: "Overall: 68% used" })).toBeVisible();
+  expect(trigger.getByRole("img", { name: /5h/ }).query()).toBeNull();
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: "Provider usage" });
+  const filters = dialog.getByRole("group", { name: "Filter providers" });
+  await expect
+    .element(filters.getByRole("button", { name: "Cursor" }))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect
+    .element(dialog.getByRole("meter", { name: "Overall" }))
+    .toHaveAttribute("aria-valuenow", "68");
+  await filters.getByRole("button", { name: "Claude" }).click();
+  await expect
+    .element(
+      dialog.getByRole("article", { name: "Claude Work" }).getByRole("meter", { name: "5h" }),
+    )
+    .toHaveAttribute("aria-valuenow", "20");
+  expect(dialog.getByRole("article", { name: "Cursor Work" }).query()).toBeNull();
+  await filters.getByRole("button", { name: "Grok" }).click();
+  await expect
+    .element(dialog.getByText("Allow usage access to show this agent's limits."))
+    .toBeVisible();
+  await filters.getByRole("button", { name: "Antigravity" }).click();
+  await expect.element(dialog.getByText("Usage is unavailable for this account.")).toBeVisible();
+  expect(dialog.getByRole("meter").query()).toBeNull();
+  await filters.getByRole("button", { name: "All" }).click();
+  await expect.element(dialog.getByRole("article", { name: "Codex Work" })).toBeVisible();
+  expect(state.consume).not.toHaveBeenCalled();
+  await filters.getByRole("button", { name: "Claude" }).click();
+  await dialog
+    .getByRole("article", { name: "Claude Work" })
+    .getByRole("button", { name: "Use", exact: true })
+    .click();
+  const confirmation = page.getByRole("alertdialog", { name: "Use a reset credit?" });
+  await expect
+    .element(confirmation.getByText(/Claude Work.*Clears the weekly window/))
+    .toBeVisible();
+  await confirmation.getByRole("button", { name: "Use credit" }).click();
+  expect(state.consume).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { instanceId: claudeId, creditId: "weekly" },
+  });
 });

@@ -375,10 +375,15 @@ export function ResetCredits({
                   accountName
                     ? {
                         ...choice,
-                        confirmDescription: gt(
-                          "Use the next available credit for {account}? This clears the current rate-limit windows and cannot be undone.",
-                          { account: accountName },
-                        ),
+                        confirmDescription: credits.options
+                          ? gt("Account {account}. {description}", {
+                              account: accountName,
+                              description: choice.confirmDescription,
+                            })
+                          : gt(
+                              "Use the next available credit for {account}? This clears the current rate-limit windows and cannot be undone.",
+                              { account: accountName },
+                            ),
                       }
                     : choice,
                 )

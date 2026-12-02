@@ -185,7 +185,10 @@ export function AddProviderInstanceDialog({
   const acpRegistryAllowed = isManagedDriverAllowed(managedPolicy, ACP_REGISTRY_DRIVER_KIND);
   const [driver, setDriver] = useState<ProviderDriverKind>(
     () =>
-      (initialDriver && featuredDriverOptions.some((option) => option.driverKind === initialDriver)
+      (initialDriver &&
+      [...featuredDriverOptions, ...moreDriverOptions].some(
+        (option) => option.driverKind === initialDriver,
+      )
         ? initialDriver
         : undefined) ??
       (featuredDriverOptions[0] ?? moreDriverOptions[0])?.driverKind ??
@@ -199,7 +202,10 @@ export function AddProviderInstanceDialog({
     ReadonlyArray<ProviderInstanceEnvironmentVariable>
   >([]);
   const [isManualAcpConfiguration, setIsManualAcpConfiguration] = useState(false);
-  const [showMoreProviders, setShowMoreProviders] = useState(initialShowMoreProviders);
+  const [showMoreProviders, setShowMoreProviders] = useState(
+    initialShowMoreProviders ||
+      moreDriverOptions.some((option) => option.driverKind === initialDriver),
+  );
   const [configByDriver, setConfigByDriver] = useState<Record<string, Record<string, unknown>>>({});
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
   const [isSaving, setIsSaving] = useState(false);

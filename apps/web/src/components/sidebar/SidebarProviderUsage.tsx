@@ -5,13 +5,15 @@ import {
   AuthProvidersManageScope,
   defaultInstanceIdForDriver,
   isManagedDriverAllowed,
+  PROVIDER_DISPLAY_NAMES,
   ProviderDriverKind,
   type EnvironmentId,
   type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderUsageWindow,
 } from "@t3tools/contracts";
-import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
+import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
+import { formatResetsIn, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, PlusIcon, TriangleAlertIcon } from "lucide-react";
@@ -20,13 +22,13 @@ import { useState, useTransition } from "react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
+import { ensureLocalApi } from "../../localApi";
 import { useManagedPolicy } from "../../state/managedPolicy";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
-import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
 import { Button } from "../ui/button";
 import {
@@ -46,26 +48,28 @@ const WARN_AT = 95;
 const WARNING_PREFERENCE = "harnessy.codex.warnNearLimit";
 
 function usageFor(provider: ServerProvider | undefined) {
-  if (provider?.auth.status !== "authenticated" || !provider.enabled) return undefined;
+  if (
+    !provider?.enabled ||
+    provider.auth.status === "unauthenticated" ||
+    provider.availability === "unavailable"
+  ) {
+    return undefined;
+  }
   return provider.usageLimits;
 }
 
 function nearLimit(provider: ServerProvider | undefined) {
-  return (
-    usageFor(provider)?.windows.some(
-      (window) =>
-        (window.windowDurationMins === 300 || window.windowDurationMins === 10_080) &&
-        window.usedPercent >= WARN_AT,
-    ) ?? false
-  );
+  return usageFor(provider)?.windows.some((window) => window.usedPercent >= WARN_AT) ?? false;
 }
 
 function UsageRing({
   label,
   window,
+  compactLabel,
 }: {
   label: string;
   window: ServerProviderUsageWindow | undefined;
+  compactLabel?: string;
 }) {
   const gt = useGT();
   const used = window?.usedPercent;
@@ -83,13 +87,13 @@ function UsageRing({
       }}
     >
       <span className="grid size-full place-items-center rounded-full bg-sidebar-control-surface">
-        {label}
+        {compactLabel ?? label}
       </span>
     </span>
   );
 }
 
-export function SidebarCodexAccounts({
+export function SidebarProviderUsage({
   environmentId,
   currentInstanceId,
 }: {
@@ -105,21 +109,39 @@ export function SidebarCodexAccounts({
   const refresh = useAtomCommand(serverEnvironment.refreshProviders, { reportFailure: true });
   const [warning, setWarning] = useLocalStorage(WARNING_PREFERENCE, false, Schema.Boolean);
   const [open, setOpen] = useState(false);
+  const [selectedDriver, setSelectedDriver] = useState<ProviderDriverKind | null>(null);
   const [addingAccount, setAddingAccount] = useState(false);
   const [refreshing, startRefresh] = useTransition();
   const now = Date.parse(`${useNowMinute()}Z`);
-  const accounts = providers.filter((provider) => provider.driver === CODEX);
-  if (accounts.length === 0 || !isManagedDriverAllowed(policy, CODEX)) return null;
-  const active = accounts.find((provider) => provider.instanceId === currentInstanceId);
-  const signedIn = accounts.filter(
-    (provider) => provider.enabled && provider.auth.status === "authenticated",
+  const accounts = providers.filter(
+    (provider) =>
+      (provider.driver === CODEX ||
+        (provider.enabled && (provider.installed || provider.usageLimits !== undefined))) &&
+      isManagedDriverAllowed(policy, provider.driver),
   );
+  if (accounts.length === 0) return null;
+  const active = accounts.find((provider) => provider.instanceId === currentInstanceId);
   const reference =
     active ??
-    signedIn.find((provider) => provider.instanceId === defaultInstanceIdForDriver(CODEX)) ??
-    signedIn[0];
-  const usage = usageFor(reference);
-  const name = active?.displayName ?? gt("Codex accounts");
+    accounts.find(
+      (provider) => provider.instanceId === defaultInstanceIdForDriver(CODEX) && usageFor(provider),
+    ) ??
+    accounts.find((provider) => Boolean(usageFor(provider)?.windows.length)) ??
+    accounts.find((provider) => provider.enabled) ??
+    accounts[0];
+  const driver = reference?.driver ?? CODEX;
+  const windows = usageFor(reference)?.windows ?? [];
+  const name = reference ? resolveProviderInstanceDisplayName(reference) : gt("Provider usage");
+  const driverLabels = new Map(
+    accounts.map(
+      (account) =>
+        [account.driver, PROVIDER_DISPLAY_NAMES[account.driver] ?? account.driver] as const,
+    ),
+  );
+  const selected = selectedDriver && driverLabels.has(selectedDriver) ? selectedDriver : null;
+  const visibleAccounts = selected
+    ? accounts.filter((account) => account.driver === selected)
+    : accounts;
 
   const manage = (instanceId: ProviderInstanceId) => {
     setOpen(false);
@@ -127,9 +149,15 @@ export function SidebarCodexAccounts({
   };
   return (
     <>
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (next) setSelectedDriver(active?.driver ?? null);
+          setOpen(next);
+        }}
+      >
         <DialogTrigger
-          aria-label={gt("Codex accounts")}
+          aria-label={gt("Provider usage")}
           render={
             <button
               type="button"
@@ -137,7 +165,11 @@ export function SidebarCodexAccounts({
             />
           }
         >
-          <ProviderInstanceIcon driverKind={CODEX} displayName={name} className="size-5 shrink-0" />
+          <ProviderInstanceIcon
+            driverKind={driver}
+            displayName={name}
+            className="size-5 shrink-0"
+          />
           <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
           {warning && nearLimit(reference) ? (
             <TriangleAlertIcon
@@ -146,20 +178,41 @@ export function SidebarCodexAccounts({
               className="size-3.5 shrink-0 text-warning"
             />
           ) : null}
-          <UsageRing
-            label={gt("5h", { $context: "five-hour usage window" })}
-            window={usage?.windows.find((window) => window.windowDurationMins === 300)}
-          />
-          <UsageRing
-            label={gt("7d", { $context: "seven-day usage window" })}
-            window={usage?.windows.find((window) => window.windowDurationMins === 10_080)}
-          />
+          {driver === CODEX ? (
+            <>
+              <UsageRing
+                label={gt("5h", { $context: "five-hour usage window" })}
+                window={windows.find((window) => window.windowDurationMins === 300)}
+              />
+              <UsageRing
+                label={gt("7d", { $context: "seven-day usage window" })}
+                window={windows.find((window) => window.windowDurationMins === 10_080)}
+              />
+            </>
+          ) : (
+            windows
+              .slice(0, 2)
+              .map((window) => (
+                <UsageRing
+                  key={window.id}
+                  label={window.label}
+                  window={window}
+                  compactLabel={
+                    window.windowDurationMins === 300
+                      ? gt("5h", { $context: "five-hour usage window" })
+                      : window.windowDurationMins === 10_080
+                        ? gt("7d", { $context: "seven-day usage window" })
+                        : `${Math.round(window.usedPercent)}%`
+                  }
+                />
+              ))
+          )}
           <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
         </DialogTrigger>
         <DialogPopup className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>
-              <T>Codex accounts</T>
+              <T>Provider usage</T>
             </DialogTitle>
             <DialogDescription>
               <T>Choose the account for each chat from its model picker.</T>
@@ -197,6 +250,33 @@ export function SidebarCodexAccounts({
                 </Button>
               ) : null}
             </div>
+            {driverLabels.size > 1 ? (
+              <div
+                role="group"
+                aria-label={gt("Filter providers")}
+                className="flex flex-wrap gap-1 border-b border-border/60 pb-2"
+              >
+                <Button
+                  size="xs"
+                  variant={selected === null ? "secondary" : "ghost-muted"}
+                  aria-pressed={selected === null}
+                  onClick={() => setSelectedDriver(null)}
+                >
+                  <T>All</T>
+                </Button>
+                {[...driverLabels].map(([provider, label]) => (
+                  <Button
+                    key={provider}
+                    size="xs"
+                    variant={selected === provider ? "secondary" : "ghost-muted"}
+                    aria-pressed={selected === provider}
+                    onClick={() => setSelectedDriver(provider)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
             <label className="flex cursor-pointer items-center justify-between gap-4 rounded-lg border border-border/60 bg-muted/30 px-3 py-2.5">
               <span>
                 <span className="block text-sm font-medium">
@@ -212,8 +292,8 @@ export function SidebarCodexAccounts({
                 aria-label={gt("Warn near limit")}
               />
             </label>
-            {accounts.map((account) => (
-              <CodexUsageCard
+            {visibleAccounts.map((account) => (
+              <ProviderUsageCard
                 key={account.instanceId}
                 account={account}
                 environmentId={environmentId}
@@ -231,7 +311,7 @@ export function SidebarCodexAccounts({
           open
           environmentId={environmentId}
           environmentLabel={gt("this environment")}
-          initialDriver={CODEX}
+          initialDriver={selected ?? undefined}
           onOpenChange={(open) => {
             if (!open) setAddingAccount(false);
           }}
@@ -241,7 +321,7 @@ export function SidebarCodexAccounts({
   );
 }
 
-function CodexUsageCard({
+function ProviderUsageCard({
   account,
   environmentId,
   active,
@@ -261,7 +341,9 @@ function CodexUsageCard({
   const limits = usageFor(account);
   const windows = limits?.windows ?? [];
   const credits = limits?.resetCredits;
-  const name = account.displayName ?? gt("Codex", { $context: "provider name" });
+  const name = resolveProviderInstanceDisplayName(account);
+  const externalUsage = limits?.externalUsage;
+  const externalUrl = externalUsage ? URL.parse(externalUsage.url) : null;
   return (
     <article
       aria-label={name}
@@ -273,7 +355,7 @@ function CodexUsageCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2.5">
           <ProviderInstanceIcon
-            driverKind={CODEX}
+            driverKind={account.driver}
             displayName={name}
             className="size-8 rounded-md bg-muted"
           />
@@ -382,11 +464,20 @@ function CodexUsageCard({
         <p className="text-xs text-muted-foreground">
           <T>Refresh failed. Showing the last reported usage.</T>
         </p>
-      ) : !windows.length && !credits && limits?.externalUsage ? (
-        <ChatGptUsageButton size="xs" />
-      ) : !windows.length && !credits && account.auth.status === "authenticated" ? (
+      ) : !windows.length && !credits && externalUsage && externalUrl?.protocol === "https:" ? (
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          onClick={() => void ensureLocalApi().shell.openExternal(externalUrl.href)}
+        >
+          <T>Manage usage</T>
+        </Button>
+      ) : !windows.length &&
+        !credits &&
+        account.enabled &&
+        account.auth.status !== "unauthenticated" ? (
         <p className="text-xs text-muted-foreground">
-          <T>Usage is unavailable for this account.</T>
+          {limits ? limitsNotice(limits, messages) : gt("Usage is unavailable for this account.")}
         </p>
       ) : null}
     </article>
