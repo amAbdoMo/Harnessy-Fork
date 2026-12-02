@@ -13792,5 +13792,8 @@
   "a65ad03dda72be9a": "All",
   "5145033d80646adf": "Account {account}. {description}",
   "801fdf5c085bb6f0": "Öppna Inställningar → Modeller i Google Antigravity för att se din kvot.",
-  "3a8c60fa40bf2998": "Googles kvotguide"
+  "3a8c60fa40bf2998": "Googles kvotguide",
+  "8ba8c074e96537ca": "Kvot för Antigravity CLI",
+  "1551d164c9f7d951": "Visar modellgränserna för Google-kontot som sparats i fristående Antigravity CLI på den här datorn.",
+  "8dd3cb68e70266ba": "Antigravity CLI-konto"
 }

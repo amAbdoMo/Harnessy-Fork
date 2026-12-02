@@ -13799,5 +13799,8 @@
   "a65ad03dda72be9a": "All",
   "5145033d80646adf": "Account {account}. {description}",
   "801fdf5c085bb6f0": "在 Google Antigravity 中打开「设置」→「模型」，即可查看配额。",
-  "3a8c60fa40bf2998": "Google 配额指南"
+  "3a8c60fa40bf2998": "Google 配额指南",
+  "8ba8c074e96537ca": "Antigravity CLI 配额",
+  "1551d164c9f7d951": "显示保存在此电脑独立版 Antigravity CLI 中的 Google 账号的模型使用限额。",
+  "8dd3cb68e70266ba": "Antigravity CLI 账号"
 }

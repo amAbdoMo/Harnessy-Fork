@@ -13806,5 +13806,8 @@
   "a65ad03dda72be9a": "All",
   "5145033d80646adf": "Account {account}. {description}",
   "801fdf5c085bb6f0": "In Google Antigravity, open Settings → Models to see your quota.",
-  "3a8c60fa40bf2998": "Google quota guide"
+  "3a8c60fa40bf2998": "Google quota guide",
+  "8ba8c074e96537ca": "Antigravity CLI quota",
+  "1551d164c9f7d951": "Shows the model limits for the Google account saved in the standalone Antigravity CLI on this computer.",
+  "8dd3cb68e70266ba": "Antigravity CLI account"
 }

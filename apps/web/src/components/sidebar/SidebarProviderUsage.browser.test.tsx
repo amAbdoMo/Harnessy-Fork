@@ -306,3 +306,41 @@ it("shows each provider's own windows and explains when usage is unavailable", a
     input: { instanceId: claudeId, creditId: "weekly" },
   });
 });
+
+it("labels Antigravity CLI quotas by model group", async () => {
+  const antigravityId = ProviderInstanceId.make("antigravity");
+  const cliAccount: ServerProvider = {
+    ...account(antigravityId, "Antigravity", 0, 0, 0),
+    driver: ProviderDriverKind.make("antigravity"),
+    usageLimits: {
+      checkedAt: "2026-12-02T00:00:00.000Z",
+      windows: [
+        {
+          id: "gemini-5h",
+          kind: "session",
+          label: "Gemini Models · 5h",
+          usedPercent: 31,
+          windowDurationMins: 300,
+          resetsAt: "2099-01-01T00:00:00.000Z",
+        },
+        {
+          id: "3p-5h",
+          kind: "session",
+          label: "Claude and GPT models · 5h",
+          usedPercent: 14,
+          windowDurationMins: 300,
+        },
+      ],
+    },
+  };
+  await using screen = await setup({ accounts: [cliAccount], currentInstanceId: antigravityId });
+  await screen.getByRole("button", { name: "Provider usage" }).click();
+  const dialog = page.getByRole("dialog", { name: "Provider usage" });
+  await expect.element(dialog.getByText("Antigravity CLI account")).toBeVisible();
+  await expect
+    .element(dialog.getByRole("meter", { name: "Gemini Models · 5h" }))
+    .toHaveAttribute("aria-valuenow", "31");
+  await expect
+    .element(dialog.getByRole("meter", { name: "Claude and GPT models · 5h" }))
+    .toHaveAttribute("aria-valuenow", "14");
+});

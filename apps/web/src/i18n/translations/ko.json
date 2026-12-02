@@ -13714,5 +13714,8 @@
   "a65ad03dda72be9a": "All",
   "5145033d80646adf": "Account {account}. {description}",
   "801fdf5c085bb6f0": "Google Antigravity에서 설정 → 모델을 열어 할당량을 확인하세요.",
-  "3a8c60fa40bf2998": "Google 할당량 가이드"
+  "3a8c60fa40bf2998": "Google 할당량 가이드",
+  "8ba8c074e96537ca": "Antigravity CLI 할당량",
+  "1551d164c9f7d951": "이 컴퓨터의 독립 실행형 Antigravity CLI에 저장된 Google 계정의 모델 한도를 표시합니다.",
+  "8dd3cb68e70266ba": "Antigravity CLI 계정"
 }

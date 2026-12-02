@@ -13786,5 +13786,8 @@
   "a65ad03dda72be9a": "All",
   "5145033d80646adf": "Account {account}. {description}",
   "801fdf5c085bb6f0": "No Google Antigravity, abra Configurações → Modelos para consultar sua cota.",
-  "3a8c60fa40bf2998": "Guia de cotas do Google"
+  "3a8c60fa40bf2998": "Guia de cotas do Google",
+  "8ba8c074e96537ca": "Cota do Antigravity CLI",
+  "1551d164c9f7d951": "Mostra os limites dos modelos da conta do Google salva no Antigravity CLI independente neste computador.",
+  "8dd3cb68e70266ba": "Conta do Antigravity CLI"
 }

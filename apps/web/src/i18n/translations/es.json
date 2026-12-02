@@ -13780,5 +13780,8 @@
   "a65ad03dda72be9a": "All",
   "5145033d80646adf": "Account {account}. {description}",
   "801fdf5c085bb6f0": "En Google Antigravity, abre Ajustes → Modelos para consultar tu cuota.",
-  "3a8c60fa40bf2998": "Guía de cuotas de Google"
+  "3a8c60fa40bf2998": "Guía de cuotas de Google",
+  "8ba8c074e96537ca": "Cuota de Antigravity CLI",
+  "1551d164c9f7d951": "Muestra los límites de los modelos de la cuenta de Google guardada en Antigravity CLI en este equipo.",
+  "8dd3cb68e70266ba": "Cuenta de Antigravity CLI"
 }

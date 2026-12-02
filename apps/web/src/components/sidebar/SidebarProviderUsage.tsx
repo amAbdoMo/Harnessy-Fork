@@ -408,15 +408,22 @@ function ProviderUsageCard({
           </Button>
         </div>
       </div>
+      {windows.length > 0 && account.driver === ANTIGRAVITY ? (
+        <p className="text-xs font-medium text-muted-foreground">
+          <T>Antigravity CLI account</T>
+        </p>
+      ) : null}
       {windows.length || credits ? (
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2">
           {windows.map((window) => {
             const label =
-              window.windowDurationMins === 300
-                ? gt("5h", { $context: "five-hour usage window" })
-                : window.windowDurationMins === 10_080
-                  ? gt("7d", { $context: "seven-day usage window" })
-                  : window.label;
+              account.driver === ANTIGRAVITY
+                ? window.label
+                : window.windowDurationMins === 300
+                  ? gt("5h", { $context: "five-hour usage window" })
+                  : window.windowDurationMins === 10_080
+                    ? gt("7d", { $context: "seven-day usage window" })
+                    : window.label;
             return (
               <div
                 key={window.id}

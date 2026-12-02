@@ -4,10 +4,13 @@ import {
   ProviderDriverKind,
   ProviderSetupError,
   RuntimeMode,
+  defaultInstanceIdForDriver,
   settingsSecretLiteral,
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { compareSemverVersions } from "@t3tools/shared/semver";
+import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 import { resolveSelfInvocation } from "@t3tools/shared/nodeRuntime";
 import {
   NodeRuntimeUnavailableError,
@@ -15,6 +18,7 @@ import {
 } from "@t3tools/shared/nodeRuntime";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -39,6 +43,7 @@ import { makeAntigravityAuth, type AntigravityAuth } from "../AntigravityAuth.ts
 import * as AntigravityInstallation from "../AntigravityInstallation.ts";
 import { brokenRuntimeError } from "../providerCompatibility.ts";
 import * as AntigravityUsage from "./AntigravityUsage.ts";
+import { readAntigravityCliQuota } from "./antigravityCliQuota.ts";
 import {
   antigravityAuthConfigIssue,
   antigravityAuthLabel,
@@ -650,10 +655,33 @@ export const AntigravityDriver: ProviderDriver<
       };
     });
 
+    const checkCliQuota = Effect.gen(function* () {
+      const runtime = yield* installation.acquire().pipe(Effect.option);
+      if (
+        Option.isSome(runtime) &&
+        runtime.value.source === "managed" &&
+        runtime.value.version &&
+        compareSemverVersions(runtime.value.version, "1.5.22") >= 0
+      ) {
+        return yield* readAntigravityCliQuota(runtime.value.executablePath);
+      }
+      return makeUnavailableUsageLimits({
+        checkedAt: DateTime.formatIso(yield* DateTime.now),
+        reason: "unsupported",
+        message: "Install or update the managed Antigravity runtime to read CLI quota.",
+      });
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
     const provider = yield* makeAntigravityProvider(settings, {
       environment: processEnvironment,
       stampIdentity: classifyModels,
       probe,
+      ...(settings.cliQuota && instanceId === defaultInstanceIdForDriver(DRIVER)
+        ? { checkCliQuota }
+        : {}),
       auth: { type: auth.authMethod, label: antigravityAuthLabel(auth.authMethod) },
       ...(rememberedRuntimeModes ? { rememberedRuntimeModes } : {}),
       rememberRuntimeModes: (modes) =>

@@ -13786,5 +13786,8 @@
   "a65ad03dda72be9a": "All",
   "5145033d80646adf": "Account {account}. {description}",
   "801fdf5c085bb6f0": "Öffne in Google Antigravity Einstellungen → Modelle, um dein Kontingent zu sehen.",
-  "3a8c60fa40bf2998": "Google-Anleitung zum Kontingent"
+  "3a8c60fa40bf2998": "Google-Anleitung zum Kontingent",
+  "8ba8c074e96537ca": "Antigravity-CLI-Kontingent",
+  "1551d164c9f7d951": "Zeigt die Modelllimits des Google-Kontos, das in der eigenständigen Antigravity CLI auf diesem Computer gespeichert ist.",
+  "8dd3cb68e70266ba": "Antigravity-CLI-Konto"
 }

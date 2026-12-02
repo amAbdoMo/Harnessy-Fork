@@ -140,6 +140,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     readonly enabled?: boolean;
     readonly safe?: boolean;
     readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
+    readonly checkCliQuota?: Effect.Effect<NonNullable<ServerProvider["usageLimits"]>>;
   } = {},
 ) {
   const savedRuntimeModes = yield* Ref.make<ReadonlyArray<ReadonlyArray<RuntimeMode>>>([]);
@@ -155,6 +156,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     {
       stampIdentity: (snapshot) => Effect.succeed({ ...snapshot, instanceId, driver }),
       ...(options.auth ? { auth: options.auth } : {}),
+      ...(options.checkCliQuota ? { checkCliQuota: options.checkCliQuota } : {}),
       ...(options.rememberedRuntimeModes
         ? { rememberedRuntimeModes: options.rememberedRuntimeModes }
         : {}),
@@ -362,6 +364,31 @@ describe("Antigravity model catalog", () => {
 });
 
 it.layer(layerTest)("Antigravity provider snapshots", (it) => {
+  it.effect("publishes CLI quota and refreshes it independently of provider health", () =>
+    Effect.gen(function* () {
+      const calls = yield* Ref.make(0);
+      const harness = yield* makeHarness({
+        checkCliQuota: Ref.updateAndGet(calls, (current) => current + 1).pipe(
+          Effect.map((usedPercent) => ({
+            checkedAt: "2026-12-02T00:00:00.000Z",
+            windows: [
+              { id: "gemini-5h", label: "Gemini Models · 5h", kind: "session", usedPercent },
+            ],
+          })),
+        ),
+      });
+      yield* harness.initialize;
+      const snapshot = harness.provider.snapshot;
+      expect((yield* snapshot.refresh).usageLimits?.windows[0]?.usedPercent).toBe(1);
+      expect((yield* snapshot.getSnapshot).usageLimits?.windows[0]?.usedPercent).toBe(1);
+      expect(yield* Ref.get(calls)).toBe(1);
+      const healthChecks = yield* Ref.get(harness.probeCalls);
+      yield* snapshot.refreshUsage;
+      expect((yield* snapshot.getSnapshot).usageLimits?.windows[0]?.usedPercent).toBe(2);
+      expect(yield* Ref.get(harness.probeCalls)).toBe(healthChecks);
+    }),
+  );
+
   it.effect("does not probe or run helper safety checks while disabled", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ enabled: false });

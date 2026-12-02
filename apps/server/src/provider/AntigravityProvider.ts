@@ -204,6 +204,7 @@ interface AntigravityProviderOptions {
     EffectAcpErrors.AcpError | ProviderSetupError | AntigravityProbeIncompatibility
   >;
   readonly supportsTextGeneration: Effect.Effect<boolean>;
+  readonly checkCliQuota?: Effect.Effect<NonNullable<ServerProvider["usageLimits"]>>;
   readonly maintenanceCapabilities?: ProviderMaintenanceCapabilities;
   readonly auth?: { readonly type: string; readonly label: string };
   /** Modes the last session advertised, saved because initialize alone does not report them. */
@@ -302,12 +303,16 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       yield* options.rememberRuntimeModes(next);
     }
   });
-  const getSnapshot = SubscriptionRef.get(metadata).pipe(
+  const getMetadataSnapshot = SubscriptionRef.get(metadata).pipe(
     Effect.flatMap((state) => options.stampIdentity(state.draft)),
   );
+  // A managed CLI launch unpacks its runtime. Keep periodic checks spaced out.
+  const quota = options.checkCliQuota
+    ? yield* Effect.cachedInvalidateWithTTL(options.checkCliQuota, "5 minutes")
+    : undefined;
 
   const checkProvider = Effect.fn("checkAntigravityProvider")(function* () {
-    if (!settings.enabled) return yield* getSnapshot;
+    if (!settings.enabled) return yield* getMetadataSnapshot;
     const before = yield* SubscriptionRef.get(metadata);
     const timeoutMs = resolveProviderProbeTimeoutMs(
       "antigravity",
@@ -383,7 +388,8 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       const stored = deferFailure && state.draft.status === "ready" ? state : checked;
       return [checked, stored === state ? Option.none() : Option.some(stored)];
     });
-    return yield* options.stampIdentity(next.draft);
+    const usageLimits = quota && initialized !== undefined ? yield* quota[0] : undefined;
+    return yield* options.stampIdentity(usageLimits ? { ...next.draft, usageLimits } : next.draft);
   });
 
   const maintenanceCapabilities =
@@ -397,8 +403,9 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     getSettings: Effect.succeed(settings),
     streamSettings: Stream.empty,
     haveSettingsChanged: () => false,
-    initialSnapshot: () => getSnapshot,
+    initialSnapshot: () => getMetadataSnapshot,
     checkProvider: checkProvider(),
+    ...(quota ? { checkUsageLimits: quota[1].pipe(Effect.andThen(quota[0])) } : {}),
     enrichSnapshot: ({ publishSnapshot }) =>
       SubscriptionRef.changes(metadata).pipe(
         Stream.runForEach((state) =>
@@ -406,6 +413,11 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         ),
       ),
   });
+  const getSnapshot = quota
+    ? Effect.zipWith(getMetadataSnapshot, managed.getSnapshot, (snapshot, { usageLimits }) =>
+        usageLimits ? { ...snapshot, usageLimits } : snapshot,
+      )
+    : getMetadataSnapshot;
 
   const onSessionStarted = Effect.fn("AntigravityProvider.onSessionStarted")(function* (
     started: AcpSessionRuntime.AcpSessionRuntimeStartResult,

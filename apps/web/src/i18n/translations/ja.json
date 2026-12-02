@@ -13717,5 +13717,8 @@
   "a65ad03dda72be9a": "All",
   "5145033d80646adf": "Account {account}. {description}",
   "801fdf5c085bb6f0": "Google Antigravity で「設定」→「モデル」を開くと、クォータを確認できます。",
-  "3a8c60fa40bf2998": "Google のクォータガイド"
+  "3a8c60fa40bf2998": "Google のクォータガイド",
+  "8ba8c074e96537ca": "Antigravity CLI のクォータ",
+  "1551d164c9f7d951": "このコンピューター上のスタンドアロン版 Antigravity CLI に保存されている Google アカウントのモデル上限を表示します。",
+  "8dd3cb68e70266ba": "Antigravity CLI アカウント"
 }

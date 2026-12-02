@@ -52,6 +52,7 @@ Add a separate Antigravity instance in **Settings → Providers** for each Googl
 
 ## Usage and troubleshooting
 
-- **Usage** shows tokens and cost from local history. For account quota, open **Settings → Models** in Google Antigravity or run [`/usage`](https://antigravity.google/docs/cli/commands/usage/) in the standalone Antigravity CLI.
+- **Usage** shows tokens and cost from local history. To show live quota in the **Provider usage** sidebar popup, sign in once in the [standalone Antigravity CLI](https://antigravity.google/docs/install?tab=cli), then enable **Antigravity CLI quota** in settings for the default Antigravity provider. The managed runtime must be version 1.5.22 or later. The sidebar shows the five-hour and weekly windows for each group Google reports for the saved CLI login. Use **Refresh usage** to check immediately.
+- Google Antigravity also shows quota under **Settings → Models**, and the CLI shows it with [`/usage`](https://antigravity.google/docs/cli/commands/usage/).
 - Use **Refresh provider status** (web/desktop) or **Refresh models** (mobile) to reload models and access.
 - For `SUBSCRIPTION_REQUIRED` or account restriction errors, see [Google's account plans](https://antigravity.google/docs/plans).

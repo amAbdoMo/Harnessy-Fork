@@ -19,7 +19,9 @@ import * as Result from "effect/Result";
 import { Fragment, useState, type ReactElement, type ReactNode } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
+  defaultInstanceIdForDriver,
   isProviderDriverKind,
+  ProviderDriverKind,
   resolveProviderInstanceEnabled,
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
@@ -27,7 +29,6 @@ import {
   type AcpRegistryUrlAuthAction,
   type EnvironmentId,
   type ProjectId,
-  type ProviderDriverKind,
   type SecretReference,
   type ServerProvider,
   type ServerProviderModel,
@@ -1001,6 +1002,14 @@ export function ProviderInstanceCard({
   );
   const updateUsageAccess = (allowed: boolean) =>
     onUpdate({ ...instance, usageAccess: allowed ? "allowed" : "denied" });
+  const supportsCliQuota =
+    instance.driver === "antigravity" &&
+    instanceId === defaultInstanceIdForDriver(ProviderDriverKind.make("antigravity"));
+  const cliQuota =
+    typeof instance.config === "object" &&
+    instance.config !== null &&
+    "cliQuota" in instance.config &&
+    instance.config.cliQuota === true;
 
   const updateAccentColor = (value: string) => {
     const normalized = normalizeProviderAccentColor(value);
@@ -1463,6 +1472,30 @@ export function ProviderInstanceCard({
                 disabled={readOnly}
                 onCheckedChange={(checked) => updateUsageAccess(Boolean(checked))}
                 aria-label={gt("Usage access for {provider}", { provider: displayName })}
+              />
+            }
+          />
+        ) : null}
+        {supportsCliQuota ? (
+          <SettingsRow
+            title={gt("Antigravity CLI quota")}
+            description={
+              <T>
+                Shows the model limits for the Google account saved in the standalone Antigravity
+                CLI on this computer.
+              </T>
+            }
+            control={
+              <Switch
+                checked={cliQuota}
+                disabled={readOnly}
+                aria-label={gt("Antigravity CLI quota")}
+                onCheckedChange={(enabled) =>
+                  void onUpdate({
+                    ...instance,
+                    config: nextConfigBlobWithValue(instance.config, "cliQuota", enabled),
+                  })
+                }
               />
             }
           />

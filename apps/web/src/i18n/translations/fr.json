@@ -13786,5 +13786,8 @@
   "a65ad03dda72be9a": "All",
   "5145033d80646adf": "Account {account}. {description}",
   "801fdf5c085bb6f0": "Dans Google Antigravity, ouvrez Paramètres → Modèles pour consulter votre quota.",
-  "3a8c60fa40bf2998": "Guide Google sur les quotas"
+  "3a8c60fa40bf2998": "Guide Google sur les quotas",
+  "8ba8c074e96537ca": "Quota d’Antigravity CLI",
+  "1551d164c9f7d951": "Affiche les limites des modèles pour le compte Google enregistré dans l’interface autonome Antigravity CLI sur cet ordinateur.",
+  "8dd3cb68e70266ba": "Compte Antigravity CLI"
 }
