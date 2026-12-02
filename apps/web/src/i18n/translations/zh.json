@@ -13802,5 +13802,8 @@
   "3a8c60fa40bf2998": "Google 配额指南",
   "8ba8c074e96537ca": "Antigravity CLI 配额",
   "1551d164c9f7d951": "显示保存在此电脑独立版 Antigravity CLI 中的 Google 账号的模型使用限额。",
-  "8dd3cb68e70266ba": "Antigravity CLI 账号"
+  "8dd3cb68e70266ba": "Antigravity CLI 账号",
+  "cb599a419178a26d": "达到 95% 时自动切换 Codex 账号",
+  "a4f57e563480265f": "达到 95% 时自动切换 Codex 账号",
+  "678650fb4cb3431e": "在新一轮开始前，使用配额更多的兼容 Codex 账号。进行中的对话轮次继续使用原账号。"
 }

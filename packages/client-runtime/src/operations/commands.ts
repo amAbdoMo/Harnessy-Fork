@@ -21,6 +21,7 @@ import {
   type ProjectScript,
   type ProjectTrackedFolder,
   type ProviderApprovalDecision,
+  type ProviderInstanceId,
   type ProviderInteractionMode,
   type ProviderUserInputAnswers,
   type RunId,
@@ -206,6 +207,7 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
     readonly idleCompaction?: import("@t3tools/contracts").OrchestrationV2IdleCompaction;
   };
   readonly modelSelection?: ModelSelection;
+  readonly codexQuotaFallback?: ProviderInstanceId;
   readonly titleSeed?: string;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
@@ -918,6 +920,9 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       attachments,
       ...(input.titleSeed === undefined ? {} : { titleSeed: input.titleSeed }),
       ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
+      ...(requestedMode === "auto" && input.codexQuotaFallback
+        ? { codexQuotaFallback: input.codexQuotaFallback }
+        : {}),
       ...(input.sourceProposedPlan === undefined
         ? {}
         : { sourcePlanRef: input.sourceProposedPlan }),

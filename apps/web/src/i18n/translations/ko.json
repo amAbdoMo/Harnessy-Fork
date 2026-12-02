@@ -13717,5 +13717,8 @@
   "3a8c60fa40bf2998": "Google 할당량 가이드",
   "8ba8c074e96537ca": "Antigravity CLI 할당량",
   "1551d164c9f7d951": "이 컴퓨터의 독립 실행형 Antigravity CLI에 저장된 Google 계정의 모델 한도를 표시합니다.",
-  "8dd3cb68e70266ba": "Antigravity CLI 계정"
+  "8dd3cb68e70266ba": "Antigravity CLI 계정",
+  "cb599a419178a26d": "사용량이 95%일 때 Codex 계정 자동 전환",
+  "a4f57e563480265f": "사용량이 95%일 때 Codex 계정 자동 전환",
+  "678650fb4cb3431e": "새 턴 전에 할당량이 더 많이 남은 호환 Codex 계정을 사용합니다. 진행 중인 턴은 기존 계정을 유지합니다."
 }

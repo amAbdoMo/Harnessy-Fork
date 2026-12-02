@@ -13795,5 +13795,8 @@
   "3a8c60fa40bf2998": "Googles kvotguide",
   "8ba8c074e96537ca": "Kvot för Antigravity CLI",
   "1551d164c9f7d951": "Visar modellgränserna för Google-kontot som sparats i fristående Antigravity CLI på den här datorn.",
-  "8dd3cb68e70266ba": "Antigravity CLI-konto"
+  "8dd3cb68e70266ba": "Antigravity CLI-konto",
+  "cb599a419178a26d": "Byt Codex-konto automatiskt vid 95 %",
+  "a4f57e563480265f": "Byt Codex-konto automatiskt vid 95 %",
+  "678650fb4cb3431e": "Använder ett kompatibelt Codex-konto med mer kvot inför nästa tur. Pågående turer behåller sitt konto."
 }

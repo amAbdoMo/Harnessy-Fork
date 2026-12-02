@@ -13809,5 +13809,8 @@
   "3a8c60fa40bf2998": "Google quota guide",
   "8ba8c074e96537ca": "Antigravity CLI quota",
   "1551d164c9f7d951": "Shows the model limits for the Google account saved in the standalone Antigravity CLI on this computer.",
-  "8dd3cb68e70266ba": "Antigravity CLI account"
+  "8dd3cb68e70266ba": "Antigravity CLI account",
+  "cb599a419178a26d": "Auto-switch Codex at 95%",
+  "a4f57e563480265f": "Auto-switch Codex at 95%",
+  "678650fb4cb3431e": "Before a new turn, use a compatible Codex account with more quota. Running turns keep their account."
 }

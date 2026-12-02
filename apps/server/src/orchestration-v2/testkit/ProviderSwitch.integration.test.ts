@@ -607,6 +607,142 @@ class ClaudeMcpRegistrationTimeoutError extends Schema.TaggedError<ClaudeMcpRegi
 ) {}
 
 describe("orchestration v2 provider switching", () => {
+  it.live.each(["running", "idle"] as const)(
+    "handles a compatible Codex quota fallback on a %s thread",
+    (phase) =>
+      Effect.gen(function* () {
+        const cwd = yield* checkpointWorkspace("codex-quota-fallback");
+        const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const alternate = {
+          ...CODEX_MODEL_SELECTION,
+          instanceId: ProviderInstanceId.make("codex-alternate"),
+        };
+        const adapters = [
+          makeTestAdapter({
+            instanceId: CODEX_MODEL_SELECTION.instanceId,
+            driver: CODEX_DRIVER,
+            capabilities: CodexProviderCapabilitiesV2,
+            modelSelection: CODEX_MODEL_SELECTION,
+            responseByRunOrdinal: {},
+            capturedTurns,
+            ...(phase === "running" ? { holdFirstTurn: started, releaseFirstTurn: release } : {}),
+          }),
+          makeTestAdapter({
+            instanceId: alternate.instanceId,
+            driver: CODEX_DRIVER,
+            capabilities: CodexProviderCapabilitiesV2,
+            modelSelection: alternate,
+            responseByRunOrdinal: {},
+            capturedTurns,
+          }),
+        ];
+        const registry = Layer.succeed(
+          ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+          ProviderAdapterRegistry.ProviderAdapterRegistryV2.of({
+            get: (instanceId) => {
+              const adapter = adapters.find((candidate) => candidate.instanceId === instanceId);
+              return adapter
+                ? Effect.succeed(adapter)
+                : Effect.fail(
+                    new ProviderAdapterRegistry.ProviderAdapterRegistryLookupError({ instanceId }),
+                  );
+            },
+            list: () => Effect.succeed(adapters.map((adapter) => adapter.instanceId)),
+            getMetadata: () =>
+              Effect.succeed({
+                driver: CODEX_DRIVER,
+                continuationKey: "codex:shared-native-account-history",
+                enabled: true,
+                capabilities: CodexProviderCapabilitiesV2,
+              }),
+          }),
+        );
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          const outbox = yield* EffectOutbox.EffectOutboxV2;
+          const send = (text: string, suggestFallback: boolean) =>
+            orchestrator.dispatch({
+              type: "message.dispatch",
+              createdBy: "user",
+              creationSource: "web",
+              commandId: CommandId.make(`command:quota-fallback:${text}`),
+              messageId: MessageId.make(`message:quota-fallback:${text}`),
+              threadId,
+              text,
+              attachments: [],
+              modelSelection: CODEX_MODEL_SELECTION,
+              ...(suggestFallback ? { codexQuotaFallback: alternate.instanceId } : {}),
+              deliveryIntent: "auto",
+              dispatchMode: { type: "start_immediately" },
+            });
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("command:quota-fallback:create"),
+            threadId,
+            projectId,
+            title: "Quota fallback",
+            modelSelection: CODEX_MODEL_SELECTION,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: cwd,
+          });
+          yield* send("first", false);
+          if (phase === "running") {
+            yield* Deferred.await(started);
+            // A window that still thinks the chat is idle can send the opt-in hint.
+            yield* send("while-running", true);
+            const active = yield* orchestrator.getThreadProjection(threadId);
+            assert.equal(active.thread.providerInstanceId, CODEX_MODEL_SELECTION.instanceId);
+            assert.equal(active.runs[0]?.status, "running");
+            assert.isTrue(
+              active.runs.every(
+                (run) => run.providerInstanceId === CODEX_MODEL_SELECTION.instanceId,
+              ),
+            );
+            yield* Deferred.succeed(release, undefined);
+            return;
+          }
+          yield* worker.drain();
+          const first = yield* waitForIdle(threadId);
+          assert.equal(first.runs[0]?.status, "completed");
+          yield* outbox.awaitSettled(`effect:checkpoint.capture:${first.runs[0]!.id}`);
+          yield* send("next-idle-turn", true);
+          yield* worker.drain();
+          const completed = yield* waitForIdle(threadId);
+          assert.equal(completed.thread.providerInstanceId, alternate.instanceId);
+          assert.equal(completed.runs.at(-1)?.status, "completed");
+          const turns = yield* Ref.get(capturedTurns);
+          assert.deepEqual(turns.at(-1)?.modelSelection, alternate);
+          assert.isString(turns[0]?.nativeThreadId);
+          assert.equal(turns.at(-1)?.nativeThreadId, turns[0]?.nativeThreadId);
+        }).pipe(
+          Effect.provide(
+            ProviderReplayHarness.layerWithRegistry(
+              {
+                name: "codex-quota-fallback",
+                runtimePolicyOverride: {
+                  cwd,
+                  approvalPolicy: "never",
+                  sandboxPolicy: {
+                    type: "readOnly",
+                    access: { type: "fullAccess" },
+                    networkAccess: false,
+                  },
+                },
+              },
+              registry,
+            ),
+          ),
+        );
+      }),
+  );
+
   it.live.each([
     "compact-native",
     "compact-legacy",

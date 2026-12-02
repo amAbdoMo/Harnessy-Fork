@@ -13789,5 +13789,8 @@
   "3a8c60fa40bf2998": "Guide Google sur les quotas",
   "8ba8c074e96537ca": "Quota d’Antigravity CLI",
   "1551d164c9f7d951": "Affiche les limites des modèles pour le compte Google enregistré dans l’interface autonome Antigravity CLI sur cet ordinateur.",
-  "8dd3cb68e70266ba": "Compte Antigravity CLI"
+  "8dd3cb68e70266ba": "Compte Antigravity CLI",
+  "cb599a419178a26d": "Changer automatiquement de compte Codex à 95 %",
+  "a4f57e563480265f": "Changer automatiquement de compte Codex à 95 %",
+  "678650fb4cb3431e": "Avant un nouveau tour, utilise un compte Codex compatible avec davantage de quota. Les tours en cours conservent leur compte."
 }

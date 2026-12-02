@@ -13797,5 +13797,8 @@
   "3a8c60fa40bf2998": "Przewodnik Google po limitach",
   "8ba8c074e96537ca": "Limit Antigravity CLI",
   "1551d164c9f7d951": "Pokazuje limity modeli konta Google zapisanego w samodzielnym Antigravity CLI na tym komputerze.",
-  "8dd3cb68e70266ba": "Konto Antigravity CLI"
+  "8dd3cb68e70266ba": "Konto Antigravity CLI",
+  "cb599a419178a26d": "Automatycznie zmieniaj konto Codex przy 95%",
+  "a4f57e563480265f": "Automatycznie zmieniaj konto Codex przy 95%",
+  "678650fb4cb3431e": "Przed nową turą używa zgodnego konta Codex z większym limitem. Trwające tury zachowują swoje konto."
 }

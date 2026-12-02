@@ -13789,5 +13789,8 @@
   "3a8c60fa40bf2998": "Google-Anleitung zum Kontingent",
   "8ba8c074e96537ca": "Antigravity-CLI-Kontingent",
   "1551d164c9f7d951": "Zeigt die Modelllimits des Google-Kontos, das in der eigenständigen Antigravity CLI auf diesem Computer gespeichert ist.",
-  "8dd3cb68e70266ba": "Antigravity-CLI-Konto"
+  "8dd3cb68e70266ba": "Antigravity-CLI-Konto",
+  "cb599a419178a26d": "Codex bei 95 % automatisch wechseln",
+  "a4f57e563480265f": "Codex bei 95 % automatisch wechseln",
+  "678650fb4cb3431e": "Verwendet vor einem neuen Zug ein kompatibles Codex-Konto mit mehr Kontingent. Laufende Züge behalten ihr Konto."
 }

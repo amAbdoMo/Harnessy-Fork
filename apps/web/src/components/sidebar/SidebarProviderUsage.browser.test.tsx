@@ -12,6 +12,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { act, render } from "../../../test/render";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { CODEX_AUTO_SWITCH_KEY } from "../chat/codexAutoSwitch";
 
 const state = vi.hoisted(() => ({
   consume: vi.fn(),
@@ -128,9 +129,11 @@ async function setup(options?: {
 
 function isolateWarningPreference() {
   window.localStorage.removeItem(warningKey);
+  window.localStorage.removeItem(CODEX_AUTO_SWITCH_KEY);
   return {
     [Symbol.dispose]() {
       window.localStorage.removeItem(warningKey);
+      window.localStorage.removeItem(CODEX_AUTO_SWITCH_KEY);
       state.canManage = true;
     },
   };
@@ -159,6 +162,21 @@ it("shows the current chat's rings and saves an opt-in warning", async () => {
   expect(personal.getByText("Near limit").query()).toBeNull();
   expect(JSON.parse(window.localStorage.getItem(warningKey) ?? "null")).toBe(true);
   expect(state.consume).not.toHaveBeenCalled();
+});
+
+it("saves the Codex auto-switch preference without changing the current account", async () => {
+  using _preference = isolateWarningPreference();
+  await using screen = await setup();
+  await screen.getByRole("button", { name: "Provider usage" }).click();
+  const dialog = page.getByRole("dialog", { name: "Provider usage" });
+  const toggle = dialog.getByRole("switch", { name: "Auto-switch Codex at 95%" });
+  await expect.element(toggle).not.toBeChecked();
+  await toggle.click();
+  await expect.element(toggle).toBeChecked();
+  await expect
+    .element(dialog.getByRole("article", { name: "Work" }).getByText("Current chat"))
+    .toBeVisible();
+  expect(JSON.parse(window.localStorage.getItem(CODEX_AUTO_SWITCH_KEY) ?? "null")).toBe(true);
 });
 
 it("uses only the selected account's next reset after confirmation", async () => {

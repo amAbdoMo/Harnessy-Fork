@@ -28,6 +28,7 @@ import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/s
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { CODEX_AUTO_SWITCH_KEY, USAGE_WARNING_PERCENT } from "../chat/codexAutoSwitch";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
 import { Button } from "../ui/button";
@@ -46,7 +47,6 @@ import { ResetCredits } from "../usage/UsageLimits";
 const CODEX = ProviderDriverKind.make("codex");
 const ANTIGRAVITY = ProviderDriverKind.make("antigravity");
 const ANTIGRAVITY_QUOTA_GUIDE = "https://antigravity.google/docs/cli/commands/usage/";
-const WARN_AT = 95;
 const WARNING_PREFERENCE = "harnessy.codex.warnNearLimit";
 
 function usageFor(provider: ServerProvider | undefined) {
@@ -61,7 +61,10 @@ function usageFor(provider: ServerProvider | undefined) {
 }
 
 function nearLimit(provider: ServerProvider | undefined) {
-  return usageFor(provider)?.windows.some((window) => window.usedPercent >= WARN_AT) ?? false;
+  return (
+    usageFor(provider)?.windows.some((window) => window.usedPercent >= USAGE_WARNING_PERCENT) ??
+    false
+  );
 }
 
 function UsageRing({
@@ -85,7 +88,7 @@ function UsageRing({
       aria-label={summary}
       className="grid size-7 shrink-0 place-items-center rounded-full p-0.5 text-2xs font-semibold"
       style={{
-        background: `conic-gradient(var(${used !== undefined && used >= WARN_AT ? "--destructive" : "--primary"}) ${used ?? 0}%, var(--border) 0)`,
+        background: `conic-gradient(var(${used !== undefined && used >= USAGE_WARNING_PERCENT ? "--destructive" : "--primary"}) ${used ?? 0}%, var(--border) 0)`,
       }}
     >
       <span className="grid size-full place-items-center rounded-full bg-sidebar-control-surface">
@@ -110,6 +113,7 @@ export function SidebarProviderUsage({
   const canRefresh = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const refresh = useAtomCommand(serverEnvironment.refreshProviders, { reportFailure: true });
   const [warning, setWarning] = useLocalStorage(WARNING_PREFERENCE, false, Schema.Boolean);
+  const [autoSwitch, setAutoSwitch] = useLocalStorage(CODEX_AUTO_SWITCH_KEY, false, Schema.Boolean);
   const [open, setOpen] = useState(false);
   const [selectedDriver, setSelectedDriver] = useState<ProviderDriverKind | null>(null);
   const [addingAccount, setAddingAccount] = useState(false);
@@ -294,6 +298,26 @@ export function SidebarProviderUsage({
                 aria-label={gt("Warn near limit")}
               />
             </label>
+            {canManage && visibleAccounts.some((account) => account.driver === CODEX) ? (
+              <label className="flex items-center justify-between gap-3 rounded-lg border border-border/60 px-3 py-2">
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="text-sm font-medium">
+                    <T>Auto-switch Codex at 95%</T>
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    <T>
+                      Before a new turn, use a compatible Codex account with more quota. Running
+                      turns keep their account.
+                    </T>
+                  </span>
+                </span>
+                <Switch
+                  checked={autoSwitch}
+                  onCheckedChange={setAutoSwitch}
+                  aria-label={gt("Auto-switch Codex at 95%")}
+                />
+              </label>
+            ) : null}
             {visibleAccounts.map((account) => (
               <ProviderUsageCard
                 key={account.instanceId}
@@ -446,7 +470,7 @@ function ProviderUsageCard({
                   <div
                     className={cn(
                       "h-full rounded-full",
-                      window.usedPercent >= WARN_AT ? "bg-destructive" : "bg-primary",
+                      window.usedPercent >= USAGE_WARNING_PERCENT ? "bg-destructive" : "bg-primary",
                     )}
                     style={{ width: `${window.usedPercent}%` }}
                   />

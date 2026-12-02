@@ -7413,10 +7413,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
 
   const dispatchMessage = Effect.fn("Orchestrator.dispatchMessage")(function* (
-    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+    incomingCommand: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) {
+    let command = incomingCommand;
     // A compacted thread reads every run, but attempts, nodes, messages, provider turns and prompts
     // only for its recent runs and the runs this command names. An idle compaction reads in full:
     // its busy check below looks for a delegated result's message under any old run.
@@ -7475,9 +7476,62 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       return;
     }
-    const activeProviderInstanceId = projection.providerThreads.find(
+    const { codexQuotaFallback, modelSelection: requestedModelSelection } = command;
+    const getProviderMetadata = providerAdapters.getMetadata;
+    const currentProviderThread = projection.providerThreads.find(
       (candidate) => candidate.id === projection.thread.activeProviderThreadId,
-    )?.providerInstanceId;
+    );
+    // The client can be behind a run started from another window or device.
+    if (
+      codexQuotaFallback &&
+      requestedModelSelection &&
+      getProviderMetadata &&
+      command.createdBy === "user" &&
+      command.creationSource === "web" &&
+      command.deliveryIntent === "auto" &&
+      command.dispatchMode.type === "start_immediately" &&
+      command.freshContext !== true &&
+      command.sourcePlanRef === undefined &&
+      !command.text.trimStart().startsWith("/") &&
+      requestedModelSelection.instanceId === projection.thread.modelSelection.instanceId &&
+      currentProviderThread?.providerInstanceId === requestedModelSelection.instanceId &&
+      codexQuotaFallback !== requestedModelSelection.instanceId &&
+      !projection.runs.some((run) => isActiveRun(run) || run.status === "queued") &&
+      !projection.runtimeRequests.some((request) => request.status === "pending")
+    ) {
+      const nativeSession = projection.providerSessions.find(
+        (candidate) => candidate.id === currentProviderThread.providerSessionId,
+      );
+      const [source, target, settings] = yield* Effect.all(
+        [
+          Effect.option(getProviderMetadata(requestedModelSelection.instanceId)),
+          Effect.option(getProviderMetadata(codexQuotaFallback)),
+          Effect.option(serverSettings.getSettings),
+        ],
+        { concurrency: "unbounded" },
+      );
+      if (
+        Option.isSome(source) &&
+        Option.isSome(target) &&
+        Option.isSome(settings) &&
+        source.value.driver === "codex" &&
+        target.value.driver === "codex" &&
+        source.value.enabled &&
+        target.value.enabled &&
+        source.value.continuationKey === target.value.continuationKey &&
+        settings.value.projectSettingsOverrides[projection.thread.projectId]?.providerInstances?.[
+          codexQuotaFallback
+        ]?.enabled !== false &&
+        (!nativeSession ||
+          !(yield* sessionHasBackgroundWork(nativeSession, projection.providerThreads)))
+      ) {
+        command = {
+          ...command,
+          modelSelection: { ...requestedModelSelection, instanceId: codexQuotaFallback },
+        };
+      }
+    }
+    const activeProviderInstanceId = currentProviderThread?.providerInstanceId;
     // Another provider is handed what ran since it last saw the thread, which can be older than
     // the compaction, so a provider switch reads the whole history.
     if (
