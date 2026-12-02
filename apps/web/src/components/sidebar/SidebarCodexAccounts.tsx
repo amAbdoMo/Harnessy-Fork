@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
+  defaultInstanceIdForDriver,
   isManagedDriverAllowed,
   ProviderDriverKind,
   type EnvironmentId,
@@ -110,9 +111,13 @@ export function SidebarCodexAccounts({
   const accounts = providers.filter((provider) => provider.driver === CODEX);
   if (accounts.length === 0 || !isManagedDriverAllowed(policy, CODEX)) return null;
   const active = accounts.find((provider) => provider.instanceId === currentInstanceId);
+  const signedIn = accounts.filter(
+    (provider) => provider.enabled && provider.auth.status === "authenticated",
+  );
   const reference =
     active ??
-    accounts.find((provider) => provider.enabled && provider.auth.status === "authenticated");
+    signedIn.find((provider) => provider.instanceId === defaultInstanceIdForDriver(CODEX)) ??
+    signedIn[0];
   const usage = usageFor(reference);
   const name = active?.displayName ?? gt("Codex accounts");
 

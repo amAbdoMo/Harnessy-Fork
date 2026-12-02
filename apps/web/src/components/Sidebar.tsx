@@ -1152,6 +1152,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
   const threads = useQuietThreadShells();
+  const composerTarget = routeTarget?.kind === "draft" ? routeTarget.draftId : routeThreadRef;
+  const selectedComposerProvider = useComposerDraftStore((store) =>
+    composerTarget ? (store.getComposerDraft(composerTarget)?.activeProvider ?? null) : null,
+  );
+  const currentChatProvider =
+    selectedComposerProvider ??
+    threads.find((thread) => threadShellKey(thread) === routeThreadKey)?.modelSelection
+      ?.instanceId ??
+    null;
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -3892,7 +3901,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         environmentId={
           routeThreadRef?.environmentId ?? routeDraftThread?.environmentId ?? primaryEnvironmentId
         }
-        currentInstanceId={newThreadContext.activeThread?.modelSelection?.instanceId ?? null}
+        currentInstanceId={currentChatProvider}
       />
     </SidebarFolderDrop>
   );
