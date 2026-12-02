@@ -40,11 +40,11 @@ const HARNESSY_ASSETS = {
   appIcon: "./assets/workbench-icon.png",
   iosIcon: "./assets/workbench-icon.png",
   splashIcon: "./assets/workbench-icon.png",
-  androidAdaptiveForeground: "./assets/workbench-icon.png",
+  androidAdaptiveForeground: "./assets/workbench-android-foreground.png",
   androidAdaptiveBackgroundColor: "#0b5970",
-  androidAdaptiveBackgroundImage: undefined,
-  androidSplashIcon: "./assets/workbench-icon.png",
-  androidMonochromeIcon: "./assets/workbench-mark.png",
+  androidAdaptiveBackgroundImage: "./assets/workbench-android-background.png",
+  androidSplashIcon: "./assets/workbench-android-splash.png",
+  androidMonochromeIcon: "./assets/workbench-android-monochrome.png",
   androidNotificationIcon: "./assets/workbench-mark.png",
   androidNotificationColor: "#0b5970",
 } as const;
@@ -282,7 +282,7 @@ const config: ExpoConfig = {
     icon: variant.assets.appIcon,
     package: variant.androidPackage,
     ...(APP_VARIANT === "preview"
-      ? { versionCode: 10, permissions: ["android.permission.REQUEST_INSTALL_PACKAGES"] }
+      ? { versionCode: 11, permissions: ["android.permission.REQUEST_INSTALL_PACKAGES"] }
       : {}),
     ...(repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE
       ? { googleServicesFile: repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE }

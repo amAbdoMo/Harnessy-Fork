@@ -48,12 +48,17 @@ it.each([
 it("isolates the Workbench preview identity and updates", async () => {
   const config = await loadConfig("preview");
   expect(config.name).toBe("Harnessy");
-  expect(config.android?.adaptiveIcon?.foregroundImage).toBe("./assets/workbench-icon.png");
+  expect(config.android?.adaptiveIcon?.foregroundImage).toBe(
+    "./assets/workbench-android-foreground.png",
+  );
+  expect(config.android?.adaptiveIcon?.backgroundImage).toBe(
+    "./assets/workbench-android-background.png",
+  );
   expect(config.runtimeVersion).toEqual({ policy: "appVersion" });
   expect(config.scheme).toBe("t3-workbench");
   expect(config.ios?.bundleIdentifier).toBe("io.github.t3workbench.preview");
   expect(config.android?.package).toBe("io.github.t3workbench.preview");
-  expect(config.android?.versionCode).toBe(10);
+  expect(config.android?.versionCode).toBe(11);
   expect(config.android?.permissions).toContain("android.permission.REQUEST_INSTALL_PACKAGES");
   expect(config.android?.intentFilters).toEqual([]);
   expect(config.updates).toEqual({ enabled: false });
