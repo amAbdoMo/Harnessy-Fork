@@ -2252,6 +2252,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         mcpServers: {
           supabase: null,
           db: {
+            label: "Production database",
             enabled: true,
             transport: {
               type: "stdio",
@@ -2271,6 +2272,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         },
       });
 
+      assert.equal(renamed.mcpServers.db?.label, "Production database");
       const db = renamed.mcpServers.db?.transport;
       assert.equal(db?.type === "stdio" ? db.env[0]?.value : undefined, "token");
       // Only the new name holds it, and storedAs is not saved.

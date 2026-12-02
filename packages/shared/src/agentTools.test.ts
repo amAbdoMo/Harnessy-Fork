@@ -10,7 +10,15 @@ import {
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { applyThreadToolOverrides, withThreadToolOverride } from "./agentTools.ts";
+import {
+  applyThreadToolOverrides,
+  decodeMcpServerDraft,
+  formatMcpServersExportJson,
+  makeMcpServerDraft,
+  parseMcpServersImportJson,
+  slugifyMcpServerName,
+  withThreadToolOverride,
+} from "./agentTools.ts";
 import { resolveProjectSettings } from "./projectSettings.ts";
 import { applyServerSettingsPatch } from "./serverSettings.ts";
 
@@ -29,6 +37,118 @@ const supabase: McpServerConfig = {
     env: [{ name: "SUPABASE_ACCESS_TOKEN", value: "env-token", sensitive: true }],
   },
 };
+
+describe("MCP configuration exchange", () => {
+  it("normalizes names while retaining labels and identifying import collisions", () => {
+    const entries = parseMcpServersImportJson(
+      JSON.stringify({
+        mcpServers: {
+          "Jamil Productions": { command: "npx", env: { API_TOKEN: "private", PORT: "8080" } },
+          Jamil_Productions: { url: "https://example.test/mcp" },
+          KabobG: { label: "Kabob Group", url: "https://example.test/kabob" },
+        },
+      }),
+      new Set(["kabobg"]),
+    );
+    expect(entries).toMatchObject([
+      {
+        name: "jamil_productions",
+        clash: false,
+        server: {
+          label: "Jamil Productions",
+          transport: {
+            env: [
+              { name: "API_TOKEN", sensitive: true },
+              { name: "PORT", sensitive: false },
+            ],
+          },
+        },
+      },
+      { name: "jamil_productions", clash: true, server: { label: "Jamil_Productions" } },
+      { name: "kabobg", clash: true, server: { label: "Kabob Group" } },
+    ]);
+    expect(slugifyMcpServerName("T3-CODE-DIRECT")).toBe("mcp_t3-code-direct");
+    expect(slugifyMcpServerName("400 Dates")).toBe("mcp_400_dates");
+    expect(slugifyMcpServerName("a".repeat(60))).toHaveLength(48);
+  });
+
+  it("exports placeholders for written and redacted secrets", () => {
+    const exported = formatMcpServersExportJson({
+      supabase: { ...supabase, label: "Database" },
+      linear: {
+        enabled: true,
+        transport: {
+          type: "http",
+          url: "https://example.test/mcp",
+          headers: [{ name: "X-API-Key", value: "", sensitive: true, valueRedacted: true }],
+        },
+      },
+    });
+    expect(exported).not.toContain("env-token");
+    expect(JSON.parse(exported)).toMatchObject({
+      mcpServers: {
+        supabase: { label: "Database", env: { SUPABASE_ACCESS_TOKEN: "${SUPABASE_ACCESS_TOKEN}" } },
+        linear: { headers: { "X-API-Key": "${X_API_KEY}" } },
+      },
+    });
+  });
+
+  it("keeps the stored name of a redacted variable through a server and variable rename", () => {
+    const draft = makeMcpServerDraft("old", {
+      enabled: true,
+      transport: {
+        type: "http",
+        url: "https://example.test",
+        headers: [{ name: "Authorization", value: "", sensitive: true, valueRedacted: true }],
+      },
+    });
+    expect(
+      decodeMcpServerDraft({ ...draft, name: "new", rows: [{ ...draft.rows[0]!, name: "X-Key" }] }),
+    ).toMatchObject({
+      name: "new",
+      server: {
+        transport: {
+          headers: [
+            {
+              name: "X-Key",
+              valueRedacted: true,
+              storedAs: { server: "old", variable: "Authorization" },
+            },
+          ],
+        },
+      },
+    });
+  });
+});
+
+describe("MCP settings patches", () => {
+  it("merges an import without replacing servers added since the preview", () => {
+    const current = { ...DEFAULT_SERVER_SETTINGS, mcpServers: { linear } };
+    expect(
+      applyServerSettingsPatch(current, {
+        mcpServers: { linear: supabase, supabase },
+        mcpServersMergeOnly: true,
+      }).mcpServers,
+    ).toEqual({ linear, supabase });
+  });
+
+  it("clears only an inherited switch when a project resumes using the environment setting", () => {
+    const current = {
+      ...DEFAULT_SERVER_SETTINGS,
+      mcpServers: { linear, sentry: linear },
+      projectSettingsOverrides: {
+        [projectId]: { mcpServers: { linear: { enabled: false }, sentry: supabase } },
+      },
+    };
+    const patch = {
+      projectMcpServers: { [projectId]: { linear: "inherit", sentry: "inherit" } },
+    } as const;
+    expect(requiredScopesForServerSettingsPatch(patch)).toEqual([AuthSettingsWriteScope]);
+    expect(
+      applyServerSettingsPatch(current, patch).projectSettingsOverrides[projectId]?.mcpServers,
+    ).toEqual({ sentry: supabase });
+  });
+});
 
 describe("project tools overrides", () => {
   it("merges servers per name so environment servers still reach the project", () => {

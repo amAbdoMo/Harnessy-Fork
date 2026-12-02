@@ -75,7 +75,10 @@ export type McpHttpTransport = typeof McpHttpTransport.Type;
 export const McpServerTransport = Schema.Union([McpStdioTransport, McpHttpTransport]);
 export type McpServerTransport = typeof McpServerTransport.Type;
 
+export const McpServerLabel = TrimmedNonEmptyString.check(Schema.isMaxLength(64));
+
 export const McpServerConfig = Schema.Struct({
+  label: Schema.optionalKey(McpServerLabel),
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   transport: McpServerTransport,
 });
@@ -87,6 +90,7 @@ export type McpServerConfig = typeof McpServerConfig.Type;
  * one it only switches the inherited server on or off for the project.
  */
 export const McpServerProjectOverride = Schema.Struct({
+  label: Schema.optionalKey(McpServerLabel),
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   transport: Schema.optionalKey(McpServerTransport),
 });
@@ -163,6 +167,7 @@ export const AgentToolsListInput = Schema.Struct({
 export type AgentToolsListInput = typeof AgentToolsListInput.Type;
 
 export const AgentToolsMcpServer = Schema.Struct({
+  label: Schema.optionalKey(McpServerLabel),
   name: McpServerName,
   /** Its command line or URL, never a secret. */
   summary: Schema.String,

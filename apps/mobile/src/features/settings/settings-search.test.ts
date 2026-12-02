@@ -37,6 +37,10 @@ function visible(query: string) {
 }
 
 describe("filterSettingsSections", () => {
+  it("finds MCP Servers by its connection testing keyword", () => {
+    const rows = [{ id: "SettingsMcpServers", label: "MCP Servers" }] as const;
+    expect(filterSettingsSections([{ rows }], "connection test")).toEqual([{ rows }]);
+  });
   it.each([
     {
       query: "",

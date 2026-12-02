@@ -6,6 +6,13 @@ import {
   OrchestrationV2SearchThreadsResult,
 } from "./orchestrationV2.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
+import {
+  McpServerCheckError,
+  McpServerCheckInput,
+  McpServerCheckResult,
+  McpServerChecksInput,
+  McpServerChecksResult,
+} from "./mcpServerChecks.ts";
 import { AgentToolsList, AgentToolsListError, AgentToolsListInput } from "./agentTools.ts";
 import {
   McpAppCallToolInput,
@@ -596,6 +603,8 @@ export const WS_METHODS = {
   serverGetNpmRelease: "server.getNpmRelease",
   serverRefreshProviders: "server.refreshProviders",
   toolsList: "tools.list",
+  mcpServersCheck: "mcpServers.check",
+  mcpServersChecks: "mcpServers.checks",
   serverGetProviderRuntimeModeLimits: "server.getProviderRuntimeModeLimits",
   serverUpdateProvider: "server.updateProvider",
   serverUpdateServer: "server.updateServer",
@@ -955,6 +964,17 @@ const WsServerCommitDesktopUpdateRpc = Rpc.make(WS_METHODS.serverCommitDesktopUp
   payload: DesktopUpdateCommitInput,
   success: ServerSelfUpdateResult,
   error: Schema.Union([ServerSelfUpdateError, EnvironmentAuthorizationError]),
+});
+
+const WsMcpServersCheckRpc = Rpc.make(WS_METHODS.mcpServersCheck, {
+  payload: McpServerCheckInput,
+  success: McpServerCheckResult,
+  error: Schema.Union([McpServerCheckError, ServerSettingsError, EnvironmentAuthorizationError]),
+});
+const WsMcpServersChecksRpc = Rpc.make(WS_METHODS.mcpServersChecks, {
+  payload: McpServerChecksInput,
+  success: McpServerChecksResult,
+  error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
 });
 
 const WsToolsListRpc = Rpc.make(WS_METHODS.toolsList, {
@@ -2532,6 +2552,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetConfigRpc,
   WsServerRefreshProvidersRpc,
   WsToolsListRpc,
+  WsMcpServersCheckRpc,
+  WsMcpServersChecksRpc,
   WsServerUpdateProviderRpc,
   WsProviderConsumeResetCreditRpc,
   WsProviderAuthStartRpc,

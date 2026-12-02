@@ -103,6 +103,7 @@ import { SettingsThreadRowsRouteScreen } from "./features/settings/SettingsThrea
 import { SettingsAppearanceRouteScreen } from "./features/settings/SettingsAppearanceRouteScreen";
 import { SettingsClientStorageRouteScreen } from "./features/settings/SettingsClientStorageRouteScreen";
 import { SettingsDiagnosticsRouteScreen } from "./features/diagnostics/SettingsDiagnosticsRouteScreen";
+import { SettingsMcpServersRouteScreen } from "./features/settings/SettingsMcpServersRouteScreen";
 import { SettingsProviderAccountsRouteScreen } from "./features/settings/SettingsProviderAccountsRouteScreen";
 import { SettingsAuthRouteScreen } from "./features/settings/SettingsAuthRouteScreen";
 import { SettingsEnvironmentDetailRouteScreen } from "./features/settings/SettingsEnvironmentDetailRouteScreen";
@@ -181,6 +182,7 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsWorktrees: msg("Worktrees"),
   SettingsLabs: msg("Labs"),
   SettingsProviderAccounts: msg("Providers"),
+  SettingsMcpServers: msg("MCP Servers"),
   SettingsEnvironmentMaintenance: msg("Maintenance"),
   SettingsNotifications: msg("Notifications"),
   SettingsThreads: msg("Threads"),
@@ -286,6 +288,11 @@ const SETTINGS_SCREENS = {
   SettingsLabs: createNativeStackScreen({
     screen: SettingsLabsRouteScreen,
     linking: "settings/labs",
+    options: settingsPage(),
+  }),
+  SettingsMcpServers: createNativeStackScreen({
+    screen: SettingsMcpServersRouteScreen,
+    linking: "settings/mcp-servers",
     options: settingsPage(),
   }),
   SettingsProviderAccounts: createNativeStackScreen({

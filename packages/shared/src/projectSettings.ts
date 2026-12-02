@@ -214,7 +214,7 @@ function mergeProjectMcpServers(
   const merged: Record<string, McpServerConfig> = { ...environment };
   for (const [name, entry] of Object.entries(project)) {
     if (entry.transport !== undefined) {
-      merged[name] = { enabled: entry.enabled, transport: entry.transport };
+      merged[name] = { ...entry, transport: entry.transport };
       continue;
     }
     const inherited = Object.hasOwn(environment, name) ? environment[name] : undefined;

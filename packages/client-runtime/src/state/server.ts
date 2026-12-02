@@ -1448,6 +1448,20 @@ export function createServerEnvironmentAtoms<R, E>(
       get(providersValueAtom(environmentId)),
     ]),
   );
+  const mcpChecksRevision = Atom.family((_environmentId: EnvironmentId) => Atom.make(0));
+  const refreshMcpChecks = (
+    { environmentId }: { readonly environmentId: EnvironmentId },
+    registry: AtomRegistry.AtomRegistry,
+  ) =>
+    Effect.sync(() =>
+      registry.update(mcpChecksRevision(environmentId), (revision) => revision + 1),
+    );
+  const mcpChecksInputs = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => [
+      get(settingsValueAtom(environmentId)),
+      get(mcpChecksRevision(environmentId)),
+    ]),
+  );
   const welcomeStateFamily = Atom.family((environmentId: EnvironmentId) =>
     runtime
       .atom(serverWelcomeStateChanges(environmentId), { initialValue: null })
@@ -1542,6 +1556,7 @@ export function createServerEnvironmentAtoms<R, E>(
     tag: WS_METHODS.serverUpdateSettings,
     scheduler: configScheduler,
     concurrency: configConcurrency,
+    onSuccess: refreshMcpChecks,
   });
 
   return {
@@ -1573,6 +1588,16 @@ export function createServerEnvironmentAtoms<R, E>(
     hiddenThreadTagsAtom,
     usageModelFilterAtom,
     providersValueAtom,
+    mcpServersCheck: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:mcp-server-check",
+      tag: WS_METHODS.mcpServersCheck,
+      onSuccess: refreshMcpChecks,
+    }),
+    mcpServersChecks: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:mcp-server-checks",
+      tag: WS_METHODS.mcpServersChecks,
+      refreshTrigger: ({ environmentId }) => mcpChecksInputs(environmentId),
+    }),
     /** A thread's MCP servers and skills; `enabled` reads its overrides as of the last fetch. */
     toolsList: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:tools-list",

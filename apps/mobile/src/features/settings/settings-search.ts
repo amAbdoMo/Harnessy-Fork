@@ -136,6 +136,11 @@ const SETTINGS_SEARCH_TERMS = {
     msg("restore", { $context: "settings search keyword" }),
     msg("unarchive", { $context: "settings search keyword" }),
   ],
+  SettingsMcpServers: [
+    msg("external tools", { $context: "settings search keyword" }),
+    msg("connection test", { $context: "settings search keyword" }),
+    msg("MCP server", { $context: "settings search keyword" }),
+  ],
   SettingsProviderAccounts: [
     msg("provider accounts", { $context: "settings search keyword" }),
     "codex",

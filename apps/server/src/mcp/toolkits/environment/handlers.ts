@@ -19,6 +19,7 @@ import * as Settings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { readCaller, unavailable } from "../../threadAccess.ts";
+import * as McpServerChecks from "../../McpServerChecks.ts";
 import { EnvironmentToolkit } from "./tools.ts";
 
 export function preferences(settings: ServerSettings) {
@@ -55,18 +56,24 @@ function mcpServersView(servers: { readonly [name: string]: McpServerEntry }) {
     );
   return {
     servers: Object.fromEntries(
-      Object.entries(servers).map(([name, { enabled, transport }]) => [
+      Object.entries(servers).map(([name, { enabled, transport, label }]) => [
         name,
         transport === undefined
           ? { enabled }
           : transport.type === "stdio"
             ? {
                 enabled,
+                ...(label === undefined ? {} : { label }),
                 command: transport.command,
                 args: transport.args,
                 env: values(transport.env),
               }
-            : { enabled, url: transport.url, headers: values(transport.headers) },
+            : {
+                enabled,
+                ...(label === undefined ? {} : { label }),
+                url: transport.url,
+                headers: values(transport.headers),
+              },
       ]),
     ),
   };
@@ -78,6 +85,7 @@ type McpValue =
   | { readonly stored: true };
 interface McpServerInput {
   readonly enabled?: boolean;
+  readonly label?: string;
   readonly command?: string;
   readonly args?: ReadonlyArray<string>;
   readonly env?: { readonly [name: string]: McpValue };
@@ -140,8 +148,10 @@ const mcpServerConfig = Effect.fn("EnvironmentToolkit.mcpServerConfig")(function
               })),
             ),
   );
+  const label = server.label ?? existing?.label;
   return {
     enabled: server.enabled ?? true,
+    ...(label === undefined ? {} : { label }),
     transport:
       server.command === undefined
         ? { type: "http" as const, url: server.url!, headers: variables }
@@ -260,6 +270,15 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
       if (projectId === undefined) return mcpServersView(current.mcpServers);
       yield* requireProject(projectId);
       return mcpServersView(current.projectSettingsOverrides[projectId]?.mcpServers ?? {});
+    }),
+  ),
+  t3_mcp_server_check: McpToolAccess.writesEnvironment(({ name, projectId }) =>
+    Effect.gen(function* () {
+      yield* access;
+      const checks = yield* McpServerChecks.McpServerChecks;
+      return yield* checks
+        .check({ name, ...(projectId === undefined ? {} : { projectId }) })
+        .pipe(Effect.mapError(unavailable));
     }),
   ),
   t3_mcp_server_update: McpToolAccess.writesEnvironment(({ projectId, name, server }, check) =>

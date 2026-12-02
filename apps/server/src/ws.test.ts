@@ -69,6 +69,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as VcsProcess from "./vcs/VcsProcess.ts";
 import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.ts";
 import * as Ws from "./ws.ts";
+import * as McpServerChecks from "./mcp/McpServerChecks.ts";
 import { RpcGroup, RpcMessage, RpcServer } from "effect/rpc";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -195,7 +196,7 @@ import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ProjectEnrichment from "./project/ProjectEnrichmentService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
 import {
-  layerWsRpc,
+  layerWsRpc as layerWsRpcLive,
   resolveOpenDiscoveryForConfig,
   subscribeOrchestrationV2Shell,
   subscribeOrchestrationV2Thread,
@@ -887,6 +888,10 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
 );
 
 // Build the production RPC layer; unrelated capabilities fail if this test calls them.
+const mcpServerChecksFixture = Layer.mock(McpServerChecks.McpServerChecks)({});
+const layerWsRpc = (...args: Parameters<typeof layerWsRpcLive>) =>
+  layerWsRpcLive(...args).pipe(Layer.provide(mcpServerChecksFixture));
+
 const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(ServerSecretStore.ServerSecretStore)({}),
@@ -1055,7 +1060,9 @@ it.live.each([
         FetchHttpClient.layer,
       );
       const context = yield* Layer.build(
-        HttpRouter.serve(Ws.layer, { disableListenLog: true }).pipe(
+        HttpRouter.serve(Ws.layer.pipe(Layer.provide(mcpServerChecksFixture)), {
+          disableListenLog: true,
+        }).pipe(
           Layer.provideMerge(
             NodeHttpServer.layer(NodeHttp.createServer, {
               host: "127.0.0.1",

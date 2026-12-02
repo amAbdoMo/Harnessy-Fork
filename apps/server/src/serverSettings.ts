@@ -1,3 +1,4 @@
+import { readMcpServerSnippet } from "@t3tools/shared/agentTools";
 import {
   DEFAULT_SERVER_SETTINGS,
   type McpServerName,
@@ -462,30 +463,6 @@ const LegacyProviderSettingsJson = fromLenientJson(
   }),
 );
 const decodeLegacyProviderSettingsJsonExit = Schema.decodeUnknownExit(LegacyProviderSettingsJson);
-
-/**
- * An MCP server written the way other agents' configs and server docs write one, as
- * `{command, args, env}` or `{url, headers}`, read as T3's shape. Its env and headers count
- * as secrets, so the load moves them to the secret store and rewrites the entry.
- */
-function readMcpServerSnippet(entry: unknown): unknown {
-  if (!Predicate.isObject(entry) || "transport" in entry) return entry;
-  const variables = (values: unknown) =>
-    Predicate.isObject(values)
-      ? Object.entries(values).map(([name, value]) => ({ name, value }))
-      : values;
-  const enabled = "enabled" in entry ? { enabled: entry.enabled } : {};
-  if (typeof entry.command === "string") {
-    const { args, env } = entry;
-    const transport = { type: "stdio", command: entry.command, args, env: variables(env) };
-    return { ...enabled, transport: withoutUndefined(transport) };
-  }
-  if (typeof entry.url === "string") {
-    const transport = { type: "http", url: entry.url, headers: variables(entry.headers) };
-    return { ...enabled, transport: withoutUndefined(transport) };
-  }
-  return entry;
-}
 
 const withoutUndefined = (value: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined));

@@ -67,6 +67,7 @@ import {
   DisabledSkills,
   DisabledSkillsProjectOverride,
   McpServerConfig,
+  McpServerProjectOverride,
   McpServerName,
   McpServerProjectOverrides,
   McpServers,
@@ -2084,6 +2085,16 @@ export const ServerSettingsPatch = Schema.Struct({
    * sent back with `valueRedacted` and no value keeps its stored secret.
    */
   mcpServers: Schema.optionalKey(Schema.Record(McpServerName, Schema.NullOr(McpServerConfig))),
+  mcpServersMergeOnly: Schema.optionalKey(Schema.Literal(true)),
+  projectMcpServers: Schema.optionalKey(
+    Schema.Record(
+      ProjectId,
+      Schema.Record(
+        McpServerName,
+        Schema.Union([McpServerProjectOverride, Schema.Null, Schema.Literal("inherit")]),
+      ),
+    ),
+  ),
   disabledSkills: Schema.optionalKey(DisabledSkills),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
@@ -2114,6 +2125,14 @@ export function requiredScopesForServerSettingsPatch(
     if (value === undefined) continue;
     if (key === "requireConnectDeviceApproval" || key === "enablePreviewTunnel") {
       changesAccess = true;
+    } else if (key === "projectMcpServers") {
+      for (const entries of Object.values(patch.projectMcpServers ?? {})) {
+        for (const server of Object.values(entries)) {
+          if (server === null || (server !== "inherit" && server.transport !== undefined))
+            changesProviders = true;
+          else changesSettings = true;
+        }
+      }
     } else if (
       key === "providers" ||
       key === "providerInstances" ||
@@ -2121,7 +2140,8 @@ export function requiredScopesForServerSettingsPatch(
       key === "textGenerators" ||
       key === "secretProviders" ||
       // A server is a command T3 runs for every agent, like a provider binary.
-      key === "mcpServers"
+      key === "mcpServers" ||
+      key === "mcpServersMergeOnly"
     ) {
       changesProviders = true;
     } else {

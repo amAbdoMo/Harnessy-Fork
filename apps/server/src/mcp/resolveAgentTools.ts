@@ -75,6 +75,7 @@ export function listAgentTools(input: {
       const own = projectEntries !== undefined && Object.hasOwn(projectEntries, name);
       return {
         name,
+        ...(server.label === undefined ? {} : { label: server.label }),
         summary: mcpServerTransportSummary(server.transport),
         definedBy: own && projectEntries[name]!.transport !== undefined ? "project" : "settings",
         settingsEnabled: server.enabled,

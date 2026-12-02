@@ -29,6 +29,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { liveThreadShell } from "../../McpToolAccess.testkit.ts";
 import * as EnvironmentHandlers from "./handlers.ts";
+import * as McpServerChecks from "../../McpServerChecks.ts";
 import { EnvironmentToolkit } from "./tools.ts";
 
 const environmentId = EnvironmentId.make("environment:preferences");
@@ -41,9 +42,11 @@ const layerEnvironment = (overrides: {
   readonly updateProjectMcpServer?: Settings.ServerSettingsService["Service"]["updateProjectMcpServer"];
   readonly consumeSecret?: SecretRequests.SecretRequests["Service"]["consume"];
   readonly settings?: typeof DEFAULT_SERVER_SETTINGS;
+  readonly check?: McpServerChecks.McpServerChecks["Service"]["check"];
 }) =>
   Layer.mergeAll(
     ThreadCommandExecutor.layer,
+    Layer.mock(McpServerChecks.McpServerChecks)(overrides.check ? { check: overrides.check } : {}),
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId,
       requestNamespace: "provider:preferences",
@@ -200,6 +203,7 @@ it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it
       })
       .pipe(Stream.unwrap, Stream.runCollect);
 
+    expect(saved?.mcpServers?.linear?.label).toBe("Team Linear");
     expect(saved?.mcpServers?.linear?.transport).toEqual({
       type: "http",
       url: "https://mcp.linear.app/mcp",
@@ -212,6 +216,7 @@ it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it
       servers: {
         linear: {
           enabled: true,
+          label: "Team Linear",
           url: "https://mcp.linear.app/mcp",
           headers: { Authorization: { stored: true }, "X-Team": "${LINEAR_TEAM}" },
         },
@@ -223,6 +228,16 @@ it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it
         Layer.provideMerge(
           layerEnvironment({
             getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+            settings: {
+              ...DEFAULT_SERVER_SETTINGS,
+              mcpServers: {
+                linear: {
+                  label: "Team Linear",
+                  enabled: true,
+                  transport: { type: "http", url: "https://mcp.linear.app/mcp", headers: [] },
+                },
+              },
+            },
             consumeSecret: (input) =>
               input.ref === ref ? Effect.succeed("lin-secret") : Effect.die("unexpected secretRef"),
             updateSettings: (patch) =>
@@ -233,6 +248,37 @@ it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it
                   mcpServers: { linear: patch.mcpServers!.linear! },
                 };
               }),
+          }),
+        ),
+      ),
+    ),
+  );
+});
+
+it.effect("t3_mcp_server_check uses the saved server and selected project", () => {
+  const checked = {
+    name: "docs",
+    projectId,
+    checkedAt: "2026-12-01T00:00:00.000Z",
+    state: "ok" as const,
+    toolCount: 1,
+  };
+  return Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const messages = yield* toolkit
+      .handle("t3_mcp_server_check", { name: checked.name, projectId })
+      .pipe(Stream.unwrap, Stream.runCollect);
+    expect(messages.at(-1)?.result).toEqual({ check: checked, tools: [{ name: "read_docs" }] });
+  }).pipe(
+    Effect.provide(
+      McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+        Layer.provideMerge(
+          layerEnvironment({
+            getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+            check: (input) => {
+              expect(input).toEqual({ name: checked.name, projectId });
+              return Effect.succeed({ check: checked, tools: [{ name: "read_docs" }] });
+            },
           }),
         ),
       ),

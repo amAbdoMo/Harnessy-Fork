@@ -383,6 +383,35 @@ function patchedIdleCompaction(
   return globalIdleCompaction(current) === "off" ? "off" : "onReturn";
 }
 
+function mergeProjectMcpServerPatch(
+  current: Record<string, ProjectSettingsOverrides>,
+  patch: ServerSettingsPatch["projectMcpServers"],
+  importNames: ReadonlySet<string> | null,
+) {
+  for (const [projectId, updates] of Object.entries(patch ?? {})) {
+    const project = Object.hasOwn(current, projectId) ? current[projectId] : undefined;
+    const servers = { ...project?.mcpServers };
+    for (const [name, server] of Object.entries(updates)) {
+      const existing = Object.hasOwn(servers, name) ? servers[name] : undefined;
+      if (importNames !== null && (existing !== undefined || importNames.has(name))) continue;
+      if (server === null || (server === "inherit" && existing?.transport === undefined))
+        delete servers[name];
+      else if (server === "inherit") continue;
+      else if (server.transport === undefined) {
+        servers[name] = { ...existing, enabled: server.enabled };
+      } else servers[name] = server;
+    }
+    const { mcpServers: _previous, ...overrides } = project ?? {};
+    Object.defineProperty(current, projectId, {
+      value: Object.keys(servers).length ? { ...overrides, mcpServers: servers } : overrides,
+      configurable: true,
+      enumerable: true,
+      writable: true,
+    });
+  }
+  return current;
+}
+
 export function applyServerSettingsPatch(
   current: ServerSettings,
   rawPatch: ServerSettingsPatch,
@@ -408,6 +437,8 @@ export function applyServerSettingsPatch(
     usagePriceOverrides: usagePriceOverridesPatch,
     usageModelAliases: usageModelAliasesPatch,
     mcpServers: mcpServersPatch,
+    mcpServersMergeOnly,
+    projectMcpServers: projectMcpServersPatch,
     // Entry replacement: deepMerge would keep keys the client meant to clear.
     projectSettingsOverrides: projectSettingsOverridesPatch,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
@@ -589,13 +620,17 @@ export function applyServerSettingsPatch(
           },
         }
       : {}),
-    ...(projectSettingsOverridesPatch !== undefined
+    ...(projectSettingsOverridesPatch !== undefined || projectMcpServersPatch !== undefined
       ? {
           projectSettingsOverrides: Object.fromEntries(
             Object.entries(
-              mergeProjectSettingsOverridesPatch(
-                current.projectSettingsOverrides,
-                projectSettingsOverridesPatch,
+              mergeProjectMcpServerPatch(
+                mergeProjectSettingsOverridesPatch(
+                  current.projectSettingsOverrides,
+                  projectSettingsOverridesPatch ?? {},
+                ),
+                projectMcpServersPatch,
+                mcpServersMergeOnly ? new Set(Object.keys(current.mcpServers)) : null,
               ),
             ).filter(([, entry]) => Object.keys(entry).length > 0),
           ),
@@ -646,7 +681,18 @@ export function applyServerSettingsPatch(
     // Each server is replaced whole: deepMerge would mix a stdio and an http
     // transport, or keep a variable the client removed.
     ...(mcpServersPatch !== undefined
-      ? { mcpServers: mergeSettingsEntries(current.mcpServers, mcpServersPatch) }
+      ? {
+          mcpServers: mergeSettingsEntries(
+            current.mcpServers,
+            mcpServersMergeOnly
+              ? Object.fromEntries(
+                  Object.entries(mcpServersPatch).filter(
+                    ([name, entry]) => entry !== null && !Object.hasOwn(current.mcpServers, name),
+                  ),
+                )
+              : mcpServersPatch,
+          ),
+        }
       : {}),
     ...(patch.disabledSkills !== undefined ? { disabledSkills: patch.disabledSkills } : {}),
     ...(patch.sourceControlWriterModelSelection !== undefined

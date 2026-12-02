@@ -4,6 +4,9 @@ import {
   ExecutionEnvironmentDescriptor,
   HostPressureLevel,
   McpServerName,
+  McpServerLabel,
+  McpServerCheckInput,
+  McpServerCheckResult,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   ProjectId,
@@ -21,6 +24,7 @@ import * as ThreadManagementService from "../../../orchestration-v2/ThreadManage
 import * as Project from "../../../project/ProjectService.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
+import * as McpServerChecks from "../../McpServerChecks.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const PreferenceFields = {
@@ -104,6 +108,7 @@ const McpValueWrite = Schema.Union([
 const mcpServerFields = <Value extends Schema.Top>(value: Value) =>
   Schema.Struct({
     enabled: Schema.optionalKey(Schema.Boolean),
+    label: Schema.optionalKey(McpServerLabel),
     command: Schema.optionalKey(TrimmedNonEmptyString),
     args: Schema.optionalKey(Schema.Array(Schema.String)),
     env: Schema.optionalKey(Schema.Record(TrimmedNonEmptyString, value)),
@@ -142,9 +147,22 @@ const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
     servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead)),
   }),
 }).annotate(Tool.Destructive, true);
+const McpServerCheckTool = Tool.make("t3_mcp_server_check", {
+  ...shared,
+  dependencies: [...shared.dependencies, McpServerChecks.McpServerChecks],
+  description:
+    "Test a saved MCP server connection and list the tools it advertises. With projectId, use that project's configuration and working directory.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    ...McpServerCheckInput.fields,
+  }),
+  success: McpServerCheckResult,
+}).annotate(Tool.Destructive, false);
+
 export const EnvironmentToolkit = Toolkit.make(
   EnvironmentReadTool,
   EnvironmentPreferencesTool,
   McpServersReadTool,
   McpServerUpdateTool,
+  McpServerCheckTool,
 );
