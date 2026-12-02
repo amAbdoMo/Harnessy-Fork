@@ -9,6 +9,7 @@ import { CodexSettings } from "@t3tools/contracts";
 import {
   CodexShadowHomeEntryConflictError,
   CodexShadowHomePathConflictError,
+  codexHomeEnvironment,
   materializeCodexShadowHome,
   resolveCodexHomeLayout,
 } from "./CodexHomeLayout.ts";
@@ -65,6 +66,43 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
   });
 
   describe("materializeCodexShadowHome", () => {
+    it.effect.skipIf(!symlinksSupported)(
+      "preserves files from a separate CLI login and opens shared SQLite state by directory",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const sharedHome = yield* makeTempDir("t3code-codex-shared-");
+          const shadowHome = yield* makeTempDir("t3code-codex-shadow-");
+          const localEntries = [
+            "installation_id",
+            "state_5.sqlite",
+            "goals_1.sqlite-wal",
+            "logs_2.sqlite-shm",
+          ];
+          for (const entry of localEntries) {
+            yield* writeTextFile(path.join(sharedHome, entry), "shared");
+            yield* writeTextFile(path.join(shadowHome, entry), "shadow");
+          }
+          yield* writeTextFile(path.join(sharedHome, "queue_1.sqlite"), "shared");
+          const layout = yield* resolveCodexHomeLayout(
+            decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
+          );
+
+          yield* materializeCodexShadowHome(layout);
+          yield* materializeCodexShadowHome(layout);
+
+          for (const entry of localEntries) {
+            expect(yield* fileSystem.readFileString(path.join(shadowHome, entry))).toBe("shadow");
+          }
+          expect(yield* fileSystem.exists(path.join(shadowHome, "queue_1.sqlite"))).toBe(false);
+          expect(codexHomeEnvironment(layout, {}).CODEX_SQLITE_HOME).toBe(sharedHome);
+          expect(
+            codexHomeEnvironment(layout, { CODEX_SQLITE_HOME: "custom" }).CODEX_SQLITE_HOME,
+          ).toBe("custom");
+        }),
+    );
+
     it.effect.skipIf(!symlinksSupported)(
       "keeps Finder metadata local across repeated shadow home setup",
       () =>
