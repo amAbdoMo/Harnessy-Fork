@@ -389,6 +389,33 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
     }),
   );
 
+  it.effect("keeps a chat sign-out that occurs during a quota check", () =>
+    Effect.gen(function* () {
+      const checking = yield* Ref.make(false);
+      const startedRead = yield* Deferred.make<void>();
+      const finishRead = yield* Deferred.make<void>();
+      const harness = yield* makeHarness({
+        checkCliQuota: Effect.gen(function* () {
+          if (yield* Ref.get(checking)) {
+            yield* Deferred.succeed(startedRead, undefined);
+            yield* Deferred.await(finishRead);
+          }
+          return { checkedAt: "2026-12-02T00:00:00.000Z", windows: [] };
+        }),
+      });
+      yield* harness.initialize;
+      const { snapshot } = harness.provider;
+      yield* harness.provider.onSessionStarted(started);
+      yield* Ref.set(checking, true);
+      yield* TestClock.adjust("6 minutes");
+      const refresh = yield* Effect.forkScoped(snapshot.refresh);
+      yield* Deferred.await(startedRead);
+      yield* harness.provider.onSignedOut;
+      yield* Deferred.succeed(finishRead, undefined);
+      expect((yield* Fiber.join(refresh)).auth.status).toBe("unauthenticated");
+    }),
+  );
+
   it.effect("does not probe or run helper safety checks while disabled", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ enabled: false });
