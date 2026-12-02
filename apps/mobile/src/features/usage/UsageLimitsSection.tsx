@@ -249,8 +249,18 @@ export function ResetCredits(props: {
   readonly credits: ServerProviderResetCredits;
   readonly now: number;
   readonly dense?: boolean;
+  readonly accountName?: string;
+  readonly disabled?: boolean;
 }) {
-  const { environmentId, input, credits, now, dense = false } = props;
+  const {
+    environmentId,
+    input,
+    credits,
+    now,
+    dense = false,
+    accountName,
+    disabled = false,
+  } = props;
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const consume = useAtomCommand(serverEnvironment.consumeResetCredit, {
     reportFailure: false,
@@ -262,7 +272,7 @@ export function ResetCredits(props: {
   if (dense && credits.availableCount === 0 && status === null) return null;
 
   const redeem = async (choice: ResetCreditChoice) => {
-    if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
+    if (disabled || !readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
     setBusy(true);
     setStatus(null);
     const result = await consume({ environmentId, input: choice.input });
@@ -275,13 +285,29 @@ export function ResetCredits(props: {
   };
 
   const confirm = (choice: ResetCreditChoice) => {
-    if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
-    Dialog.alert(resolveNow(msg("Use a reset credit?")), choice.confirmDescription, [
+    if (disabled || !readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
+    const description = accountName
+      ? credits.options
+        ? resolveNow(
+            msg("Account {account}. {description}", {
+              account: accountName,
+              description: choice.confirmDescription,
+            }),
+          )
+        : resolveNow(
+            msg(
+              "Use the next available credit for {account}? This clears the current rate-limit windows and cannot be undone.",
+              { account: accountName },
+            ),
+          )
+      : choice.confirmDescription;
+    Dialog.alert(resolveNow(msg("Use a reset credit?")), description, [
       { text: resolveNow(msg("Cancel")), style: "cancel" },
       { text: resolveNow(msg("Use credit")), onPress: () => void redeem(choice) },
     ]);
   };
 
+  const buttonDisabled = disabled || busy || !canManageProviders;
   return (
     <View className="gap-1">
       {resetCreditChoices(credits, input, now, false, m).map((choice) => (
@@ -290,8 +316,8 @@ export function ResetCredits(props: {
           {choice.availableCount > 0 ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityState={{ disabled: busy || !canManageProviders }}
-              disabled={busy || !canManageProviders}
+              accessibilityState={{ disabled: buttonDisabled }}
+              disabled={buttonDisabled}
               onPress={() => confirm(choice)}
               className={
                 dense

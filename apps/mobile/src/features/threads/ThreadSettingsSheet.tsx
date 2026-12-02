@@ -124,6 +124,8 @@ import {
   providerSectionIsCollapsed,
   visibleCatalogModels,
 } from "./thread-settings-sheet-state";
+import { isProviderNearLimit } from "@t3tools/shared/codexAutoSwitch";
+import { formatProviderUsageSummary } from "../settings/codex-accounts";
 import { formatProviderUpdateRequiredNotice } from "@t3tools/client-runtime/providerUpdateRequiredModels";
 import type { MessageResolver } from "../../i18n/messages";
 
@@ -155,8 +157,9 @@ function ProviderHeader(props: {
   readonly label: string;
   /** A backend inside a provider's section, such as one of fx's: no icon. */
   readonly nested?: boolean;
-  /** Why the section has no usable models, such as a signed-out backend. */
+  /** Why the section has no usable models, such as a signed-out backend, or live usage summary. */
   readonly detail?: string | undefined;
+  readonly warnDetail?: boolean;
   readonly collapsible: boolean;
   readonly collapsed: boolean;
   readonly modelCount: number;
@@ -171,14 +174,23 @@ function ProviderHeader(props: {
       {props.detail ? (
         <View className="min-w-0 flex-1 py-1">
           <Text className="text-sm font-t3-medium text-foreground-muted">{props.label}</Text>
-          <Text className="text-xs text-foreground-muted">{props.detail}</Text>
+          <Text
+            className={
+              props.warnDetail
+                ? "text-xs font-t3-medium text-warning-foreground"
+                : "text-xs text-foreground-muted"
+            }
+            numberOfLines={1}
+          >
+            {props.detail}
+          </Text>
         </View>
       ) : (
         <Text className="text-sm font-t3-medium text-foreground-muted">{props.label}</Text>
       )}
       {props.collapsible ? (
         <>
-          <View className="flex-1" />
+          {props.detail ? null : <View className="flex-1" />}
           {props.collapsed ? (
             <Text className="text-2xs font-t3-medium text-foreground-muted">
               {props.modelCount}
@@ -726,6 +738,8 @@ type ThreadSettingsProviderCatalog = {
   readonly driver: string | undefined;
   readonly iconUrl: string | undefined;
   readonly label: string;
+  readonly detail: string | undefined;
+  readonly warnDetail: boolean;
   readonly collapsible: boolean;
   readonly collapsed: boolean;
   readonly modelCount: number;
@@ -806,6 +820,8 @@ function ThreadSettingsProviderListHeader(props: {
     <ProviderHeader
       collapsible={props.provider.collapsible}
       collapsed={props.provider.collapsed}
+      detail={props.provider.detail}
+      warnDetail={props.provider.warnDetail}
       driver={props.provider.driver}
       iconUrl={props.provider.iconUrl}
       label={props.provider.label}
@@ -901,6 +917,8 @@ function buildThreadSettingsCatalogItems(
   session: ThreadSettingsSessionValue,
   resolve: MessageResolver,
   locale: string,
+  providersByInstanceId: ReadonlyMap<string, import("@t3tools/contracts").ServerProvider>,
+  warnNearLimit: boolean,
 ): ReadonlyArray<ThreadSettingsCatalogItem> {
   return session.providerGroups.flatMap((group) => {
     if (session.providerFilter !== null && group.providerKey !== session.providerFilter) {
@@ -940,11 +958,16 @@ function buildThreadSettingsCatalogItems(
       hasExpansionOverride: session.providerExpansionOverrides.has(group.providerKey),
       isNarrowed,
     });
+    const snapshot = providersByInstanceId.get(group.providerKey);
+    const usageSummary = formatProviderUsageSummary(snapshot, resolve);
+    const warnDetail = warnNearLimit && isProviderNearLimit(snapshot);
     const provider: ThreadSettingsProviderCatalog = {
       key: group.providerKey,
       driver,
       iconUrl: group.models[0]?.providerIconUrl,
       label: group.providerLabel,
+      detail: usageSummary ?? undefined,
+      warnDetail,
       collapsible,
       collapsed,
       modelCount: visibleModels.length,
@@ -1120,11 +1143,27 @@ function ThreadSettingsMainContent(props: {
       });
   };
   const [listLoaded, setListLoaded] = useState(false);
+  const configs = useAtomValue(environmentServerConfigsAtom);
+  const preferencesResult = useAtomValue(mobilePreferencesAtom);
+  const warnNearLimit = AsyncResult.isSuccess(preferencesResult)
+    ? preferencesResult.value.codexWarnNearLimit === true
+    : false;
+  const providersByInstanceId = new Map(
+    (session.environmentId ? (configs.get(session.environmentId)?.providers ?? []) : []).map(
+      (provider) => [provider.instanceId, provider] as const,
+    ),
+  );
   // Android can drop the first frame of a reduced-motion fade, leaving rows invisible.
   const reducedMotion = useReducedMotion();
   const reduceMotionEnabled = useReduceMotionEnabled();
   const animationsReady = listLoaded && !reducedMotion && !reduceMotionEnabled;
-  const catalogItems = buildThreadSettingsCatalogItems(session, m, locale);
+  const catalogItems = buildThreadSettingsCatalogItems(
+    session,
+    m,
+    locale,
+    providersByInstanceId,
+    warnNearLimit,
+  );
   const hasActiveCatalogFilter =
     session.favoritesOnly ||
     session.providerFilter !== null ||

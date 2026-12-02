@@ -332,6 +332,9 @@ export function useThreadComposerState(input: {
   const followUpBehavior = AsyncResult.isSuccess(preferencesResult)
     ? (preferencesResult.value.followUpBehavior ?? DEFAULT_FOLLOW_UP_BEHAVIOR)
     : DEFAULT_FOLLOW_UP_BEHAVIOR;
+  const codexAutoSwitchNearLimit = AsyncResult.isSuccess(preferencesResult)
+    ? preferencesResult.value.codexAutoSwitchNearLimit === true
+    : false;
   const queueWorkflow = useAtomValue(
     selectedThreadDetailRef === null
       ? EMPTY_QUEUE_WORKFLOW_ATOM
@@ -918,6 +921,7 @@ export function useThreadComposerState(input: {
         : followUpDispatchMode === null
           ? {}
           : { dispatchMode: followUpDispatchMode }),
+      ...(codexAutoSwitchNearLimit ? { allowCodexQuotaFallback: true } : {}),
       ...(freshContext ? { freshContext: true } : {}),
       createdAt: metadata.createdAt,
     });

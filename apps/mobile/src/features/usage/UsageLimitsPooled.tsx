@@ -3,6 +3,7 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import { EnvironmentId } from "@t3tools/contracts";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
+import { USAGE_WARNING_PERCENT } from "@t3tools/shared/codexAutoSwitch";
 import {
   collectHttpQuotaSources,
   collectLimitAccounts,
@@ -18,6 +19,7 @@ import {
   collectLimitNotices,
   cursorUsageWindowDetails,
 } from "@t3tools/shared/usageLimitsCopy";
+import { AsyncResult } from "effect/reactivity";
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 import { Fragment, type ReactNode, useId, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -29,12 +31,20 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import type { MessageResolver } from "../../i18n/messages";
+import { CodexQuotaPreferencesRows } from "../settings/CodexAccounts";
+import { ANTIGRAVITY_DRIVER, CODEX_DRIVER } from "../settings/codex-accounts";
+import { openSettings } from "../settings/settings-navigation";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
+import { SettingsSection } from "../settings/components/SettingsSection";
+import { mobilePreferencesAtom } from "../../state/preferences";
 import { environmentPresentations } from "../../state/presentation";
 import { refillLabel, ResetCredits, resetLabels } from "./UsageLimitsSection";
 import { usageProviderKind, useProviderColors } from "./usageProviders";
+
+const ANTIGRAVITY_QUOTA_GUIDE = "https://antigravity.google/docs/cli/commands/usage/";
 
 const PACE_LABEL = {
   ahead: msg("Ahead of pace"),
@@ -178,6 +188,7 @@ function PoolWindowCard({
   label,
   description,
   wide,
+  warnNearLimit,
 }: {
   readonly pool: LimitPoolWindow;
   readonly color: string;
@@ -186,6 +197,7 @@ function PoolWindowCard({
   readonly label?: string | null;
   readonly description?: string;
   readonly wide: boolean;
+  readonly warnNearLimit: boolean;
 }) {
   const navigation = useNavigation();
   const gt = useGT();
@@ -356,6 +368,7 @@ function PoolWindowCard({
         const credits = account.limits.resetCredits?.availableCount ?? 0;
         const reset = resetLabels(window, now, m);
         const resetsIn = reset?.full;
+        const nearLimit = warnNearLimit && window.usedPercent >= USAGE_WARNING_PERCENT;
         return (
           <Pressable
             key={account.key}
@@ -415,7 +428,21 @@ function PoolWindowCard({
             >
               {accountName(account, m)}
             </Text>
-            <Text className="text-sm font-t3-medium tabular-nums text-foreground">
+            {nearLimit ? (
+              <SymbolView
+                name="exclamationmark.triangle"
+                size={13}
+                tintColorClassName="accent-warning-foreground"
+                accessibilityLabel={gt("Near limit")}
+              />
+            ) : null}
+            <Text
+              className={
+                nearLimit
+                  ? "text-sm font-t3-medium tabular-nums text-warning-foreground"
+                  : "text-sm font-t3-medium tabular-nums text-foreground"
+              }
+            >
               {remainingPercent(window)}%
             </Text>
             <View className="flex-row items-center gap-1">
@@ -477,11 +504,28 @@ export function UsageLimitsSection({
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
   readonly wide?: boolean;
 }) {
+  const navigation = useNavigation();
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const preferencesResult = useAtomValue(mobilePreferencesAtom);
+  const warnNearLimit = AsyncResult.isSuccess(preferencesResult)
+    ? preferencesResult.value.codexWarnNearLimit === true
+    : false;
   const selected =
     selectedEnvironmentIds === null
       ? presentations
       : new Map([...presentations].filter(([id]) => selectedEnvironmentIds.has(id)));
+  const selectedProviders = [...selected.values()].flatMap(
+    (presentation) => presentation.serverConfig?.providers ?? [],
+  );
+  const hasCodex = selectedProviders.some((provider) => provider.driver === CODEX_DRIVER);
+  const showAntigravityQuotaGuide = selectedProviders.some(
+    (provider) =>
+      provider.driver === ANTIGRAVITY_DRIVER &&
+      provider.enabled &&
+      provider.auth.status === "authenticated" &&
+      provider.auth.type === "oauth-personal" &&
+      !provider.usageLimits,
+  );
   const pools = collectLimitPools(collectLimitAccounts(selected), now);
   const quotaSources = collectHttpQuotaSources(selected);
   const m = useMessages();
@@ -491,11 +535,27 @@ export function UsageLimitsSection({
   const gt = useGT();
   return (
     <View className="gap-6">
+      {selected.size > 0 ? (
+        <SettingsSection title={gt("Accounts")}>
+          <CodexQuotaPreferencesRows showAutoSwitch={hasCodex} />
+          <View className="border-t border-border-subtle">
+            <ListActionRow
+              icon="person.crop.circle"
+              label={gt("Manage provider accounts")}
+              description={gt(
+                "Add Codex CLI logins, toggle accounts, or enable Antigravity CLI quota.",
+              )}
+              onPress={() => openSettings(navigation, "SettingsProviderAccounts")}
+            />
+          </View>
+        </SettingsSection>
+      ) : null}
       {pools.length === 0 &&
       notices.length === 0 &&
       failedLabels.length === 0 &&
       externalLinks.length === 0 &&
-      quotaSources.length === 0 ? (
+      quotaSources.length === 0 &&
+      !showAntigravityQuotaGuide ? (
         <Text className="py-12 text-center text-base text-foreground-muted">
           {selected.size === 0
             ? gt("Select an environment to see limits.")
@@ -552,6 +612,7 @@ export function UsageLimitsSection({
                     label={details?.label}
                     description={details?.description}
                     wide={wide}
+                    warnNearLimit={warnNearLimit}
                   />
                 );
               })}
@@ -559,6 +620,42 @@ export function UsageLimitsSection({
           </Fragment>
         );
       })}
+      {showAntigravityQuotaGuide ? (
+        <View className="gap-3 rounded-xl border border-border-subtle p-4">
+          <View className="flex-row items-center gap-2">
+            <ProviderIcon provider={ANTIGRAVITY_DRIVER} size={18} />
+            <Text className="text-base font-t3-medium text-foreground">
+              {providerClients.get(ANTIGRAVITY_DRIVER)?.label ?? "Antigravity"}
+            </Text>
+          </View>
+          <Text className="text-sm text-foreground-muted">
+            <T>
+              In Google Antigravity, open Settings → Models to see your quota, or turn on
+              Antigravity CLI quota in provider settings.
+            </T>
+          </Text>
+          <View className="flex-row flex-wrap items-center gap-4">
+            <Pressable
+              accessibilityRole="link"
+              className="min-h-11 justify-center"
+              onPress={() => void tryOpenExternalUrl(ANTIGRAVITY_QUOTA_GUIDE)}
+            >
+              <Text className="text-sm font-t3-medium text-primary">
+                <T>Google quota guide</T>
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              className="min-h-11 justify-center"
+              onPress={() => openSettings(navigation, "SettingsProviderAccounts")}
+            >
+              <Text className="text-sm font-t3-medium text-primary">
+                <T>Provider settings</T>
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
       {externalLinks.map((link) => (
         <View key={link.url} className="gap-3 rounded-xl border border-border-subtle p-4">
           <Text className="text-base font-t3-medium text-foreground">{link.label}</Text>
@@ -618,8 +715,13 @@ type AccountScreenProps = StaticScreenProps<{
 }>;
 
 export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
+  const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const preferencesResult = useAtomValue(mobilePreferencesAtom);
+  const warnNearLimit = AsyncResult.isSuccess(preferencesResult)
+    ? preferencesResult.value.codexWarnNearLimit === true
+    : false;
   const { accountKey, windowId, windowKind, environmentIds } = route.params;
   const now = useNowMinuteMs();
   const selectedIds =
@@ -630,14 +732,22 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
       : new Map([...presentations].filter(([id]) => selectedIds.has(id)));
   const accounts = collectLimitAccounts(selected);
   const account = accounts.find((candidate) => candidate.key === accountKey);
-  const pool = collectLimitPools(accounts, now)
-    .find((candidate) => candidate.driver === account?.driver)
-    ?.windows.find((candidate) => candidate.id === windowId && candidate.kind === windowKind);
+  const driverPool = collectLimitPools(accounts, now).find(
+    (candidate) => candidate.driver === account?.driver,
+  );
+  const pool = driverPool?.windows.find(
+    (candidate) => candidate.id === windowId && candidate.kind === windowKind,
+  );
   const window = pool?.members.find((member) => member.account.key === accountKey)?.window;
+  const otherWindows = (account?.limits.windows ?? []).filter(
+    (candidate) => !(candidate.id === window?.id && candidate.kind === window?.kind),
+  );
   const evenPace = window ? paceRemainingPercent(window, now) : null;
   const reset = pool?.resets.find((candidate) => candidate.member.account.key === accountKey);
   const [revealed, setRevealed] = useState(false);
   const gt = useGT();
+  const m = useMessages();
+  const resolvedAccountName = account ? accountName(account, m) : undefined;
   return (
     <SettingsScreen title={gt("Account", { $context: "screen title" })}>
       <ScrollView
@@ -681,7 +791,14 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
               ) : null}
             </View>
             <View className="gap-3 rounded-[24px] border-continuous bg-grouped-card p-4">
-              <Text className="text-sm font-t3-medium text-foreground">{window.label}</Text>
+              <View className="flex-row items-center justify-between gap-2">
+                <Text className="text-sm font-t3-medium text-foreground">{window.label}</Text>
+                {warnNearLimit && window.usedPercent >= USAGE_WARNING_PERCENT ? (
+                  <Text className="text-xs font-t3-medium text-warning-foreground">
+                    <T>Near limit</T>
+                  </Text>
+                ) : null}
+              </View>
               <Text className="text-3xl font-t3-bold tabular-nums text-foreground">
                 <T>
                   <Var>{remainingPercent(window)}</Var>% left
@@ -715,6 +832,43 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
                 </Text>
               ) : null}
             </View>
+            {otherWindows.length > 0 ? (
+              <View className="gap-3 rounded-[24px] border-continuous bg-grouped-card p-4">
+                <Text className="text-sm font-t3-medium text-foreground">
+                  <T>Other windows</T>
+                </Text>
+                {otherWindows.map((other) => {
+                  const otherReset = resetLabels(other, now, m)?.full;
+                  const near = warnNearLimit && other.usedPercent >= USAGE_WARNING_PERCENT;
+                  return (
+                    <View
+                      key={`${other.kind}:${other.id}`}
+                      className="flex-row items-baseline justify-between gap-3"
+                    >
+                      <View className="min-w-0 flex-1 gap-0.5">
+                        <Text className="text-sm font-t3-medium text-foreground">
+                          {other.label}
+                        </Text>
+                        {otherReset ? (
+                          <Text className="text-xs text-foreground-muted">{otherReset}</Text>
+                        ) : null}
+                      </View>
+                      <Text
+                        className={
+                          near
+                            ? "text-sm font-t3-medium tabular-nums text-warning-foreground"
+                            : "text-sm font-t3-medium tabular-nums text-foreground"
+                        }
+                      >
+                        <T>
+                          <Var>{remainingPercent(other)}</Var>% left
+                        </T>
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+            ) : null}
             <View className="gap-2 rounded-[24px] border-continuous bg-grouped-card p-4">
               <Text className="text-sm font-t3-medium text-foreground">
                 {account.environments.length
@@ -736,7 +890,7 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
             {account.redeem && account.limits.resetCredits ? (
               <View className="gap-3 rounded-[24px] border-continuous bg-grouped-card p-4">
                 <Text className="text-sm font-t3-medium text-foreground">
-                  <T>Reset credits</T>
+                  <T>Banked resets</T>
                 </Text>
                 <ResetCredits
                   key={account.key}
@@ -744,8 +898,19 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
                   input={account.redeem.input}
                   credits={account.limits.resetCredits}
                   now={now}
+                  accountName={resolvedAccountName}
+                  disabled={account.limits.unavailable?.reason === "probeFailed"}
                 />
               </View>
+            ) : null}
+            {account.environments.length > 0 ? (
+              <SettingsSection>
+                <ListActionRow
+                  icon="person.crop.circle"
+                  label={gt("Manage provider accounts")}
+                  onPress={() => openSettings(navigation, "SettingsProviderAccounts")}
+                />
+              </SettingsSection>
             ) : null}
           </>
         )}

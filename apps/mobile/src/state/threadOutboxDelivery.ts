@@ -58,6 +58,7 @@ import {
   recordPendingThreadCreationOutcome,
 } from "./pending-thread-creation";
 import { environmentProjects } from "./projects";
+import { resolveMobileCodexQuotaFallback } from "./codex-auto-switch";
 import { environmentServerConfigsAtom, serverEnvironment } from "./server";
 import { uploadComposerAttachmentShared } from "./composer-attachment-uploads";
 import { gitEnvironment } from "./git";
@@ -1004,6 +1005,15 @@ export function createThreadOutboxDelivery(): {
       if (!isQueuedMessagePayloadCurrent(persistedMessage, deliveryRevision)) return;
     }
     if (!hasAccess()) return;
+    const now = yield* Clock.currentTimeMillis;
+    const codexQuotaFallback = resolveMobileCodexQuotaFallback({
+      autoSwitchEnabled: persistedMessage.allowCodexQuotaFallback === true,
+      queuedMessage: persistedMessage,
+      thread,
+      modelSelection: sendSettings.modelSelection,
+      serverConfig: currentConfig,
+      now,
+    });
     const deliveryResult = yield* deliveryCommand(threadEnvironment.startTurn, {
       environmentId: queuedMessage.environmentId,
       input: {
@@ -1024,6 +1034,7 @@ export function createThreadOutboxDelivery(): {
           attachments: prepared.attachments,
         },
         modelSelection: sendSettings.modelSelection,
+        ...(codexQuotaFallback ? { codexQuotaFallback } : {}),
         titleSeed: deriveThreadTitleSeed(
           { text: queuedMessage.text, attachments: queuedMessage.attachments },
           m,

@@ -451,6 +451,10 @@
       "types": "./src/usageLimits.ts",
       "import": "./src/usageLimits.ts"
     },
+    "./codexAutoSwitch": {
+      "types": "./src/codexAutoSwitch.ts",
+      "import": "./src/codexAutoSwitch.ts"
+    },
     "./desktopAppControl": {
       "types": "./src/desktopAppControl.ts",
       "import": "./src/desktopAppControl.ts"

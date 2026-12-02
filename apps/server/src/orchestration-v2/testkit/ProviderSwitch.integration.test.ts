@@ -607,9 +607,13 @@ class ClaudeMcpRegistrationTimeoutError extends Schema.TaggedError<ClaudeMcpRegi
 ) {}
 
 describe("orchestration v2 provider switching", () => {
-  it.live.each(["running", "idle"] as const)(
-    "handles a compatible Codex quota fallback on a %s thread",
-    (phase) =>
+  it.live.each([
+    { phase: "running", creationSource: "web", deliveryIntent: "auto" as const },
+    { phase: "idle", creationSource: "web", deliveryIntent: "auto" as const },
+    { phase: "idle", creationSource: "mobile", deliveryIntent: undefined },
+  ] as const)(
+    "handles a compatible Codex quota fallback on a $phase $creationSource thread",
+    ({ phase, creationSource, deliveryIntent }) =>
       Effect.gen(function* () {
         const cwd = yield* checkpointWorkspace("codex-quota-fallback");
         const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
@@ -667,7 +671,7 @@ describe("orchestration v2 provider switching", () => {
             orchestrator.dispatch({
               type: "message.dispatch",
               createdBy: "user",
-              creationSource: "web",
+              creationSource,
               commandId: CommandId.make(`command:quota-fallback:${text}`),
               messageId: MessageId.make(`message:quota-fallback:${text}`),
               threadId,
@@ -675,7 +679,7 @@ describe("orchestration v2 provider switching", () => {
               attachments: [],
               modelSelection: CODEX_MODEL_SELECTION,
               ...(suggestFallback ? { codexQuotaFallback: alternate.instanceId } : {}),
-              deliveryIntent: "auto",
+              ...(deliveryIntent !== undefined ? { deliveryIntent } : {}),
               dispatchMode: { type: "start_immediately" },
             });
           yield* orchestrator.dispatch({
