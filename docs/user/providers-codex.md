@@ -43,6 +43,8 @@ Open **Settings → Providers → Codex accounts** to compare usage by account. 
 
 The account cards show the usage windows, reset times, and any banked reset count returned by Codex CLI. If you connected through managed ChatGPT sign-in, open **Manage usage** on that card to see current limits in ChatGPT.
 
+In the model picker, open a Codex tab to see the 5-hour and weekly usage and banked resets for your signed-in Codex accounts. Select an account row to browse its models. The chat uses that account once you choose a model. Hover over or focus an account row for reset times.
+
 ## Features and options
 
 - **Image generation**: Supported when your Codex version, model, and account allow it. If disabled in Codex config, add `-c features.image_generation=true` to the instance's **Launch arguments** (applies to new sessions).
