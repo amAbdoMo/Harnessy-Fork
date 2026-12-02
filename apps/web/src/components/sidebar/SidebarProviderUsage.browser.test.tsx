@@ -236,6 +236,7 @@ it("shows each provider's own windows and explains when usage is unavailable", a
   const antigravity: ServerProvider = {
     ...account(antigravityId, "Antigravity Work", 0, 0, 0),
     driver: ProviderDriverKind.make("antigravity"),
+    auth: { status: "authenticated", type: "oauth-personal" },
   };
   const { usageLimits: _limits, ...antigravityWithoutLimits } = antigravity;
   await using screen = await setup({
@@ -272,7 +273,20 @@ it("shows each provider's own windows and explains when usage is unavailable", a
     .element(dialog.getByText("Allow usage access to show this agent's limits."))
     .toBeVisible();
   await filters.getByRole("button", { name: "Antigravity" }).click();
-  await expect.element(dialog.getByText("Usage is unavailable for this account.")).toBeVisible();
+  await expect
+    .element(dialog.getByText("In Google Antigravity, open Settings → Models to see your quota."))
+    .toBeVisible();
+  const open = vi.spyOn(window, "open").mockReturnValue(null);
+  try {
+    await dialog.getByRole("button", { name: "Google quota guide" }).click();
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      "https://antigravity.google/docs/cli/commands/usage/",
+      "_blank",
+      "noopener,noreferrer",
+    );
+  } finally {
+    open.mockRestore();
+  }
   expect(dialog.getByRole("meter").query()).toBeNull();
   await filters.getByRole("button", { name: "All" }).click();
   await expect.element(dialog.getByRole("article", { name: "Codex Work" })).toBeVisible();

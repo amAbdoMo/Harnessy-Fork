@@ -44,6 +44,8 @@ import { Switch } from "../ui/switch";
 import { ResetCredits } from "../usage/UsageLimits";
 
 const CODEX = ProviderDriverKind.make("codex");
+const ANTIGRAVITY = ProviderDriverKind.make("antigravity");
+const ANTIGRAVITY_QUOTA_GUIDE = "https://antigravity.google/docs/cli/commands/usage/";
 const WARN_AT = 95;
 const WARNING_PREFERENCE = "harnessy.codex.warnNearLimit";
 
@@ -344,6 +346,12 @@ function ProviderUsageCard({
   const name = resolveProviderInstanceDisplayName(account);
   const externalUsage = limits?.externalUsage;
   const externalUrl = externalUsage ? URL.parse(externalUsage.url) : null;
+  const showAntigravityQuotaGuide =
+    !limits &&
+    account.driver === ANTIGRAVITY &&
+    account.enabled &&
+    account.auth.status === "authenticated" &&
+    account.auth.type === "oauth-personal";
   return (
     <article
       aria-label={name}
@@ -472,6 +480,19 @@ function ProviderUsageCard({
         >
           <T>Manage usage</T>
         </Button>
+      ) : showAntigravityQuotaGuide ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">
+            <T>In Google Antigravity, open Settings → Models to see your quota.</T>
+          </p>
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            onClick={() => void ensureLocalApi().shell.openExternal(ANTIGRAVITY_QUOTA_GUIDE)}
+          >
+            <T>Google quota guide</T>
+          </Button>
+        </div>
       ) : !windows.length &&
         !credits &&
         account.enabled &&

@@ -13712,5 +13712,7 @@
   "67b8072f65e2efbd": "Filter providers",
   "814e0bb6af9c1bd3": "Provider usage",
   "a65ad03dda72be9a": "All",
-  "5145033d80646adf": "Account {account}. {description}"
+  "5145033d80646adf": "Account {account}. {description}",
+  "801fdf5c085bb6f0": "Google Antigravity에서 설정 → 모델을 열어 할당량을 확인하세요.",
+  "3a8c60fa40bf2998": "Google 할당량 가이드"
 }
