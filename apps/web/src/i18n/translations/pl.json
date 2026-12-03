@@ -13860,5 +13860,11 @@
   "6521287ad2c08c9e": "Preview import",
   "d84ed842ddb3eb4a": "tools",
   "5d7bdf8ba802f34f": "connection test",
-  "f7a0c6a11c1209fd": "import JSON"
+  "f7a0c6a11c1209fd": "import JSON",
+  "73eb95314dae9830": "Expires {date} · in {duration}",
+  "3fc35b776878b33a": "Does not expire",
+  "4c2420a3b03c981b": "Expiry unavailable",
+  "61ac4a1be8b12256": "This will redeem the selected credit ({expiry}) and clear your current rate-limit windows. It cannot be undone.",
+  "c06d657d88fc4276": "{count} banked · credit details unavailable",
+  "b2219b5db78c9030": "{action} · {credit}"
 }

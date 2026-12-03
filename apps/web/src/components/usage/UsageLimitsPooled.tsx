@@ -161,7 +161,13 @@ function SegmentPopover({
       : account.sourceLabel;
   const choices =
     redeem && account.redeem && account.limits.resetCredits?.availableCount
-      ? resetCreditChoices(account.limits.resetCredits, account.redeem.input, now, true, m)
+      ? resetCreditChoices(
+          account.limits.resetCredits,
+          account.redeem.input,
+          now,
+          { driver: account.driver, compact: true },
+          m,
+        )
       : [];
   return (
     <div className="flex w-72 max-w-[calc(100vw-3rem)] flex-col gap-2.5 text-xs">
@@ -224,9 +230,32 @@ function SegmentPopover({
                 <Button
                   size="xs"
                   variant="outline"
-                  disabled={redeem.busy || !redeem.canManageProviders}
+                  disabled={
+                    redeem.busy ||
+                    !redeem.canManageProviders ||
+                    account.limits.unavailable?.reason === "probeFailed"
+                  }
+                  aria-label={
+                    account.limits.resetCredits?.individualCredits
+                      ? gt("{action} · {credit}", {
+                          action: choice.actionLabel,
+                          credit: choice.summary,
+                        })
+                      : undefined
+                  }
                   className="ms-auto"
-                  onClick={() => onRedeem(choice)}
+                  onClick={() =>
+                    onRedeem({
+                      ...choice,
+                      confirmDescription: gt("Account {account}. {description}", {
+                        account:
+                          account.displayName ??
+                          providerClients.get(account.driver)?.label ??
+                          account.driver,
+                        description: choice.confirmDescription,
+                      }),
+                    })
+                  }
                 >
                   {redeem.busy ? gt("Using…") : choice.actionLabel}
                 </Button>

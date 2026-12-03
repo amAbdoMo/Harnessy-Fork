@@ -488,6 +488,7 @@ function ProviderUsageCard({
               </h4>
               <ResetCredits
                 environmentId={environmentId}
+                driver={account.driver}
                 input={{ instanceId: account.instanceId }}
                 credits={credits}
                 now={now}

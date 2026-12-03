@@ -43,7 +43,7 @@ Open **Provider usage** above the sidebar footer to compare usage by account. Us
 
 The account cards show the usage windows, reset times, and any banked reset count returned by Codex CLI. If you connected through managed ChatGPT sign-in, open **Manage usage** on that card to see current limits in ChatGPT.
 
-Enable **Warn near limit** to mark accounts at 95% usage in the sidebar or account popup. For an account with banked credits, **Use reset** opens a confirmation for the next available credit. The card shows the time until the next credit expires when Codex provides it.
+Enable **Warn near limit** to mark accounts at 95% usage in the sidebar or account popup. Under **Banked resets**, credits appear in expiry order with their date and time. Choose **Use** on the credit you want and confirm its expiry before redeeming it.
 
 Enable **Auto-switch Codex at 95%** in the same popup to consider a different account when you send your next message in an idle chat. Harnessy uses recent quota readings to pick an account below 95% with the most headroom that shares the chat’s Codex home and supports the selected model and options. Running and queued turns keep their original account. Accounts with isolated Codex homes keep their separate chats.
 

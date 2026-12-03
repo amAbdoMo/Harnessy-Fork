@@ -895,6 +895,7 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
                 <ResetCredits
                   key={account.key}
                   environmentId={account.redeem.environmentId}
+                  driver={account.driver}
                   input={account.redeem.input}
                   credits={account.limits.resetCredits}
                   now={now}

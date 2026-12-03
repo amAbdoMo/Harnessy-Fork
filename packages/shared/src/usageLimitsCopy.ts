@@ -3,6 +3,7 @@ import type {
   ServerProviderResetCredits,
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
+  ProviderDriverKind,
 } from "@t3tools/contracts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
@@ -153,17 +154,65 @@ export function formatDuration(ms: number, resolve: MFunctionType = mFallback): 
   return resolve(msg("{minutes}m", { minutes }));
 }
 
+function individualResetChoices(
+  credits: NonNullable<ServerProviderResetCredits["individualCredits"]>,
+  input: Extract<ProviderConsumeResetCreditInput, { readonly instanceId: unknown }>,
+  now: number,
+  resolve: MFunctionType,
+): ReadonlyArray<ResetCreditChoice> {
+  const dateFormat = new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  const expiry = (credit: (typeof credits)[number]) =>
+    credit.expiresAt ? Date.parse(credit.expiresAt) : Infinity;
+  return credits
+    .filter((credit) => expiry(credit) > now)
+    .sort((left, right) => expiry(left) - expiry(right))
+    .map((credit) => {
+      const summary = credit.expiresAt
+        ? resolve(
+            msg("Expires {date} · in {duration}", {
+              date: dateFormat.format(expiry(credit)),
+              duration: formatDuration(expiry(credit) - now, resolve),
+            }),
+          )
+        : credit.expiresAt === null
+          ? resolve(msg("Does not expire"))
+          : resolve(msg("Expiry unavailable"));
+      return {
+        key: credit.creditId,
+        summary,
+        actionLabel: resolve(msg("Use", { $context: "button that redeems a reset credit" })),
+        confirmDescription: resolve(
+          msg(
+            "This will redeem the selected credit ({expiry}) and clear your current rate-limit windows. It cannot be undone.",
+            {
+              expiry: summary,
+            },
+          ),
+        ),
+        availableCount: 1,
+        input: { ...input, creditId: credit.creditId },
+      };
+    });
+}
+
 /** @public */
 export function resetCreditChoices(
   credits: ServerProviderResetCredits,
   input: ProviderConsumeResetCreditInput,
   now: number,
-  compact = false,
+  display: { readonly driver: ProviderDriverKind; readonly compact?: boolean },
   resolve: MFunctionType = mFallback,
 ): ReadonlyArray<ResetCreditChoice> {
   const expiresIn = (at: string | undefined) =>
     at ? formatDuration(Date.parse(at) - now, resolve) : null;
-  if (credits.options && "instanceId" in input) {
+  const requiresSelection = display.driver === "codex" && "instanceId" in input;
+  if (requiresSelection) {
+    const choices = individualResetChoices(credits.individualCredits ?? [], input, now, resolve);
+    if (choices.length > 0) return choices;
+  } else if (credits.options && "instanceId" in input) {
     return credits.options.map((option) => {
       const expires = expiresIn(option.expiresAt);
       const values = { label: option.label, count: option.availableCount };
@@ -192,30 +241,32 @@ export function resetCreditChoices(
       summary:
         count === 0
           ? resolve(msg("No reset credits banked"))
-          : compact
-            ? expires
-              ? resolve(msg("{count} banked · expires in {expires}", { count, expires }))
-              : resolve(msg("{count} banked", { count }))
-            : expires
-              ? resolve(
-                  msg(
-                    "{count, plural, one {{count} reset credit banked · next expires in {expires}} other {{count} reset credits banked · next expires in {expires}}}",
-                    { count, expires },
+          : requiresSelection
+            ? resolve(msg("{count} banked · credit details unavailable", { count }))
+            : display.compact
+              ? expires
+                ? resolve(msg("{count} banked · expires in {expires}", { count, expires }))
+                : resolve(msg("{count} banked", { count }))
+              : expires
+                ? resolve(
+                    msg(
+                      "{count, plural, one {{count} reset credit banked · next expires in {expires}} other {{count} reset credits banked · next expires in {expires}}}",
+                      { count, expires },
+                    ),
+                  )
+                : resolve(
+                    msg(
+                      "{count, plural, one {{count} reset credit banked} other {{count} reset credits banked}}",
+                      { count },
+                    ),
                   ),
-                )
-              : resolve(
-                  msg(
-                    "{count, plural, one {{count} reset credit banked} other {{count} reset credits banked}}",
-                    { count },
-                  ),
-                ),
       actionLabel: resolve(msg("Use reset")),
       confirmDescription: resolve(
         msg(
           "This redeems one credit on your account and clears the current rate-limit windows. It cannot be undone.",
         ),
       ),
-      availableCount: count,
+      availableCount: requiresSelection ? 0 : count,
       input,
     },
   ];

@@ -97,7 +97,19 @@ function account(
           windowDurationMins: 10_080,
         },
       ],
-      resetCredits: { availableCount: credits, nextExpiresAt: reset },
+      resetCredits: {
+        availableCount: credits,
+        nextExpiresAt: reset,
+        ...(instanceId === personalId
+          ? {
+              individualCredits: [
+                { creditId: "later", expiresAt: "2099-12-12T00:00:00.000Z" },
+                { creditId: "sooner", expiresAt: reset },
+                { creditId: "expired", expiresAt: "2000-01-01T00:00:00.000Z" },
+              ],
+            }
+          : {}),
+      },
     },
   };
 }
@@ -153,7 +165,8 @@ it("shows the current chat's rings and saves an opt-in warning", async () => {
   await expect
     .element(personal.getByRole("meter", { name: "5h" }))
     .toHaveAttribute("aria-valuenow", "37");
-  await expect.element(work.getByText(/3 banked · expires in/)).toBeVisible();
+  await expect.element(work.getByText("3 banked · credit details unavailable")).toBeVisible();
+  expect(work.getByRole("button", { name: /Use reset/ }).query()).toBeNull();
   const warning = dialog.getByRole("switch", { name: "Warn near limit" });
   await expect.element(warning).not.toBeChecked();
   await warning.click();
@@ -179,23 +192,34 @@ it("saves the Codex auto-switch preference without changing the current account"
   expect(JSON.parse(window.localStorage.getItem(CODEX_AUTO_SWITCH_KEY) ?? "null")).toBe(true);
 });
 
-it("uses only the selected account's next reset after confirmation", async () => {
+it("shows the earliest reset first and redeems only the selected credit after confirmation", async () => {
   using _preference = isolateWarningPreference();
   await using screen = await setup();
   await screen.getByRole("button", { name: "Provider usage" }).click();
   const accountCard = page.getByRole("article", { name: "Personal" });
-  await accountCard.getByRole("button", { name: "Use reset" }).click();
+  const creditButtons = accountCard.getByRole("button", { name: /^Use · Expires/ });
+  await expect.element(creditButtons.first()).toBeVisible();
+  expect(creditButtons.all()).toHaveLength(2);
+  const sooner = new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date("2099-01-01T00:00:00.000Z"));
+  const earlier = creditButtons.first();
+  await expect.element(earlier).toHaveAccessibleName(expect.stringContaining(sooner));
+  await earlier.click();
   const confirm = page.getByRole("alertdialog", { name: "Use a reset credit?" });
-  await expect.element(confirm.getByText(/next available credit for Personal/)).toBeVisible();
+  const creditDescription = confirm.getByText(/Account Personal/);
+  await expect.element(creditDescription).toBeVisible();
+  expect(creditDescription.element().textContent).toContain(sooner);
   expect(state.consume).not.toHaveBeenCalled();
   await confirm.getByRole("button", { name: "Cancel" }).click();
   await expect.element(confirm).not.toBeInTheDocument();
   expect(state.consume).not.toHaveBeenCalled();
-  await accountCard.getByRole("button", { name: "Use reset" }).click();
+  await earlier.click();
   await confirm.getByRole("button", { name: "Use credit" }).click();
   expect(state.consume).toHaveBeenCalledExactlyOnceWith({
     environmentId,
-    input: { instanceId: personalId },
+    input: { instanceId: personalId, creditId: "sooner" },
   });
   await expect
     .element(accountCard.getByRole("status"))
@@ -207,8 +231,10 @@ it("keeps reset and account setup controls unavailable without permission", asyn
   using _preference = isolateWarningPreference();
   await using screen = await setup();
   await userEvent.click(screen.getByRole("button", { name: "Provider usage" }));
-  const accountCard = page.getByRole("article", { name: "Work" });
-  await expect.element(accountCard.getByRole("button", { name: "Use reset" })).toBeDisabled();
+  const accountCard = page.getByRole("article", { name: "Personal" });
+  await expect
+    .element(accountCard.getByRole("button", { name: /^Use · Expires/ }).first())
+    .toBeDisabled();
   expect(page.getByRole("button", { name: "Add account" }).query()).toBeNull();
 });
 

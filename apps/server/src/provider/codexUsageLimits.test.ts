@@ -16,6 +16,28 @@ import {
 const checkedAt = "2026-07-18T10:00:00.000Z";
 
 describe("codexRateLimitsToLimits", () => {
+  it("preserves each available credit ID and expiry in the account snapshot", () => {
+    const limits = codexRateLimitsToLimits({
+      checkedAt,
+      snapshot: {},
+      resetCredits: {
+        availableCount: 2,
+        credits: [
+          { id: "later", status: "available", expiresAt: 1_785_000_000 },
+          { id: "sooner", status: "available", expiresAt: 1_784_500_000 },
+          { id: "redeemed", status: "redeemed" },
+        ],
+      },
+    });
+    expect(limits.resetCredits).toEqual({
+      availableCount: 2,
+      nextExpiresAt: "2026-07-19T22:26:40.000Z",
+      individualCredits: [
+        { creditId: "later", expiresAt: "2026-07-25T17:20:00.000Z" },
+        { creditId: "sooner", expiresAt: "2026-07-19T22:26:40.000Z" },
+      ],
+    });
+  });
   it("shows an Enterprise monthly credit allowance in reads and notifications without a duration", () => {
     const snapshot = {
       limitId: "codex",

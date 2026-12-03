@@ -53,6 +53,40 @@ describe("ResetCreditCoordinator", () => {
     }).pipe(Effect.provide(ResetCreditCoordinator.layerTest)),
   );
 
+  it.effect("keeps retries tied to the selected credit on the same account", () =>
+    Effect.gen(function* () {
+      const { redeem } = yield* ResetCreditCoordinator.ResetCreditCoordinator;
+      const firstKey = yield* Deferred.make<string>();
+      yield* redeem(
+        "acct",
+        (key) => Deferred.succeed(firstKey, key).pipe(Effect.andThen(Effect.fail("timed out"))),
+        undefined,
+        "first",
+      ).pipe(Effect.ignore);
+      const pendingKey = yield* Deferred.await(firstKey);
+      yield* redeem(
+        "acct",
+        (key) =>
+          Effect.sync(() => {
+            assert.notStrictEqual(key, pendingKey);
+            return "reset" as const;
+          }),
+        undefined,
+        "second",
+      );
+      yield* redeem(
+        "acct",
+        (key) =>
+          Effect.sync(() => {
+            assert.strictEqual(key, pendingKey);
+            return "reset" as const;
+          }),
+        undefined,
+        "first",
+      );
+    }).pipe(Effect.provide(ResetCreditCoordinator.layerTest)),
+  );
+
   it.effect("serialises concurrent redemptions on the same account, not per caller", () =>
     Effect.gen(function* () {
       const { redeem } = yield* ResetCreditCoordinator.ResetCreditCoordinator;

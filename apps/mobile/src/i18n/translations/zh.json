@@ -5920,5 +5920,11 @@
   "7bad08db36f4ddc0": "Add variable",
   "e16f39a20a367668": "A server already uses this ID.",
   "5325ed8671598deb": "Check the server ID, connection details, and variable names.",
-  "678926f115d85956": "Save & test"
+  "678926f115d85956": "Save & test",
+  "73eb95314dae9830": "Expires {date} · in {duration}",
+  "3fc35b776878b33a": "Does not expire",
+  "4c2420a3b03c981b": "Expiry unavailable",
+  "61ac4a1be8b12256": "This will redeem the selected credit ({expiry}) and clear your current rate-limit windows. It cannot be undone.",
+  "c06d657d88fc4276": "{count} banked · credit details unavailable",
+  "b2219b5db78c9030": "{action} · {credit}"
 }

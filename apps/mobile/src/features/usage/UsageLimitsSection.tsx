@@ -245,6 +245,7 @@ const OUTCOME_TEXT: Record<ProviderConsumeResetCreditOutcome, string> = {
 
 export function ResetCredits(props: {
   readonly environmentId: EnvironmentId;
+  readonly driver: ServerProvider["driver"];
   readonly input: ProviderConsumeResetCreditInput;
   readonly credits: ServerProviderResetCredits;
   readonly now: number;
@@ -254,6 +255,7 @@ export function ResetCredits(props: {
 }) {
   const {
     environmentId,
+    driver,
     input,
     credits,
     now,
@@ -287,7 +289,7 @@ export function ResetCredits(props: {
   const confirm = (choice: ResetCreditChoice) => {
     if (disabled || !readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
     const description = accountName
-      ? credits.options
+      ? credits.options || credits.individualCredits
         ? resolveNow(
             msg("Account {account}. {description}", {
               account: accountName,
@@ -310,12 +312,22 @@ export function ResetCredits(props: {
   const buttonDisabled = disabled || busy || !canManageProviders;
   return (
     <View className="gap-1">
-      {resetCreditChoices(credits, input, now, false, m).map((choice) => (
-        <View key={choice.key} className="flex-row flex-wrap items-center gap-x-3 gap-y-1">
-          <Text className="text-xs tabular-nums text-foreground-tertiary">{choice.summary}</Text>
+      {resetCreditChoices(credits, input, now, { driver }, m).map((choice) => (
+        <View key={choice.key} className="flex-row items-center gap-3">
+          <Text className="min-w-0 flex-1 text-xs tabular-nums text-foreground-tertiary">
+            {choice.summary}
+          </Text>
           {choice.availableCount > 0 ? (
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel={
+                credits.individualCredits
+                  ? gt("{action} · {credit}", {
+                      action: choice.actionLabel,
+                      credit: choice.summary,
+                    })
+                  : undefined
+              }
               accessibilityState={{ disabled: buttonDisabled }}
               disabled={buttonDisabled}
               onPress={() => confirm(choice)}

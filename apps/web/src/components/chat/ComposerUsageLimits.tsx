@@ -174,10 +174,13 @@ function UsageLimitsBannerBody({
               ) : null}
               {resetCreditInput && account.limits.resetCredits ? (
                 <ResetCredits
+                  driver={account.driver}
                   environmentId={environmentId}
                   input={resetCreditInput}
                   credits={account.limits.resetCredits}
                   now={now}
+                  accountName={account.displayName ?? account.label}
+                  disabled={account.limits.unavailable?.reason === "probeFailed"}
                 />
               ) : null}
             </div>

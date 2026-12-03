@@ -340,6 +340,7 @@ export function ResetCreditDialog({
 
 export function ResetCredits({
   environmentId,
+  driver,
   input,
   credits,
   now,
@@ -348,6 +349,7 @@ export function ResetCredits({
   disabled = false,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly driver: ServerProvider["driver"];
   readonly input: ProviderConsumeResetCreditInput;
   readonly credits: ServerProviderResetCredits;
   readonly now: number;
@@ -362,28 +364,38 @@ export function ResetCredits({
   if (!compact && credits.availableCount === 0 && status === null) return null;
   return (
     <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-      {resetCreditChoices(credits, input, now, compact, m).map((choice) => (
-        <div key={choice.key} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="tabular-nums">{choice.summary}</span>
+      {resetCreditChoices(credits, input, now, { driver, compact }, m).map((choice) => (
+        <div key={choice.key} className="flex items-center gap-2 py-0.5">
+          <span className="min-w-0 flex-1 tabular-nums">{choice.summary}</span>
           {choice.availableCount > 0 ? (
             <Button
               size="xs"
               variant="outline"
+              className="shrink-0"
+              aria-label={
+                credits.individualCredits
+                  ? gt("{action} · {credit}", {
+                      action: choice.actionLabel,
+                      credit: choice.summary,
+                    })
+                  : undefined
+              }
               disabled={disabled || busy || !canManageProviders}
               onClick={() =>
                 confirm(
                   accountName
                     ? {
                         ...choice,
-                        confirmDescription: credits.options
-                          ? gt("Account {account}. {description}", {
-                              account: accountName,
-                              description: choice.confirmDescription,
-                            })
-                          : gt(
-                              "Use the next available credit for {account}? This clears the current rate-limit windows and cannot be undone.",
-                              { account: accountName },
-                            ),
+                        confirmDescription:
+                          credits.options || credits.individualCredits
+                            ? gt("Account {account}. {description}", {
+                                account: accountName,
+                                description: choice.confirmDescription,
+                              })
+                            : gt(
+                                "Use the next available credit for {account}? This clears the current rate-limit windows and cannot be undone.",
+                                { account: accountName },
+                              ),
                       }
                     : choice,
                 )
