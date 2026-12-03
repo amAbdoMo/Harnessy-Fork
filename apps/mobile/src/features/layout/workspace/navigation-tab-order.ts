@@ -1,26 +1,16 @@
 import { msg } from "gt-react-native";
 
-export const NAVIGATION_TAB_ORDER = ["threads", "pullRequests", "issues", "usage"] as const;
-/** Built, but left out of the tab bar while workflows are a soft launch on web. */
-type UnlistedTab = "workflows";
-export type NavigationTab = (typeof NAVIGATION_TAB_ORDER)[number] | UnlistedTab;
-
+export const NAVIGATION_TAB_ORDER = ["threads", "usage"] as const;
 const SHARED_SLOT_TABS = ["pullRequests", "issues"] as const;
 export type SharedSlotTab = (typeof SHARED_SLOT_TABS)[number];
+export type NavigationTab = (typeof NAVIGATION_TAB_ORDER)[number] | SharedSlotTab | "workflows";
 
 export function isSharedSlotTab(value: unknown): value is SharedSlotTab {
   return SHARED_SLOT_TABS.some((tab) => tab === value);
 }
 
-/**
- * Issues owns the shared slot until the pull requests list is opened from the switcher.
- */
-export function sharedSlotAbsentee(selected: NavigationTab): SharedSlotTab {
-  return selected === "pullRequests" ? "issues" : "pullRequests";
-}
-
 export function navigationCustomizationAvailable(
-  registeredSections: number = NAVIGATION_TAB_ORDER.length - 1,
+  registeredSections: number = NAVIGATION_TAB_ORDER.length,
 ) {
   return registeredSections > 4;
 }
@@ -50,6 +40,7 @@ export function moveNavigationTab(
 ): readonly NavigationTab[] {
   const order = [...resolveNavigationTabOrder(saved)];
   const from = order.indexOf(tab);
+  if (from === -1) return order;
   const to = Math.max(0, Math.min(order.length - 1, position));
   order.splice(from, 1);
   order.splice(to, 0, tab);
