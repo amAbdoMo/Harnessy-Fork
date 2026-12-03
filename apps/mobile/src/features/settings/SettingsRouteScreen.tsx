@@ -28,7 +28,6 @@ import { useSavedRemoteConnections } from "../../state/use-remote-environment-re
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection, SettingsSidebarContext } from "./components/SettingsSection";
 import { SettingsScreen } from "./components/SettingsScreen";
-import { forkAndroidPushConfigured } from "./ForkAndroidNotificationsScreen";
 import type { SettingsPageTarget } from "./components/settings-page-targets";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
@@ -150,19 +149,7 @@ function LocalSettingsRouteScreen() {
   const { savedConnectionsById } = useSavedRemoteConnections();
   return (
     <SettingsList
-      connections={[
-        environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length),
-        ...(forkAndroidPushConfigured
-          ? [
-              {
-                id: "SettingsNotifications",
-                icon: "bell.badge",
-                label: gt("Notifications"),
-                target: "SettingsNotifications",
-              } satisfies SettingsListRow,
-            ]
-          : []),
-      ]}
+      connections={[environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length)]}
     />
   );
 }

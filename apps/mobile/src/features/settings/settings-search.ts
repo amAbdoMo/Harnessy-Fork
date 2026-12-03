@@ -97,6 +97,10 @@ const SETTINGS_SEARCH_TERMS = {
     msg("pinned projects", { $context: "settings search keyword" }),
   ],
   SettingsOrganization: [
+    msg("notifications", { $context: "settings search keyword" }),
+    msg("device notifications", { $context: "settings search keyword" }),
+    msg("push", { $context: "settings search keyword" }),
+    msg("alerts", { $context: "settings search keyword" }),
     msg("language", { $context: "settings search keyword" }),
     msg("locale", { $context: "settings search keyword" }),
     msg("translation", { $context: "settings search keyword" }),

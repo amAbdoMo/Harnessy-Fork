@@ -45,9 +45,10 @@ async function requestStatus(
   return decodeStatus(await response.json());
 }
 
-function EnvironmentNotifications(props: {
+function EnvironmentNotificationsRow(props: {
   readonly environmentId: EnvironmentId;
-  readonly name: string;
+  readonly label: string;
+  readonly environmentSubtitle?: string;
 }) {
   const gt = useGT();
   const connection = Option.getOrNull(usePreparedConnection(props.environmentId));
@@ -111,20 +112,21 @@ function EnvironmentNotifications(props: {
     }
   }
 
+  const subtitle =
+    connection === null
+      ? gt("Connect to Harnessy on Windows")
+      : status === null
+        ? gt("Checking…")
+        : !status.available
+          ? gt("Notifications unavailable")
+          : props.environmentSubtitle;
+
   return (
-    <SettingsSection title={props.name}>
+    <>
       <SettingsSwitchRow
         icon="bell.badge"
-        label={gt("Device Notifications")}
-        subtitle={
-          connection === null
-            ? gt("Connect to Harnessy on Windows")
-            : status === null
-              ? gt("Checking…")
-              : !status.available
-                ? gt("Notifications unavailable")
-                : undefined
-        }
+        label={props.label}
+        subtitle={subtitle}
         disabled={connection === null || status?.available !== true || saving}
         value={status?.enabled === true}
         onValueChange={(enabled) => void change(enabled)}
@@ -136,30 +138,42 @@ function EnvironmentNotifications(props: {
           onPress={() => void retryCheck()}
         />
       ) : null}
+    </>
+  );
+}
+
+export function ForkAndroidNotificationsSection() {
+  const gt = useGT();
+  const { savedConnectionsById } = useSavedRemoteConnections();
+  const connections = Object.values(savedConnectionsById);
+  return (
+    <SettingsSection title={gt("Notifications")}>
+      {connections.length === 0 ? (
+        <SettingsRow icon="bell.badge" label={gt("No environments connected")} disabled />
+      ) : (
+        connections.map((connection) => (
+          <EnvironmentNotificationsRow
+            key={connection.environmentId}
+            environmentId={connection.environmentId}
+            label={
+              connections.length === 1 ? gt("Device Notifications") : connection.environmentLabel
+            }
+            environmentSubtitle={
+              connections.length === 1 ? connection.environmentLabel : gt("Device Notifications")
+            }
+          />
+        ))
+      )}
     </SettingsSection>
   );
 }
 
 export function ForkAndroidNotificationsScreen() {
   const gt = useGT();
-  const { savedConnectionsById } = useSavedRemoteConnections();
-  const connections = Object.values(savedConnectionsById);
   return (
     <SettingsScreen title={gt("Notifications")}>
       <ScreenScrollView contentContainerClassName="gap-6 px-5 py-4">
-        {connections.length === 0 ? (
-          <SettingsSection title={gt("Agent activity")}>
-            <SettingsRow icon="bell.badge" label={gt("No environments connected")} disabled />
-          </SettingsSection>
-        ) : (
-          connections.map((connection) => (
-            <EnvironmentNotifications
-              key={connection.environmentId}
-              name={connection.environmentLabel}
-              environmentId={connection.environmentId}
-            />
-          ))
-        )}
+        <ForkAndroidNotificationsSection />
       </ScreenScrollView>
     </SettingsScreen>
   );

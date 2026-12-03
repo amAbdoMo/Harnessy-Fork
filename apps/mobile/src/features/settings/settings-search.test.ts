@@ -41,6 +41,10 @@ describe("filterSettingsSections", () => {
     const rows = [{ id: "SettingsMcpServers", label: "MCP Servers" }] as const;
     expect(filterSettingsSections([{ rows }], "connection test")).toEqual([{ rows }]);
   });
+  it("finds General by its notifications keyword", () => {
+    const rows = [{ id: "SettingsOrganization", label: "General" }] as const;
+    expect(filterSettingsSections([{ rows }], "notifications")).toEqual([{ rows }]);
+  });
   it.each([
     {
       query: "",

@@ -13,6 +13,12 @@ import {
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
+import { hasCloudPublicConfig } from "../cloud/publicConfig";
+import {
+  ForkAndroidNotificationsSection,
+  forkAndroidPushConfigured,
+} from "./ForkAndroidNotificationsScreen";
+import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { LanguageSettingsSection } from "./SettingsLanguageRouteScreen";
 import { NewThreadSettingsSection, WorkingSectionSettings } from "./ThreadSettingsSections";
@@ -59,6 +65,17 @@ export function SettingsProjectGroupingRouteScreen() {
         contentContainerClassName="gap-3 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
+        {forkAndroidPushConfigured && !hasCloudPublicConfig() ? (
+          <ForkAndroidNotificationsSection />
+        ) : hasCloudPublicConfig() ? (
+          <SettingsSection title={gt("Notifications")}>
+            <SettingsRow
+              icon="bell.badge"
+              label={gt("Notifications")}
+              target="SettingsNotifications"
+            />
+          </SettingsSection>
+        ) : null}
         <LanguageSettingsSection />
         <SettingsSection title={gt("Project grouping")}>
           {GROUPING_OPTIONS.map((option, index) => (
