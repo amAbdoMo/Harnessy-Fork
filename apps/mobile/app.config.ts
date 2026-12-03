@@ -282,7 +282,7 @@ const config: ExpoConfig = {
     icon: variant.assets.appIcon,
     package: variant.androidPackage,
     ...(APP_VARIANT === "preview"
-      ? { versionCode: 14, permissions: ["android.permission.REQUEST_INSTALL_PACKAGES"] }
+      ? { versionCode: 15, permissions: ["android.permission.REQUEST_INSTALL_PACKAGES"] }
       : {}),
     ...(repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE
       ? { googleServicesFile: repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE }
@@ -473,6 +473,8 @@ const config: ExpoConfig = {
   ],
   extra: {
     appVariant: APP_VARIANT,
+    forkAndroidPushEnabled:
+      APP_VARIANT === "preview" && Boolean(repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE),
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
     relay: {
       url: repoEnv.T3CODE_RELAY_URL ?? null,

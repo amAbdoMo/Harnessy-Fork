@@ -1,9 +1,12 @@
 import * as Mime from "effect/http/Mime";
 import {
+  AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   EnvironmentHttpApi,
+  FORK_ANDROID_NOTIFICATIONS_PATH,
   FORK_ANDROID_UPDATE_PATH,
+  ForkAndroidNotificationUpdate,
 } from "@t3tools/contracts";
 import { isDevProxiedPath } from "@t3tools/shared/devProxy";
 import {
@@ -72,6 +75,7 @@ import {
 } from "./httpCors.ts";
 import { requestUrl } from "./requestUrl.ts";
 import { serveForkAndroidUpdate } from "./forkAndroidUpdate.ts";
+import { ForkAndroidNotifications } from "./relay/ForkAndroidNotifications.ts";
 
 const OTLP_TRACES_PROXY_PATH = "/api/observability/v1/traces";
 const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "::1", "localhost"]);
@@ -392,6 +396,7 @@ const authenticateRawRouteWithScope =
     if (!session.scopes.includes(scope)) {
       return yield* failEnvironmentScopeRequired(scope);
     }
+    return session;
   });
 
 export const layerForkAndroidUpdateRoute = HttpRouter.add(
@@ -404,6 +409,54 @@ export const layerForkAndroidUpdateRoute = HttpRouter.add(
     if (Option.isNone(url)) return HttpServerResponse.empty({ status: 400 });
     return yield* serveForkAndroidUpdate(url.value.pathname);
   }),
+);
+
+const authenticateForkAndroidNotifications = authenticateRawRouteWithScope(
+  AuthOrchestrationReadScope,
+).pipe(
+  Effect.filterOrElse(
+    (session) =>
+      session.method !== "browser-session-cookie" && session.scopes.includes(AuthAccessWriteScope),
+    () => failEnvironmentScopeRequired(AuthAccessWriteScope),
+  ),
+);
+
+const notificationStatusResponse = (
+  status: ReturnType<ForkAndroidNotifications["Service"]["status"]>,
+) => HttpServerResponse.jsonUnsafe(status, { headers: { "cache-control": "private, no-store" } });
+
+export const layerForkAndroidNotificationRoutes = Layer.mergeAll(
+  HttpRouter.add(
+    "GET",
+    FORK_ANDROID_NOTIFICATIONS_PATH,
+    Effect.gen(function* () {
+      const session = yield* authenticateForkAndroidNotifications;
+      const notifications = yield* ForkAndroidNotifications;
+      return notificationStatusResponse(notifications.status(session.sessionId));
+    }),
+  ),
+  HttpRouter.add(
+    "POST",
+    FORK_ANDROID_NOTIFICATIONS_PATH,
+    Effect.gen(function* () {
+      const session = yield* authenticateForkAndroidNotifications;
+      const notifications = yield* ForkAndroidNotifications;
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const body = yield* request.json.pipe(
+        Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(8 * 1024)),
+        Effect.flatMap(Schema.decodeUnknownEffect(ForkAndroidNotificationUpdate)),
+        Effect.option,
+      );
+      if (Option.isNone(body)) return HttpServerResponse.empty({ status: 400 });
+      if (body.value.token !== null && !notifications.status(session.sessionId).available) {
+        return HttpServerResponse.empty({ status: 503 });
+      }
+      yield* notifications
+        .set(session.sessionId, body.value.token)
+        .pipe(Effect.catch(() => failEnvironmentInternal("internal_error")));
+      return notificationStatusResponse(notifications.status(session.sessionId));
+    }),
+  ),
 );
 
 export const layerServerEnvironmentHttpApi = HttpApiBuilder.group(

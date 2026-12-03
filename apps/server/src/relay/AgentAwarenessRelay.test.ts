@@ -43,6 +43,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as AgentAwarenessRelay from "./AgentAwarenessRelay.ts";
+import { ForkAndroidNotifications, forkAndroidAlert } from "./ForkAndroidNotifications.ts";
 
 const THREAD_ID = ThreadId.make("relay-thread");
 const SECOND_THREAD_ID = ThreadId.make("relay-thread-2");
@@ -340,6 +341,48 @@ const makeTestRelay = Effect.fnUntraced(function* (
 });
 
 describe("AgentAwarenessRelay", () => {
+  it.effect("delivers a single paired Android alert without a cloud link", () =>
+    Effect.gen(function* () {
+      const alerts: Array<NonNullable<ReturnType<typeof forkAndroidAlert>>> = [];
+      const { relay, publications, currentShell } = yield* makeTestRelay({ linked: false }).pipe(
+        Effect.provideService(ForkAndroidNotifications, {
+          active: Effect.succeed(true),
+          status: () => ({ available: true, enabled: true }),
+          set: unused,
+          deliver: (state) =>
+            Effect.sync(() => {
+              const alert = forkAndroidAlert(state);
+              if (alert) alerts.push(alert);
+            }),
+        }),
+      );
+      yield* relay.publishThread(THREAD_ID);
+      assert.deepStrictEqual(alerts, []);
+      yield* Ref.set(
+        currentShell,
+        shell({
+          title: "Private task title",
+          pendingRuntimeRequest: {
+            id: RuntimeRequestId.make("paired-approval"),
+            kind: "command",
+            createdAt: DateTime.makeUnsafe(NOW),
+          },
+        }),
+      );
+      yield* relay.publishThread(THREAD_ID);
+      yield* relay.publishThread(THREAD_ID);
+      assert.deepStrictEqual(alerts, [
+        {
+          title: "Harnessy",
+          body: "Approval needed",
+          deepLink: "/threads/relay-environment/relay-thread",
+          threadId: THREAD_ID,
+        },
+      ]);
+      assert.deepStrictEqual(publications, []);
+    }),
+  );
+
   it.effect("publishes the parent as needing approval while its subagent waits", () =>
     Effect.gen(function* () {
       const shells = yield* Ref.make(

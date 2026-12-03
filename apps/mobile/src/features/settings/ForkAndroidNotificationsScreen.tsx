@@ -1,0 +1,166 @@
+import type { PreparedConnection } from "@t3tools/client-runtime/connection";
+import {
+  FORK_ANDROID_NOTIFICATIONS_PATH,
+  ForkAndroidNotificationStatus,
+  type EnvironmentId,
+} from "@t3tools/contracts";
+import * as Notifications from "expo-notifications";
+import Constants from "expo-constants";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { useGT } from "gt-react-native";
+import { useEffect, useState } from "react";
+import { Linking, Platform } from "react-native";
+
+import * as Dialog from "../../components/ui/Dialog";
+import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { usePreparedConnection } from "../../state/session";
+import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
+import { requestAgentNotificationPermission } from "../agent-awareness/notificationPermissions";
+import { pairedRequestHeaders } from "../connection/paired-http";
+import { SettingsScreen } from "./components/SettingsScreen";
+import { SettingsSection } from "./components/SettingsSection";
+import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
+import { SettingsRow } from "./components/SettingsRow";
+
+export const forkAndroidPushConfigured =
+  Platform.OS === "android" && Constants.expoConfig?.extra?.forkAndroidPushEnabled === true;
+const decodeStatus = Schema.decodeUnknownSync(ForkAndroidNotificationStatus);
+
+async function requestStatus(
+  connection: PreparedConnection,
+  update?: { readonly token: string | null },
+) {
+  if (!connection.httpAuthorization) throw new Error("Connect to Harnessy on Windows");
+  const url = new URL(FORK_ANDROID_NOTIFICATIONS_PATH, connection.httpBaseUrl).href;
+  const method = update ? "POST" : "GET";
+  const headers = await pairedRequestHeaders(connection.httpAuthorization, url, method);
+  const response = await fetch(url, {
+    method,
+    headers: { ...headers, ...(update ? { "content-type": "application/json" } : {}) },
+    ...(update ? { body: JSON.stringify(update) } : {}),
+  });
+  if (!response.ok) throw new Error("Notifications unavailable");
+  return decodeStatus(await response.json());
+}
+
+function EnvironmentNotifications(props: {
+  readonly environmentId: EnvironmentId;
+  readonly name: string;
+}) {
+  const gt = useGT();
+  const connection = Option.getOrNull(usePreparedConnection(props.environmentId));
+  const [status, setStatus] = useState<typeof ForkAndroidNotificationStatus.Type | null>(null);
+  const [saving, setSaving] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read notification enrollment from the paired host when its connection is available.
+  useEffect(() => {
+    if (connection === null) return;
+    let current = true;
+    void requestStatus(connection).then(
+      (value) => {
+        if (current) setStatus(value);
+      },
+      () => {
+        if (current) setStatus({ available: false, enabled: false });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [connection]);
+
+  async function retryCheck() {
+    if (connection === null || saving) return;
+    setStatus(null);
+    try {
+      setStatus(await requestStatus(connection));
+    } catch {
+      setStatus({ available: false, enabled: false });
+    }
+  }
+
+  async function change(enabled: boolean) {
+    if (connection === null || saving) return;
+    setSaving(true);
+    try {
+      let token: string | null = null;
+      if (enabled) {
+        const permission = await Effect.runPromise(requestAgentNotificationPermission);
+        if (permission.type !== "granted") {
+          Dialog.alert(
+            gt("Notifications disabled"),
+            gt("Notifications were denied for this app. Open Settings to enable them."),
+            [
+              { text: gt("Cancel"), style: "cancel" },
+              { text: gt("Open Settings"), onPress: () => void Linking.openSettings() },
+            ],
+          );
+          return;
+        }
+        const push = await Notifications.getDevicePushTokenAsync();
+        if (push.type !== "android" || typeof push.data !== "string")
+          throw new Error("Notifications unavailable");
+        token = push.data;
+      }
+      setStatus(await requestStatus(connection, { token }));
+    } catch {
+      Dialog.alert(gt("Notifications unavailable"), gt("Try again when connected."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <SettingsSection title={props.name}>
+      <SettingsSwitchRow
+        icon="bell.badge"
+        label={gt("Device Notifications")}
+        subtitle={
+          connection === null
+            ? gt("Connect to Harnessy on Windows")
+            : status === null
+              ? gt("Checking…")
+              : !status.available
+                ? gt("Notifications unavailable")
+                : undefined
+        }
+        disabled={connection === null || status?.available !== true || saving}
+        value={status?.enabled === true}
+        onValueChange={(enabled) => void change(enabled)}
+      />
+      {connection !== null && status?.available === false ? (
+        <SettingsRow
+          icon="arrow.clockwise"
+          label={gt("Try again")}
+          onPress={() => void retryCheck()}
+        />
+      ) : null}
+    </SettingsSection>
+  );
+}
+
+export function ForkAndroidNotificationsScreen() {
+  const gt = useGT();
+  const { savedConnectionsById } = useSavedRemoteConnections();
+  const connections = Object.values(savedConnectionsById);
+  return (
+    <SettingsScreen title={gt("Notifications")}>
+      <ScreenScrollView contentContainerClassName="gap-6 px-5 py-4">
+        {connections.length === 0 ? (
+          <SettingsSection title={gt("Agent activity")}>
+            <SettingsRow icon="bell.badge" label={gt("No environments connected")} disabled />
+          </SettingsSection>
+        ) : (
+          connections.map((connection) => (
+            <EnvironmentNotifications
+              key={connection.environmentId}
+              name={connection.environmentLabel}
+              environmentId={connection.environmentId}
+            />
+          ))
+        )}
+      </ScreenScrollView>
+    </SettingsScreen>
+  );
+}

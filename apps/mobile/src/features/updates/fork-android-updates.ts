@@ -3,19 +3,17 @@ import {
   ForkAndroidUpdateAbi,
   ForkAndroidUpdateManifest,
 } from "@t3tools/contracts";
-import { DpopProof } from "@t3tools/client-runtime/relay";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import * as Application from "expo-application";
 import Constants from "expo-constants";
 import { requireOptionalNativeModule } from "expo";
-import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { Platform } from "react-native";
 
 import type { SavedRemoteConnection } from "../../lib/connection";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentSession } from "../../state/session";
-import { layer as mobileDpopLayer, loadOrCreateProofKey } from "../cloud/dpop";
+import { pairedRequestHeaders } from "../connection/paired-http";
 
 interface ForkUpdateNative {
   addListener(event: "forkUpdateInstalling", callback: () => void): { remove(): void };
@@ -86,19 +84,6 @@ function updateUrl(source: UpdateSource, abi: ForkAndroidUpdateAbi, file: string
   return new URL(`${FORK_ANDROID_UPDATE_PATH}/${abi}/${file}`, source.httpBaseUrl).href;
 }
 
-async function requestHeaders(source: UpdateSource, url: string): Promise<Record<string, string>> {
-  if (source.httpAuthorization._tag === "Bearer")
-    return { Authorization: `Bearer ${source.httpAuthorization.token}` };
-  const accessToken = source.httpAuthorization.accessToken;
-  const proof = await Effect.runPromise(
-    Effect.gen(function* () {
-      const key = yield* loadOrCreateProofKey();
-      return yield* DpopProof.createProof({ method: "GET", url, key, accessToken });
-    }).pipe(Effect.provide(mobileDpopLayer)),
-  );
-  return { Authorization: `DPoP ${accessToken}`, DPoP: proof };
-}
-
 /** Checks only paired hosts with a current HTTP credential. Offers never carry a URL from the server. */
 export async function findForkAndroidUpdate(
   updater: ForkAndroidUpdater,
@@ -107,7 +92,10 @@ export async function findForkAndroidUpdate(
   const results = await Promise.allSettled(
     connections.map(async (source) => {
       const url = updateUrl(source, updater.abi, "latest.json");
-      const text = await updater.native.checkForkUpdate(url, await requestHeaders(source, url));
+      const text = await updater.native.checkForkUpdate(
+        url,
+        await pairedRequestHeaders(source.httpAuthorization, url, "GET"),
+      );
       return text === null
         ? null
         : { manifest: decodeManifest(text), environmentId: source.environmentId };
@@ -146,7 +134,7 @@ export async function installForkAndroidUpdate(
     const url = updateUrl(source, updater.abi, `${delta.sha256}.hyd`);
     return updater.native.installForkUpdateDelta(
       url,
-      await requestHeaders(source, url),
+      await pairedRequestHeaders(source.httpAuthorization, url, "GET"),
       versionCode,
       bytes,
       sha256,
@@ -158,7 +146,7 @@ export async function installForkAndroidUpdate(
   const url = updateUrl(source, updater.abi, `${sha256}.apk`);
   return updater.native.installForkUpdate(
     url,
-    await requestHeaders(source, url),
+    await pairedRequestHeaders(source.httpAuthorization, url, "GET"),
     versionCode,
     bytes,
     sha256,
