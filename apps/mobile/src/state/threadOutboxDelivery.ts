@@ -22,6 +22,8 @@ import {
   MessageId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type EnvironmentId,
+  type ProviderInstanceId,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import { buildTemporaryWorktreeBranchName } from "@t3tools/shared/git";
 import * as Cause from "effect/Cause";
@@ -30,6 +32,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Latch from "effect/Latch";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-react-native";
@@ -1005,15 +1008,28 @@ export function createThreadOutboxDelivery(): {
       if (!isQueuedMessagePayloadCurrent(persistedMessage, deliveryRevision)) return;
     }
     if (!hasAccess()) return;
-    const now = yield* Clock.currentTimeMillis;
-    const codexQuotaFallback = resolveMobileCodexQuotaFallback({
+    const codexQuotaFallback = yield* resolveMobileCodexQuotaFallback({
       autoSwitchEnabled: persistedMessage.allowCodexQuotaFallback === true,
       queuedMessage: persistedMessage,
       thread,
       modelSelection: sendSettings.modelSelection,
       serverConfig: currentConfig,
-      now,
+      refresh: (instanceId: ProviderInstanceId): Effect.Effect<ServerProvider | undefined> =>
+        deliveryCommand(serverEnvironment.refreshProviders, {
+          environmentId: queuedMessage.environmentId,
+          input: { instanceId, limitsOnly: true, omitProviders: false },
+        }).pipe(
+          Effect.timeoutOption("5 seconds"),
+          Effect.map((maybeResult) =>
+            Option.isSome(maybeResult) && AsyncResult.isSuccess(maybeResult.value)
+              ? maybeResult.value.value.providers.find(
+                  (provider) => provider.instanceId === instanceId,
+                )
+              : undefined,
+          ),
+        ),
     });
+    if (!hasAccess() || !isQueuedMessagePayloadCurrent(persistedMessage, deliveryRevision)) return;
     const deliveryResult = yield* deliveryCommand(threadEnvironment.startTurn, {
       environmentId: queuedMessage.environmentId,
       input: {

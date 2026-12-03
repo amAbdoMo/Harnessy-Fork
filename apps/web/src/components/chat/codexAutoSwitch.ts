@@ -1,8 +1,10 @@
 import type { ModelSelection, ProviderInstanceId, ServerProvider } from "@t3tools/contracts";
 import {
+  needsCurrentCodexQuotaRefresh,
   pickCodexQuotaFallback,
   staleCodexQuotaFallbackAccounts,
   USAGE_WARNING_PERCENT,
+  type CodexQuotaFallbackOptions,
 } from "@t3tools/shared/codexAutoSwitch";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 
@@ -14,15 +16,25 @@ export async function resolveCodexQuotaFallback(
   entries: ReadonlyArray<ProviderInstanceEntry>,
   now: () => number,
   refresh: (instanceId: ProviderInstanceId) => Promise<ServerProvider | undefined>,
+  options?: CodexQuotaFallbackOptions,
 ) {
-  const providers = entries
+  let providers = entries
     .filter((entry) => entry.instanceId === selection.instanceId || entry.enabled)
     .map((entry) => entry.snapshot);
+  const initialCheckedAt = now();
+  if (needsCurrentCodexQuotaRefresh(selection, providers, initialCheckedAt, options)) {
+    const refreshedCurrent = await refresh(selection.instanceId);
+    if (refreshedCurrent !== undefined) {
+      providers = providers.map((provider) =>
+        provider.instanceId === refreshedCurrent.instanceId ? refreshedCurrent : provider,
+      );
+    }
+  }
   const checkedAt = now();
-  const fallback = pickCodexQuotaFallback(selection, providers, checkedAt);
+  const fallback = pickCodexQuotaFallback(selection, providers, checkedAt, options);
   if (fallback !== undefined) return fallback;
 
-  const staleAccounts = staleCodexQuotaFallbackAccounts(selection, providers, checkedAt);
+  const staleAccounts = staleCodexQuotaFallbackAccounts(selection, providers, checkedAt, options);
   if (staleAccounts.length === 0) return undefined;
   const refreshed = new Map(
     await Promise.all(
@@ -33,5 +45,6 @@ export async function resolveCodexQuotaFallback(
     selection,
     providers.map((provider) => refreshed.get(provider.instanceId) ?? provider),
     now(),
+    options,
   );
 }

@@ -9,6 +9,52 @@ import { exhaustedUsageWindow } from "./usageLimits.ts";
 
 export const USAGE_WARNING_PERCENT = 95;
 const MAX_QUOTA_AGE_MS = 10 * 60_000;
+const NEAR_LIMIT_REFRESH_PERCENT = 80;
+const NEAR_LIMIT_MAX_AGE_MS = 60_000;
+
+export interface CodexQuotaFallbackOptions {
+  readonly lastRunCompletedAtMs?: number | undefined;
+  readonly forceCurrentNearLimit?: boolean | undefined;
+}
+
+export function codexQuotaFallbackOptionsForThread(
+  thread:
+    | {
+        readonly latestRun?:
+          | { readonly completedAt?: string | null | undefined }
+          | null
+          | undefined;
+        readonly runtime?:
+          | {
+              readonly status?: string | undefined;
+              readonly lastErrorClass?: string | null | undefined;
+              readonly providerInstanceId?: ProviderInstanceId | undefined;
+              readonly usageLimitResetAt?: string | null | undefined;
+            }
+          | null
+          | undefined;
+      }
+    | null
+    | undefined,
+  selectionInstanceId: ProviderInstanceId,
+  now: number,
+): CodexQuotaFallbackOptions {
+  const completedAt = thread?.latestRun?.completedAt;
+  const parsedCompletedAt = completedAt ? Date.parse(completedAt) : Number.NaN;
+  const lastRunCompletedAtMs = Number.isFinite(parsedCompletedAt) ? parsedCompletedAt : undefined;
+  const runtime = thread?.runtime;
+  const resetAt = runtime?.usageLimitResetAt;
+  const resetPassed = resetAt ? Date.parse(resetAt) <= now : false;
+  const forceCurrentNearLimit =
+    runtime?.status === "failed" &&
+    runtime.lastErrorClass === "usage_limit" &&
+    runtime.providerInstanceId === selectionInstanceId &&
+    !resetPassed;
+  return {
+    ...(lastRunCompletedAtMs !== undefined ? { lastRunCompletedAtMs } : {}),
+    ...(forceCurrentNearLimit ? { forceCurrentNearLimit: true } : {}),
+  };
+}
 
 export function readableProviderUsageLimits(provider: ServerProvider | undefined) {
   if (
@@ -32,15 +78,21 @@ export function isProviderNearLimit(
   );
 }
 
+function isEligibleCodexAccount(provider: ServerProvider): boolean {
+  return (
+    provider.driver === "codex" &&
+    provider.enabled &&
+    provider.installed &&
+    isProviderAvailable(provider) &&
+    provider.status === "ready" &&
+    provider.auth.status === "authenticated"
+  );
+}
+
 function codexQuotaLimits(provider: ServerProvider) {
   const limits = provider.usageLimits;
   if (
-    provider.driver !== "codex" ||
-    !provider.enabled ||
-    !provider.installed ||
-    !isProviderAvailable(provider) ||
-    provider.status !== "ready" ||
-    provider.auth.status !== "authenticated" ||
+    !isEligibleCodexAccount(provider) ||
     !limits ||
     limits.unavailable ||
     limits.needsUsageAccess ||
@@ -51,6 +103,13 @@ function codexQuotaLimits(provider: ServerProvider) {
   return limits;
 }
 
+function canProbeCodexQuota(provider: ServerProvider): boolean {
+  if (!isEligibleCodexAccount(provider)) return false;
+  const limits = provider.usageLimits;
+  if (!limits) return true;
+  return !limits.unavailable && !limits.needsUsageAccess && !limits.externalUsage;
+}
+
 function isRecentQuota(limits: ServerProviderUsageLimits, now: number): boolean {
   return Date.parse(limits.checkedAt) > now - MAX_QUOTA_AGE_MS;
 }
@@ -58,14 +117,20 @@ function isRecentQuota(limits: ServerProviderUsageLimits, now: number): boolean 
 function readCodexQuota(limits: ServerProviderUsageLimits, model: string, now: number) {
   let fiveHours: number | undefined;
   let week: number | undefined;
+  let maxAny: number | undefined;
+  let hasExpiredWindow = false;
   for (const window of limits.windows) {
     if (window.modelIds && !window.modelIds.includes(model)) continue;
     if (window.providerIds && !window.providerIds.includes(model.split("/")[0] ?? "")) continue;
-    if (window.resetsAt && !(Date.parse(window.resetsAt) > now)) continue;
+    if (window.resetsAt && !(Date.parse(window.resetsAt) > now)) {
+      hasExpiredWindow = true;
+      continue;
+    }
+    maxAny = Math.max(maxAny ?? 0, window.usedPercent);
     if (window.windowDurationMins === 300) fiveHours = Math.max(fiveHours ?? 0, window.usedPercent);
     if (window.windowDurationMins === 10_080) week = Math.max(week ?? 0, window.usedPercent);
   }
-  return { fiveHours, week };
+  return { fiveHours, week, maxAny, hasExpiredWindow };
 }
 
 function supportsSelection(provider: ServerProvider, selection: ModelSelection) {
@@ -83,36 +148,73 @@ function supportsSelection(provider: ServerProvider, selection: ModelSelection) 
   });
 }
 
-function codexQuotaFallbackCandidates(
+function compatibleCodexStandbys(
+  current: ServerProvider,
+  selection: ModelSelection,
+  providers: ReadonlyArray<ServerProvider>,
+) {
+  const continuationGroupKey = current.continuation?.groupKey;
+  if (!isEligibleCodexAccount(current) || !continuationGroupKey) return [];
+  const currentFingerprint = current.usageLimits?.credentialFingerprint;
+  return providers.filter((provider) => {
+    if (
+      provider === current ||
+      !canProbeCodexQuota(provider) ||
+      provider.continuation?.groupKey !== continuationGroupKey
+    ) {
+      return false;
+    }
+    const sameEmail =
+      current.auth.email && current.auth.email.toLowerCase() === provider.auth.email?.toLowerCase();
+    const candidateFingerprint = provider.usageLimits?.credentialFingerprint;
+    return !(
+      (sameEmail && current.auth.workspaceId === provider.auth.workspaceId) ||
+      (currentFingerprint && currentFingerprint === candidateFingerprint) ||
+      !supportsSelection(provider, selection)
+    );
+  });
+}
+
+function currentNeedsCodexFallback(
+  current: ServerProvider,
+  selection: ModelSelection,
+  now: number,
+  options?: CodexQuotaFallbackOptions,
+): boolean {
+  if (options?.forceCurrentNearLimit === true) return true;
+  const limits = codexQuotaLimits(current);
+  if (!limits || !isRecentQuota(limits, now)) return false;
+  if (exhaustedUsageWindow(current, now, selection.model) !== undefined) return true;
+  const quota = readCodexQuota(limits, selection.model, now);
+  return (
+    Math.max(quota.fiveHours ?? 0, quota.week ?? 0, quota.maxAny ?? 0) >= USAGE_WARNING_PERCENT
+  );
+}
+
+export function needsCurrentCodexQuotaRefresh(
   selection: ModelSelection,
   providers: ReadonlyArray<ServerProvider>,
   now: number,
-) {
+  options?: CodexQuotaFallbackOptions,
+): boolean {
+  if (options?.forceCurrentNearLimit === true) return false;
   const current = providers.find((provider) => provider.instanceId === selection.instanceId);
-  const continuationGroupKey = current?.continuation?.groupKey;
-  if (!current || !continuationGroupKey) return [];
+  if (!current || !canProbeCodexQuota(current)) return false;
+  if (compatibleCodexStandbys(current, selection, providers).length === 0) return false;
   const limits = codexQuotaLimits(current);
-  if (!limits || !isRecentQuota(limits, now)) return [];
-  const quota = readCodexQuota(limits, selection.model, now);
-  if (Math.max(quota.fiveHours ?? 0, quota.week ?? 0) < USAGE_WARNING_PERCENT) {
-    return [];
+  if (!limits || !isRecentQuota(limits, now)) return true;
+  const checkedAtMs = Date.parse(limits.checkedAt);
+  if (
+    options?.lastRunCompletedAtMs !== undefined &&
+    Number.isFinite(options.lastRunCompletedAtMs) &&
+    !(checkedAtMs >= options.lastRunCompletedAtMs)
+  ) {
+    return true;
   }
-  return providers.flatMap((provider) => {
-    if (provider === current || provider.continuation?.groupKey !== continuationGroupKey) return [];
-    const candidateLimits = codexQuotaLimits(provider);
-    if (!candidateLimits) return [];
-    const sameEmail =
-      current.auth.email && current.auth.email.toLowerCase() === provider.auth.email?.toLowerCase();
-    const fingerprint = limits.credentialFingerprint;
-    if (
-      (sameEmail && current.auth.workspaceId === provider.auth.workspaceId) ||
-      (fingerprint && fingerprint === candidateLimits.credentialFingerprint) ||
-      !supportsSelection(provider, selection)
-    ) {
-      return [];
-    }
-    return [{ provider, limits: candidateLimits }];
-  });
+  const quota = readCodexQuota(limits, selection.model, now);
+  if (quota.hasExpiredWindow) return true;
+  const maxUsed = Math.max(quota.fiveHours ?? 0, quota.week ?? 0, quota.maxAny ?? 0);
+  return maxUsed >= NEAR_LIMIT_REFRESH_PERCENT && checkedAtMs <= now - NEAR_LIMIT_MAX_AGE_MS;
 }
 
 /** Finds a lower-usage Codex login that can continue the same native thread and model options. */
@@ -120,11 +222,15 @@ export function pickCodexQuotaFallback(
   selection: ModelSelection,
   providers: ReadonlyArray<ServerProvider>,
   now: number,
+  options?: CodexQuotaFallbackOptions,
 ): ProviderInstanceId | undefined {
+  const current = providers.find((provider) => provider.instanceId === selection.instanceId);
+  if (!current || !currentNeedsCodexFallback(current, selection, now, options)) return undefined;
   let best: ServerProvider | undefined;
   let bestUsage = USAGE_WARNING_PERCENT;
-  for (const { provider, limits } of codexQuotaFallbackCandidates(selection, providers, now)) {
-    if (!isRecentQuota(limits, now)) continue;
+  for (const provider of compatibleCodexStandbys(current, selection, providers)) {
+    const limits = codexQuotaLimits(provider);
+    if (!limits || !isRecentQuota(limits, now)) continue;
     const { fiveHours, week } = readCodexQuota(limits, selection.model, now);
     if (fiveHours === undefined || week === undefined) continue;
     const used = Math.max(fiveHours, week);
@@ -139,8 +245,16 @@ export function staleCodexQuotaFallbackAccounts(
   selection: ModelSelection,
   providers: ReadonlyArray<ServerProvider>,
   now: number,
+  options?: CodexQuotaFallbackOptions,
 ): ReadonlyArray<ProviderInstanceId> {
-  return codexQuotaFallbackCandidates(selection, providers, now).flatMap(({ provider, limits }) =>
-    isRecentQuota(limits, now) ? [] : [provider.instanceId],
-  );
+  const current = providers.find((provider) => provider.instanceId === selection.instanceId);
+  if (!current || !currentNeedsCodexFallback(current, selection, now, options)) return [];
+  return compatibleCodexStandbys(current, selection, providers).flatMap((provider) => {
+    const limits = codexQuotaLimits(provider);
+    if (!limits || !isRecentQuota(limits, now)) return [provider.instanceId];
+    const quota = readCodexQuota(limits, selection.model, now);
+    return quota.fiveHours === undefined || quota.week === undefined || quota.hasExpiredWindow
+      ? [provider.instanceId]
+      : [];
+  });
 }

@@ -3154,6 +3154,7 @@ export default function ChatView(props: ChatViewProps) {
     activeEnvironmentUnavailable,
     runtimeMode,
     localCheckoutBranchMismatch,
+    providerInstanceEntries,
     composerRef,
     persistThreadSettingsForNextTurn,
     clearUsageLimitsFor,

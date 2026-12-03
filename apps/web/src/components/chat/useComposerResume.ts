@@ -13,14 +13,22 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
+import { codexQuotaFallbackOptionsForThread } from "@t3tools/shared/codexAutoSwitch";
+import * as Schema from "effect/Schema";
+import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
+import { readLocalStorageValue } from "~/hooks/useLocalStorage";
 import { newMessageId } from "~/lib/utils";
 import type { ComposerHandleRef } from "../../composerHandleContext";
+import type { ProviderInstanceEntry } from "../../providerInstances";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { DEFAULT_INTERACTION_MODE } from "../../types";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import type { makeThreadErrorSetter } from "../ChatView.logic";
 import { draftSendState } from "./chatViewSend";
+import { CODEX_AUTO_SWITCH_KEY, resolveCodexQuotaFallback } from "./codexAutoSwitch";
 import type { useTimelineFollow } from "./useTimelineFollow";
 import type { useUsageLimitsPanel } from "./useUsageLimitsPanel";
 
@@ -38,6 +46,7 @@ interface ComposerResumeInput {
   readonly activeEnvironmentUnavailable: boolean;
   readonly runtimeMode: RuntimeMode;
   readonly localCheckoutBranchMismatch: { readonly currentBranch: string } | null;
+  readonly providerInstanceEntries?: ReadonlyArray<ProviderInstanceEntry>;
   readonly composerRef: ComposerHandleRef;
   readonly persistThreadSettingsForNextTurn: (input: {
     threadId: EnvironmentThreadShell["id"];
@@ -70,6 +79,7 @@ export function useComposerResume(input: ComposerResumeInput) {
     activeEnvironmentUnavailable,
     runtimeMode,
     localCheckoutBranchMismatch,
+    providerInstanceEntries,
     composerRef,
     persistThreadSettingsForNextTurn,
     clearUsageLimitsFor,
@@ -80,6 +90,9 @@ export function useComposerResume(input: ComposerResumeInput) {
     reportFailure: false,
   });
   const resumeThreadQueue = useOrchestrationCommand(threadEnvironment.resumeThreadQueue, {
+    reportFailure: false,
+  });
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
   const [resumingThreadKeys, setResumingThreadKeys] = useState<ReadonlySet<string>>(
@@ -124,12 +137,38 @@ export function useComposerResume(input: ComposerResumeInput) {
         interactionMode: DEFAULT_INTERACTION_MODE,
       });
       if (settingsResult._tag === "Failure") return settingsResult;
+      const codexQuotaFallback =
+        modelSelection &&
+        providerInstanceEntries &&
+        !hasHeldQueuedRuns &&
+        readLocalStorageValue(CODEX_AUTO_SWITCH_KEY, false, Schema.Boolean)
+          ? await resolveCodexQuotaFallback(
+              modelSelection,
+              providerInstanceEntries,
+              Date.now,
+              async (instanceId) => {
+                const refreshed = await refreshProviders(
+                  { environmentId, input: { instanceId, limitsOnly: true } },
+                  { signal: AbortSignal.timeout(5_000) },
+                );
+                return AsyncResult.isSuccess(refreshed)
+                  ? refreshed.value.providers.find((provider) => provider.instanceId === instanceId)
+                  : undefined;
+              },
+              codexQuotaFallbackOptionsForThread(
+                activeThread,
+                modelSelection.instanceId,
+                Date.now(),
+              ),
+            )
+          : undefined;
       const turnResult = await startThreadTurn({
         environmentId,
         input: {
           threadId,
           manualContinuationOfRunId: resumableRunId,
           ...(modelSelection ? { modelSelection } : {}),
+          ...(codexQuotaFallback ? { codexQuotaFallback } : {}),
           message: {
             messageId: newMessageId(),
             role: "user",

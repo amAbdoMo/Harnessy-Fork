@@ -1867,7 +1867,9 @@ export function createServerEnvironmentAtoms<R, E>(
           workspaceSnapshotsOnDemand: true,
           ...(options.usageLimitsCommand === true ? { usageLimitsCommand: true } : {}),
           ...(options.providerCatalogsOnDemand === true ? { providerCatalogsOnDemand: true } : {}),
-          ...(options.omitRefreshedProviders === true ? { omitProviders: true } : {}),
+          ...(options.omitRefreshedProviders === true && input.omitProviders !== false
+            ? { omitProviders: true }
+            : {}),
           // The held lists are stale or missing, so the cwd snapshot brings the current ones.
           ...(provider?.catalogDigest !== undefined &&
           provider.loadedCatalogDigest !== provider.catalogDigest
@@ -1912,6 +1914,7 @@ export function createServerEnvironmentAtoms<R, E>(
             input.refreshModels ?? false,
             input.modelCatalogOnly ?? false,
             input.limitsOnly ?? false,
+            input.omitProviders ?? null,
           ]),
       },
     }),

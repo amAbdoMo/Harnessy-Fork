@@ -108,6 +108,7 @@ import { useClientSettingsHydrated } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { environmentPresentations } from "../../state/presentation";
 import { readLocalStorageValue } from "../../hooks/useLocalStorage";
+import { codexQuotaFallbackOptionsForThread } from "@t3tools/shared/codexAutoSwitch";
 import { CODEX_AUTO_SWITCH_KEY, resolveCodexQuotaFallback } from "./codexAutoSwitch";
 import {
   approvalRedirectNotice,
@@ -1652,6 +1653,11 @@ export function useComposerSend(input: ComposerSendInput) {
                   ? refreshed.value.providers.find((provider) => provider.instanceId === instanceId)
                   : undefined;
               },
+              codexQuotaFallbackOptionsForThread(
+                activeThread,
+                ctxSelectedModelSelection.instanceId,
+                Date.now(),
+              ),
             )
           : undefined;
       const startPromise = startThreadTurn({

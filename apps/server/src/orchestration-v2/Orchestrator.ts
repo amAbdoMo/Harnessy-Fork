@@ -7487,7 +7487,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       requestedModelSelection &&
       getProviderMetadata &&
       command.createdBy === "user" &&
-      ((command.creationSource === "web" && command.deliveryIntent === "auto") ||
+      ((command.creationSource === "web" &&
+        (command.deliveryIntent === "auto" || command.manualContinuationOfRunId !== undefined)) ||
         (command.creationSource === "mobile" &&
           (command.deliveryIntent === undefined || command.deliveryIntent === "auto"))) &&
       command.dispatchMode.type === "start_immediately" &&

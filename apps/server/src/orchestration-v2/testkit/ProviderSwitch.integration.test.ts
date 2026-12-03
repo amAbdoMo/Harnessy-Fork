@@ -137,6 +137,7 @@ function makeTestAdapter(input: {
   readonly holdFirstTurn?: Deferred.Deferred<void>;
   readonly releaseFirstTurn?: Deferred.Deferred<void>;
   readonly holdOpenSession?: Deferred.Deferred<void>;
+  readonly supportsResumeTurn?: boolean;
   /** A tool call the held turn reports running before it holds. */
   readonly heldRunningToolCall?: {
     readonly id: TurnItemId;
@@ -539,6 +540,12 @@ function makeTestAdapter(input: {
                 yield* PubSub.publish(events, event);
               }
             }),
+          ...(input.supportsResumeTurn
+            ? {
+                resumeTurn: (resumeInput) =>
+                  runtime.startTurn(ProviderAdapter.resumeTurnInput(resumeInput)),
+              }
+            : {}),
           steerTurn: () => Effect.void,
           interruptTurn: () => Effect.void,
           respondToRuntimeRequest: () => Effect.void,
@@ -745,6 +752,138 @@ describe("orchestration v2 provider switching", () => {
           ),
         );
       }),
+  );
+
+  it.live("honors a compatible Codex quota fallback when resuming a usage-limited web run", () =>
+    Effect.gen(function* () {
+      const cwd = yield* checkpointWorkspace("codex-quota-fallback-resume");
+      const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const alternate = {
+        ...CODEX_MODEL_SELECTION,
+        instanceId: ProviderInstanceId.make("codex-alternate"),
+      };
+      const adapters = [
+        makeTestAdapter({
+          instanceId: CODEX_MODEL_SELECTION.instanceId,
+          driver: CODEX_DRIVER,
+          capabilities: CodexProviderCapabilitiesV2,
+          modelSelection: CODEX_MODEL_SELECTION,
+          responseByRunOrdinal: {},
+          capturedTurns,
+          failedRunOrdinals: new Set([1]),
+          failure: makeProviderFailure({
+            message: "Your workspace is out of credits.",
+            class: "usage_limit",
+            code: "usage_limit",
+          }),
+        }),
+        makeTestAdapter({
+          instanceId: alternate.instanceId,
+          driver: CODEX_DRIVER,
+          capabilities: CodexProviderCapabilitiesV2,
+          modelSelection: alternate,
+          responseByRunOrdinal: {},
+          capturedTurns,
+          supportsResumeTurn: true,
+        }),
+      ];
+      const registry = Layer.succeed(
+        ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+        ProviderAdapterRegistry.ProviderAdapterRegistryV2.of({
+          get: (instanceId) => {
+            const adapter = adapters.find((candidate) => candidate.instanceId === instanceId);
+            return adapter
+              ? Effect.succeed(adapter)
+              : Effect.fail(
+                  new ProviderAdapterRegistry.ProviderAdapterRegistryLookupError({ instanceId }),
+                );
+          },
+          list: () => Effect.succeed(adapters.map((adapter) => adapter.instanceId)),
+          getMetadata: () =>
+            Effect.succeed({
+              driver: CODEX_DRIVER,
+              continuationKey: "codex:shared-native-account-history",
+              enabled: true,
+              capabilities: CodexProviderCapabilitiesV2,
+            }),
+        }),
+      );
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:quota-fallback-resume:create"),
+          threadId,
+          projectId,
+          title: "Quota fallback resume",
+          modelSelection: CODEX_MODEL_SELECTION,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:quota-fallback-resume:first"),
+          messageId: MessageId.make("message:quota-fallback-resume:first"),
+          threadId,
+          text: "first",
+          attachments: [],
+          modelSelection: CODEX_MODEL_SELECTION,
+          deliveryIntent: "auto",
+          dispatchMode: { type: "start_immediately" },
+        });
+        yield* worker.drain();
+        const failed = yield* waitForIdle(threadId);
+        assert.equal(failed.runs[0]?.status, "failed");
+
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:quota-fallback-resume:continue"),
+          messageId: MessageId.make("message:quota-fallback-resume:continue"),
+          threadId,
+          manualContinuationOfRunId: failed.runs[0]!.id,
+          text: "Continue from where you left off.",
+          attachments: [],
+          modelSelection: CODEX_MODEL_SELECTION,
+          codexQuotaFallback: alternate.instanceId,
+          dispatchMode: { type: "start_immediately" },
+        });
+        yield* worker.drain();
+        const completed = yield* waitForIdle(threadId);
+        assert.equal(completed.thread.providerInstanceId, alternate.instanceId);
+        assert.equal(completed.runs.at(-1)?.status, "completed");
+        const turns = yield* Ref.get(capturedTurns);
+        assert.deepEqual(turns.at(-1)?.modelSelection, alternate);
+        assert.isString(turns[0]?.nativeThreadId);
+        assert.equal(turns.at(-1)?.nativeThreadId, turns[0]?.nativeThreadId);
+      }).pipe(
+        Effect.provide(
+          ProviderReplayHarness.layerWithRegistry(
+            {
+              name: "codex-quota-fallback-resume",
+              runtimePolicyOverride: {
+                cwd,
+                approvalPolicy: "never",
+                sandboxPolicy: {
+                  type: "readOnly",
+                  access: { type: "fullAccess" },
+                  networkAccess: false,
+                },
+              },
+            },
+            registry,
+          ),
+        ),
+      );
+    }),
   );
 
   it.live.each([
@@ -7750,10 +7889,7 @@ describe("orchestration v2 provider switching", () => {
           ...CODEX_MODEL_SELECTION,
           instanceId: ProviderInstanceId.make("codex-business"),
         };
-        const businessCapabilities: ProviderAdapterCapabilities = {
-          ...CodexProviderCapabilitiesV2,
-          instanceId: businessSelection.instanceId,
-        };
+        const businessCapabilities = CodexProviderCapabilitiesV2;
         const adapters = [
           makeTestAdapter({
             instanceId: CODEX_MODEL_SELECTION.instanceId,

@@ -1,4 +1,11 @@
-import { EnvironmentId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+  type ServerProvider,
+} from "@t3tools/contracts";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
@@ -17,6 +24,8 @@ vi.mock(import("../../state/use-orchestration-command"), async (importOriginal) 
 
 import { render } from "../../../test/render";
 import type { ComposerHandleRef } from "../../composerHandleContext";
+import { deriveProviderInstanceEntries, type ProviderInstanceEntry } from "../../providerInstances";
+import { CODEX_AUTO_SWITCH_KEY } from "./codexAutoSwitch";
 import { useComposerResume } from "./useComposerResume";
 
 function deferred<T>() {
@@ -42,6 +51,8 @@ function composerShowing(selectedModelSelection: typeof threadAModel) {
 }
 
 function ResumeButton(props: {
+  readonly activeThread?: { readonly id: ThreadId; readonly runtime?: unknown };
+  readonly providerInstanceEntries?: ReadonlyArray<ProviderInstanceEntry>;
   readonly composerRef: ComposerHandleRef;
   readonly persistSettings: () => Promise<AtomCommandResult<void, unknown>>;
 }) {
@@ -49,7 +60,7 @@ function ResumeButton(props: {
     environmentId: EnvironmentId.make("environment:test"),
     routeThreadKey: "environment:test:thread:a",
     currentRouteThreadKeyRef: { current: "environment:test:thread:a" },
-    activeThread: { id: threadA } as never,
+    activeThread: (props.activeThread ?? { id: threadA }) as never,
     resumableRunId: RunId.make("run:interrupted"),
     hasHeldQueuedRuns: false,
     canResume: true,
@@ -59,6 +70,9 @@ function ResumeButton(props: {
     activeEnvironmentUnavailable: false,
     runtimeMode: "full-access",
     localCheckoutBranchMismatch: null,
+    ...(props.providerInstanceEntries
+      ? { providerInstanceEntries: props.providerInstanceEntries }
+      : {}),
     composerRef: props.composerRef,
     persistThreadSettingsForNextTurn: props.persistSettings,
     clearUsageLimitsFor: () => undefined,
@@ -90,4 +104,70 @@ it("continues on the resumed thread's model after the composer moves to another 
     manualContinuationOfRunId: "run:interrupted",
     modelSelection: threadAModel,
   });
+});
+
+it("attaches codexQuotaFallback when resuming a usage-limited Codex run", async () => {
+  const { startedTurn } = setup();
+  const checkedAt = "2099-12-02T12:00:00.000Z";
+  const makeCodex = (id: string, usedPercent: number): ServerProvider => ({
+    instanceId: ProviderInstanceId.make(id),
+    driver: ProviderDriverKind.make("codex"),
+    enabled: true,
+    installed: true,
+    status: "ready",
+    checkedAt,
+    version: null,
+    auth: { status: "authenticated", email: `${id}@example.test` },
+    continuation: { groupKey: "shared" },
+    models: [
+      { slug: threadAModel.model, name: threadAModel.model, isCustom: false, capabilities: null },
+    ],
+    skills: [],
+    slashCommands: [],
+    usageLimits: {
+      checkedAt,
+      windows: [
+        { id: "primary", kind: "session", label: "5h", windowDurationMins: 300, usedPercent },
+        {
+          id: "secondary",
+          kind: "weekly",
+          label: "7d",
+          windowDurationMins: 10_080,
+          usedPercent: 10,
+        },
+      ],
+    },
+  });
+  const alternate = makeCodex("codex_backup", 12);
+  window.localStorage.setItem(CODEX_AUTO_SWITCH_KEY, JSON.stringify(true));
+  try {
+    const composerRef: ComposerHandleRef = { current: composerShowing(threadAModel) };
+    await using screen = await render(
+      <ResumeButton
+        activeThread={{
+          id: threadA,
+          runtime: {
+            status: "failed",
+            lastErrorClass: "usage_limit",
+            providerInstanceId: threadAModel.instanceId,
+            usageLimitResetAt: null,
+          },
+        }}
+        providerInstanceEntries={deriveProviderInstanceEntries([makeCodex("codex", 40), alternate])}
+        composerRef={composerRef}
+        persistSettings={async () => AsyncResult.success(undefined)}
+      />,
+    );
+
+    await screen.getByRole("button", { name: "Resume" }).click();
+
+    expect(await startedTurn.promise).toMatchObject({
+      threadId: threadA,
+      manualContinuationOfRunId: "run:interrupted",
+      modelSelection: threadAModel,
+      codexQuotaFallback: alternate.instanceId,
+    });
+  } finally {
+    window.localStorage.removeItem(CODEX_AUTO_SWITCH_KEY);
+  }
 });

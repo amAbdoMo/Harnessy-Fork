@@ -1,4 +1,5 @@
 import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
+import { codexQuotaFallbackOptionsForThread } from "@t3tools/shared/codexAutoSwitch";
 import { expect, it } from "vite-plus/test";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { resolveCodexQuotaFallback } from "./codexAutoSwitch";
@@ -124,3 +125,139 @@ it.each([
     ).toBe(expected);
   },
 );
+
+it("refreshes a stale current account and an expired standby window before routing", async () => {
+  const staleSource = {
+    ...account("codex", 40, 20),
+    usageLimits: {
+      ...account("codex", 40, 20).usageLimits!,
+      checkedAt: "2026-12-02T11:24:00Z",
+    },
+  };
+  const expiredStandby = {
+    ...account("alternate", 100, 15),
+    usageLimits: {
+      ...account("alternate", 100, 15).usageLimits!,
+      windows: account("alternate", 100, 15).usageLimits!.windows.map((window) => ({
+        ...window,
+        resetsAt: "2026-12-02T11:59:00Z",
+      })),
+    },
+  };
+  const refreshedIds: Array<ProviderInstanceId> = [];
+  const picked = await resolveCodexQuotaFallback(
+    selection,
+    deriveProviderInstanceEntries([staleSource, expiredStandby]),
+    () => now,
+    async (instanceId) => {
+      refreshedIds.push(instanceId);
+      if (instanceId === selected) return account("codex", 96, 40);
+      if (instanceId === expiredStandby.instanceId) return account("alternate", 5, 15);
+      return undefined;
+    },
+  );
+  expect(picked).toBe(expiredStandby.instanceId);
+  expect(refreshedIds).toEqual([selected, expiredStandby.instanceId]);
+});
+
+it("refreshes the current account after a turn completes or when near limit and older than 60s", async () => {
+  const alternate = account("alternate", 10, 15);
+  const preTurnSource = {
+    ...account("codex", 60, 20),
+    usageLimits: {
+      ...account("codex", 60, 20).usageLimits!,
+      checkedAt: "2026-12-02T11:56:00Z",
+    },
+  };
+  const refreshedAfterTurn: Array<ProviderInstanceId> = [];
+  expect(
+    await resolveCodexQuotaFallback(
+      selection,
+      deriveProviderInstanceEntries([preTurnSource, alternate]),
+      () => now,
+      async (instanceId) => {
+        refreshedAfterTurn.push(instanceId);
+        return instanceId === selected ? account("codex", 95, 25) : undefined;
+      },
+      codexQuotaFallbackOptionsForThread(
+        { latestRun: { completedAt: "2026-12-02T11:58:00Z" } },
+        selected,
+        now,
+      ),
+    ),
+  ).toBe(alternate.instanceId);
+  expect(refreshedAfterTurn).toEqual([selected]);
+
+  const nearLimitSource = {
+    ...account("codex", 84, 20),
+    usageLimits: {
+      ...account("codex", 84, 20).usageLimits!,
+      checkedAt: "2026-12-02T11:58:30Z",
+    },
+  };
+  const refreshedNearLimit: Array<ProviderInstanceId> = [];
+  expect(
+    await resolveCodexQuotaFallback(
+      selection,
+      deriveProviderInstanceEntries([nearLimitSource, alternate]),
+      () => now,
+      async (instanceId) => {
+        refreshedNearLimit.push(instanceId);
+        return instanceId === selected ? account("codex", 97, 25) : undefined;
+      },
+    ),
+  ).toBe(alternate.instanceId);
+  expect(refreshedNearLimit).toEqual([selected]);
+});
+
+it("routes away from a usage-limited thread unless its reset time has already passed", async () => {
+  const source = account("codex", 60, 20);
+  const alternate = account("alternate", 10, 15);
+  const refreshed: Array<ProviderInstanceId> = [];
+
+  expect(
+    await resolveCodexQuotaFallback(
+      selection,
+      deriveProviderInstanceEntries([source, alternate]),
+      () => now,
+      async (instanceId) => {
+        refreshed.push(instanceId);
+        return undefined;
+      },
+      codexQuotaFallbackOptionsForThread(
+        {
+          runtime: {
+            status: "failed",
+            lastErrorClass: "usage_limit",
+            providerInstanceId: selected,
+            usageLimitResetAt: null,
+          },
+        },
+        selected,
+        now,
+      ),
+    ),
+  ).toBe(alternate.instanceId);
+  expect(refreshed).toEqual([]);
+
+  expect(
+    await resolveCodexQuotaFallback(
+      selection,
+      deriveProviderInstanceEntries([source, alternate]),
+      () => now,
+      async () => undefined,
+      codexQuotaFallbackOptionsForThread(
+        {
+          runtime: {
+            status: "failed",
+            lastErrorClass: "usage_limit",
+            providerInstanceId: selected,
+            usageLimitResetAt: "2026-12-02T11:59:00Z",
+          },
+        },
+        selected,
+        now,
+      ),
+    ),
+  ).toBeUndefined();
+});
