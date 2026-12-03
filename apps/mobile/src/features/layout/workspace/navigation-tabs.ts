@@ -50,7 +50,7 @@ export function useHiddenNavigationTabs() {
     ...(navigationCustomizationAvailable()
       ? resolveHiddenNavigationTabs(saved?.hiddenNavigationTabs)
       : []),
-    sharedSlotAbsentee(selected, saved?.sharedSlotTab),
+    sharedSlotAbsentee(selected),
   ];
 }
 

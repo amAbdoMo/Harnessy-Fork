@@ -29,11 +29,12 @@ describe("navigation tab order", () => {
     expect(resolveNavigationTabOrder()).toEqual(NAVIGATION_TAB_ORDER);
   });
 
-  it("gives the shared slot to the open list, or else the one opened last", () => {
-    expect(sharedSlotAbsentee("issues", "pullRequests")).toBe("pullRequests");
-    expect(sharedSlotAbsentee("pullRequests", "issues")).toBe("issues");
-    expect(sharedSlotAbsentee("threads", "issues")).toBe("pullRequests");
-    expect(sharedSlotAbsentee("usage", undefined)).toBe("issues");
+  it("shows Issues by default and gives the slot to Pull Requests while it is open", () => {
+    const tabs = (selected: "threads" | "pullRequests" | "usage") =>
+      visibleNavigationTabs(undefined, [sharedSlotAbsentee(selected)]);
+    expect(tabs("threads")).toEqual(["threads", "issues", "usage"]);
+    expect(tabs("pullRequests")).toEqual(["threads", "pullRequests", "usage"]);
+    expect(tabs("usage")).toEqual(["threads", "issues", "usage"]);
   });
 
   it("moves a section without changing the relative order of the others", () => {
