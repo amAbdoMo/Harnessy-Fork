@@ -2017,6 +2017,15 @@ it.effect("a missing thread worktree gets its project's skills in the cwd snapsh
     yield* Deferred.await(providersStarted);
     yield* Deferred.succeed(releaseLimits, undefined);
     assert.deepEqual(yield* Queue.take(responses), { providers: [] });
+
+    yield* server.write(0, {
+      _tag: "Request",
+      id: RpcMessage.RequestId("account-limits-only"),
+      tag: WS_METHODS.serverRefreshProviders,
+      payload: { instanceId, limitsOnly: true },
+      headers: Headers.empty,
+    });
+    assert.deepEqual(yield* Queue.take(responses), { providers: [provider] });
   }).pipe(
     Effect.provide(
       Layer.mergeAll(

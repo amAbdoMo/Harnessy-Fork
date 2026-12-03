@@ -1,5 +1,6 @@
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
+import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
@@ -107,7 +108,7 @@ import { useClientSettingsHydrated } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { environmentPresentations } from "../../state/presentation";
 import { readLocalStorageValue } from "../../hooks/useLocalStorage";
-import { CODEX_AUTO_SWITCH_KEY, pickCodexQuotaFallback } from "./codexAutoSwitch";
+import { CODEX_AUTO_SWITCH_KEY, resolveCodexQuotaFallback } from "./codexAutoSwitch";
 import {
   approvalRedirectNotice,
   composerDraftContentChanged,
@@ -1638,7 +1639,20 @@ export function useComposerSend(input: ComposerSendInput) {
         freshArm === undefined &&
         !trimmed.startsWith("/") &&
         readLocalStorageValue(CODEX_AUTO_SWITCH_KEY, false, Schema.Boolean)
-          ? pickCodexQuotaFallback(ctxSelectedModelSelection, providerInstanceEntries, Date.now())
+          ? await resolveCodexQuotaFallback(
+              ctxSelectedModelSelection,
+              providerInstanceEntries,
+              Date.now,
+              async (instanceId) => {
+                const refreshed = await refreshProviders(
+                  { environmentId, input: { instanceId, limitsOnly: true } },
+                  { signal: AbortSignal.timeout(5_000) },
+                );
+                return AsyncResult.isSuccess(refreshed)
+                  ? refreshed.value.providers.find((provider) => provider.instanceId === instanceId)
+                  : undefined;
+              },
+            )
           : undefined;
       const startPromise = startThreadTurn({
         environmentId,

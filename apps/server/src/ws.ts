@@ -2623,7 +2623,16 @@ export const layerWsRpc = (
                 ],
                 { concurrency: "unbounded", discard: true },
               );
-              return { providers: [] };
+              if (input.instanceId === undefined || input.omitProviders === true) {
+                return { providers: [] };
+              }
+              return {
+                providers: withoutWorkspaceSnapshots(
+                  (yield* providerRegistry.getProviders).filter(
+                    (provider) => provider.instanceId === input.instanceId,
+                  ),
+                ),
+              };
             }
             if (input.refreshModels) {
               yield* providerRegistry.invalidateModelCaches({

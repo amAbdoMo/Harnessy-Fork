@@ -1,6 +1,7 @@
-import type { ModelSelection } from "@t3tools/contracts";
+import type { ModelSelection, ProviderInstanceId, ServerProvider } from "@t3tools/contracts";
 import {
-  pickCodexQuotaFallback as pickCodexQuotaFallbackFromProviders,
+  pickCodexQuotaFallback,
+  staleCodexQuotaFallbackAccounts,
   USAGE_WARNING_PERCENT,
 } from "@t3tools/shared/codexAutoSwitch";
 import type { ProviderInstanceEntry } from "../../providerInstances";
@@ -8,15 +9,29 @@ import type { ProviderInstanceEntry } from "../../providerInstances";
 export const CODEX_AUTO_SWITCH_KEY = "harnessy.codex.autoSwitchNearLimit";
 export { USAGE_WARNING_PERCENT };
 
-/** Finds a lower-usage Codex login that can continue the same native thread and model options. */
-export function pickCodexQuotaFallback(
+export async function resolveCodexQuotaFallback(
   selection: ModelSelection,
   entries: ReadonlyArray<ProviderInstanceEntry>,
-  now: number,
+  now: () => number,
+  refresh: (instanceId: ProviderInstanceId) => Promise<ServerProvider | undefined>,
 ) {
-  return pickCodexQuotaFallbackFromProviders(
+  const providers = entries
+    .filter((entry) => entry.instanceId === selection.instanceId || entry.enabled)
+    .map((entry) => entry.snapshot);
+  const checkedAt = now();
+  const fallback = pickCodexQuotaFallback(selection, providers, checkedAt);
+  if (fallback !== undefined) return fallback;
+
+  const staleAccounts = staleCodexQuotaFallbackAccounts(selection, providers, checkedAt);
+  if (staleAccounts.length === 0) return undefined;
+  const refreshed = new Map(
+    await Promise.all(
+      staleAccounts.map(async (instanceId) => [instanceId, await refresh(instanceId)] as const),
+    ),
+  );
+  return pickCodexQuotaFallback(
     selection,
-    entries.map((entry) => entry.snapshot),
-    now,
+    providers.map((provider) => refreshed.get(provider.instanceId) ?? provider),
+    now(),
   );
 }
