@@ -7738,4 +7738,162 @@ describe("orchestration v2 provider switching", () => {
       );
     }),
   );
+
+  it.effect(
+    "reuses the same Codex thread across Personal -> Business -> Personal account switches",
+    () =>
+      Effect.gen(function* () {
+        const cwd = yield* checkpointWorkspace("codex-roundtrip-account-switch");
+        const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const releasedWriters = yield* Ref.make<ReadonlyArray<string>>([]);
+        const businessSelection: ModelSelection = {
+          ...CODEX_MODEL_SELECTION,
+          instanceId: ProviderInstanceId.make("codex-business"),
+        };
+        const businessCapabilities: ProviderAdapterCapabilities = {
+          ...CodexProviderCapabilitiesV2,
+          instanceId: businessSelection.instanceId,
+        };
+        const adapters = [
+          makeTestAdapter({
+            instanceId: CODEX_MODEL_SELECTION.instanceId,
+            driver: CODEX_DRIVER,
+            capabilities: CodexProviderCapabilitiesV2,
+            modelSelection: CODEX_MODEL_SELECTION,
+            responseByRunOrdinal: {
+              1: "Personal turn 1 complete",
+              3: "Personal turn 3 complete",
+            },
+            capturedTurns,
+            unloadThread: ({ awaitClosed }) =>
+              awaitClosed
+                ? Ref.update(releasedWriters, (list) => [...list, "personal"])
+                : Effect.void,
+          }),
+          makeTestAdapter({
+            instanceId: businessSelection.instanceId,
+            driver: CODEX_DRIVER,
+            capabilities: businessCapabilities,
+            modelSelection: businessSelection,
+            responseByRunOrdinal: { 2: "Business turn 2 complete" },
+            capturedTurns,
+            unloadThread: ({ awaitClosed }) =>
+              awaitClosed
+                ? Ref.update(releasedWriters, (list) => [...list, "business"])
+                : Effect.void,
+          }),
+        ];
+        const layerRegistry = Layer.succeed(
+          ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+          ProviderAdapterRegistry.ProviderAdapterRegistryV2.of({
+            get: (instanceId) => {
+              const adapter = adapters.find((candidate) => candidate.instanceId === instanceId);
+              return adapter === undefined
+                ? Effect.fail(
+                    new ProviderAdapterRegistry.ProviderAdapterRegistryLookupError({ instanceId }),
+                  )
+                : Effect.succeed(adapter);
+            },
+            list: () => Effect.succeed(adapters.map((adapter) => adapter.instanceId)),
+            getMetadata: (instanceId) => {
+              const adapter = adapters.find((candidate) => candidate.instanceId === instanceId);
+              return adapter === undefined
+                ? Effect.fail(
+                    new ProviderAdapterRegistry.ProviderAdapterRegistryLookupError({ instanceId }),
+                  )
+                : Effect.succeed({
+                    driver: CODEX_DRIVER,
+                    continuationKey: "codex:shared-native-account-history",
+                    enabled: true,
+                    capabilities:
+                      instanceId === businessSelection.instanceId
+                        ? businessCapabilities
+                        : CodexProviderCapabilitiesV2,
+                  });
+            },
+          }),
+        );
+
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          const testThreadId = ThreadId.make("thread:codex-roundtrip-account-switch");
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("command:codex-roundtrip:create"),
+            threadId: testThreadId,
+            projectId,
+            title: "Codex roundtrip account switch",
+            modelSelection: CODEX_MODEL_SELECTION,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: cwd,
+          });
+          let step = 0;
+          const send = (text: string, modelSelection: ModelSelection) =>
+            Effect.gen(function* () {
+              step += 1;
+              yield* orchestrator.dispatch({
+                type: "message.dispatch",
+                createdBy: "user",
+                creationSource: "web",
+                commandId: CommandId.make(`command:codex-roundtrip:msg-${step}`),
+                threadId: testThreadId,
+                messageId: MessageId.make(`message:codex-roundtrip:${step}`),
+                text,
+                attachments: [],
+                modelSelection,
+                dispatchMode: { type: "start_immediately" },
+              });
+              yield* worker.drain();
+              yield* waitForIdle(testThreadId);
+              yield* worker.drain();
+              return yield* orchestrator.getThreadProjection(testThreadId);
+            });
+
+          yield* send("Personal first turn", CODEX_MODEL_SELECTION);
+          yield* send("Business second turn", businessSelection);
+          const finalProjection = yield* send("Personal third turn", CODEX_MODEL_SELECTION);
+
+          assert.deepEqual(
+            finalProjection.runs.map((run) => [run.providerInstanceId, run.status]),
+            [
+              [CODEX_MODEL_SELECTION.instanceId, "completed"],
+              [businessSelection.instanceId, "completed"],
+              [CODEX_MODEL_SELECTION.instanceId, "completed"],
+            ],
+          );
+          assert.lengthOf(finalProjection.contextHandoffs, 0);
+          assert.deepEqual(yield* Ref.get(releasedWriters), ["personal", "business"]);
+          const turns = yield* Ref.get(capturedTurns);
+          assert.deepEqual(
+            turns.map((turn) => turn.text),
+            ["Personal first turn", "Business second turn", "Personal third turn"],
+          );
+          assert.equal(turns[0]?.nativeThreadId, turns[1]?.nativeThreadId);
+          assert.equal(turns[1]?.nativeThreadId, turns[2]?.nativeThreadId);
+        }).pipe(
+          Effect.provide(
+            ProviderReplayHarness.layerWithRegistry(
+              {
+                name: "codex-roundtrip-account-switch",
+                runtimePolicyOverride: {
+                  cwd,
+                  approvalPolicy: "never",
+                  sandboxPolicy: {
+                    type: "readOnly",
+                    access: { type: "fullAccess" },
+                    networkAccess: false,
+                  },
+                },
+              },
+              layerRegistry,
+            ),
+          ),
+        );
+      }),
+  );
 });
