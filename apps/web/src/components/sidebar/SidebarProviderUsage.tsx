@@ -17,7 +17,7 @@ import { formatResetsIn, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, PlusIcon, TriangleAlertIcon } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -28,7 +28,11 @@ import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/s
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-import { CODEX_AUTO_SWITCH_KEY, USAGE_WARNING_PERCENT } from "../chat/codexAutoSwitch";
+import {
+  CODEX_AUTO_SWITCH_KEY,
+  CODEX_AUTO_SWITCH_SYNCED_KEY,
+  USAGE_WARNING_PERCENT,
+} from "../chat/codexAutoSwitch";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
 import { Button } from "../ui/button";
@@ -108,12 +112,59 @@ export function SidebarProviderUsage({
   const gt = useGT();
   const navigate = useNavigate();
   const providers = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
+  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const policy = useManagedPolicy(environmentId);
   const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const canRefresh = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
+  const canUpdateSettings = useAtomValue(
+    serverEnvironment.updateSettings.permissionAtom(environmentId),
+  );
   const refresh = useAtomCommand(serverEnvironment.refreshProviders, { reportFailure: true });
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: true });
   const [warning, setWarning] = useLocalStorage(WARNING_PREFERENCE, false, Schema.Boolean);
-  const [autoSwitch, setAutoSwitch] = useLocalStorage(CODEX_AUTO_SWITCH_KEY, false, Schema.Boolean);
+  const [autoSwitchLocal, setAutoSwitchLocal] = useLocalStorage(
+    CODEX_AUTO_SWITCH_KEY,
+    false,
+    Schema.Boolean,
+  );
+  const [autoSwitchSynced, setAutoSwitchSynced] = useLocalStorage(
+    CODEX_AUTO_SWITCH_SYNCED_KEY,
+    false,
+    Schema.Boolean,
+  );
+  const autoSwitch =
+    serverConfig !== null && autoSwitchSynced
+      ? serverConfig.settings.codexAutoSwitchNearLimit === true
+      : serverConfig?.settings.codexAutoSwitchNearLimit === true || autoSwitchLocal;
+  const setAutoSwitch = (checked: boolean) => {
+    setAutoSwitchLocal(checked);
+    if (serverConfig !== null && canUpdateSettings) {
+      setAutoSwitchSynced(true);
+      void updateSettings({
+        environmentId,
+        input: { patch: { codexAutoSwitchNearLimit: checked } },
+      });
+    }
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- One-time migration of legacy localStorage auto-switch preference into server settings.
+  useEffect(() => {
+    if (serverConfig === null || !canUpdateSettings || autoSwitchSynced) return;
+    setAutoSwitchSynced(true);
+    if (autoSwitchLocal && !serverConfig.settings.codexAutoSwitchNearLimit) {
+      void updateSettings({
+        environmentId,
+        input: { patch: { codexAutoSwitchNearLimit: true } },
+      });
+    }
+  }, [
+    autoSwitchLocal,
+    autoSwitchSynced,
+    canUpdateSettings,
+    environmentId,
+    serverConfig,
+    setAutoSwitchSynced,
+    updateSettings,
+  ]);
   const [open, setOpen] = useState(false);
   const [selectedDriver, setSelectedDriver] = useState<ProviderDriverKind | null>(null);
   const [addingAccount, setAddingAccount] = useState(false);

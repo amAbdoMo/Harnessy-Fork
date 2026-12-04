@@ -1,5 +1,4 @@
 import * as Equal from "effect/Equal";
-import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -107,9 +106,8 @@ import { runMobileComposerTransition } from "./draftHeroTransition";
 import { useClientSettingsHydrated } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { environmentPresentations } from "../../state/presentation";
-import { readLocalStorageValue } from "../../hooks/useLocalStorage";
 import { codexQuotaFallbackOptionsForThread } from "@t3tools/shared/codexAutoSwitch";
-import { CODEX_AUTO_SWITCH_KEY, resolveCodexQuotaFallback } from "./codexAutoSwitch";
+import { isCodexAutoSwitchEnabled, resolveCodexQuotaFallback } from "./codexAutoSwitch";
 import {
   approvalRedirectNotice,
   composerDraftContentChanged,
@@ -1639,7 +1637,10 @@ export function useComposerSend(input: ComposerSendInput) {
         !compactBeforeSend &&
         freshArm === undefined &&
         !trimmed.startsWith("/") &&
-        readLocalStorageValue(CODEX_AUTO_SWITCH_KEY, false, Schema.Boolean)
+        isCodexAutoSwitchEnabled(
+          appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.settings
+            .codexAutoSwitchNearLimit,
+        )
           ? await resolveCodexQuotaFallback(
               ctxSelectedModelSelection,
               providerInstanceEntries,

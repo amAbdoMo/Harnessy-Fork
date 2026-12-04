@@ -7486,11 +7486,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       codexQuotaFallback &&
       requestedModelSelection &&
       getProviderMetadata &&
-      command.createdBy === "user" &&
-      ((command.creationSource === "web" &&
-        (command.deliveryIntent === "auto" || command.manualContinuationOfRunId !== undefined)) ||
-        (command.creationSource === "mobile" &&
-          (command.deliveryIntent === undefined || command.deliveryIntent === "auto"))) &&
+      ((command.createdBy === "user" &&
+        ((command.creationSource === "web" &&
+          (command.deliveryIntent === "auto" || command.manualContinuationOfRunId !== undefined)) ||
+          (command.creationSource === "mobile" &&
+            (command.deliveryIntent === undefined || command.deliveryIntent === "auto")))) ||
+        (command.creationSource === "server" && command.manualContinuationOfRunId !== undefined)) &&
       command.dispatchMode.type === "start_immediately" &&
       command.freshContext !== true &&
       command.sourcePlanRef === undefined &&
@@ -7498,7 +7499,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       requestedModelSelection.instanceId === projection.thread.modelSelection.instanceId &&
       currentProviderThread?.providerInstanceId === requestedModelSelection.instanceId &&
       codexQuotaFallback !== requestedModelSelection.instanceId &&
-      !projection.runs.some((run) => isActiveRun(run) || run.status === "queued") &&
+      !projection.runs.some(
+        (run) =>
+          isActiveRun(run) ||
+          (command.manualContinuationOfRunId === undefined && run.status === "queued"),
+      ) &&
       !projection.runtimeRequests.some((request) => request.status === "pending")
     ) {
       const nativeSession = projection.providerSessions.find(

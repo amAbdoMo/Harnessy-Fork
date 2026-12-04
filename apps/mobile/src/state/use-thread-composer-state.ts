@@ -332,9 +332,10 @@ export function useThreadComposerState(input: {
   const followUpBehavior = AsyncResult.isSuccess(preferencesResult)
     ? (preferencesResult.value.followUpBehavior ?? DEFAULT_FOLLOW_UP_BEHAVIOR)
     : DEFAULT_FOLLOW_UP_BEHAVIOR;
-  const codexAutoSwitchNearLimit = AsyncResult.isSuccess(preferencesResult)
-    ? preferencesResult.value.codexAutoSwitchNearLimit === true
-    : false;
+  const codexAutoSwitchNearLimit =
+    selectedEnvironmentRuntime?.serverConfig?.settings.codexAutoSwitchNearLimit === true ||
+    (AsyncResult.isSuccess(preferencesResult) &&
+      preferencesResult.value.codexAutoSwitchNearLimit === true);
   const queueWorkflow = useAtomValue(
     selectedThreadDetailRef === null
       ? EMPTY_QUEUE_WORKFLOW_ATOM

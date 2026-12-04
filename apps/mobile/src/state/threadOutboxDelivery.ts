@@ -1009,7 +1009,9 @@ export function createThreadOutboxDelivery(): {
     }
     if (!hasAccess()) return;
     const codexQuotaFallback = yield* resolveMobileCodexQuotaFallback({
-      autoSwitchEnabled: persistedMessage.allowCodexQuotaFallback === true,
+      autoSwitchEnabled:
+        persistedMessage.allowCodexQuotaFallback === true ||
+        currentConfig.settings.codexAutoSwitchNearLimit === true,
       queuedMessage: persistedMessage,
       thread,
       modelSelection: sendSettings.modelSelection,

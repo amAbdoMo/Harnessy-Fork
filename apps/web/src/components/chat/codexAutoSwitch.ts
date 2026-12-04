@@ -6,10 +6,24 @@ import {
   USAGE_WARNING_PERCENT,
   type CodexQuotaFallbackOptions,
 } from "@t3tools/shared/codexAutoSwitch";
+import * as Schema from "effect/Schema";
+import { readLocalStorageValue } from "../../hooks/useLocalStorage";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 
 export const CODEX_AUTO_SWITCH_KEY = "harnessy.codex.autoSwitchNearLimit";
+export const CODEX_AUTO_SWITCH_SYNCED_KEY = "harnessy.codex.autoSwitchNearLimit.synced";
 export { USAGE_WARNING_PERCENT };
+
+export function isCodexAutoSwitchEnabled(serverSetting: boolean | undefined): boolean {
+  if (serverSetting === true) return true;
+  if (
+    serverSetting === false &&
+    readLocalStorageValue(CODEX_AUTO_SWITCH_SYNCED_KEY, false, Schema.Boolean)
+  ) {
+    return false;
+  }
+  return readLocalStorageValue(CODEX_AUTO_SWITCH_KEY, false, Schema.Boolean);
+}
 
 export async function resolveCodexQuotaFallback(
   selection: ModelSelection,

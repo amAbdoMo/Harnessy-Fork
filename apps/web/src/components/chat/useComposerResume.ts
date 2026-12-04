@@ -14,21 +14,20 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { codexQuotaFallbackOptionsForThread } from "@t3tools/shared/codexAutoSwitch";
-import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
-import { readLocalStorageValue } from "~/hooks/useLocalStorage";
 import { newMessageId } from "~/lib/utils";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import type { ProviderInstanceEntry } from "../../providerInstances";
-import { serverEnvironment } from "../../state/server";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { DEFAULT_INTERACTION_MODE } from "../../types";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import type { makeThreadErrorSetter } from "../ChatView.logic";
 import { draftSendState } from "./chatViewSend";
-import { CODEX_AUTO_SWITCH_KEY, resolveCodexQuotaFallback } from "./codexAutoSwitch";
+import { isCodexAutoSwitchEnabled, resolveCodexQuotaFallback } from "./codexAutoSwitch";
 import type { useTimelineFollow } from "./useTimelineFollow";
 import type { useUsageLimitsPanel } from "./useUsageLimitsPanel";
 
@@ -140,8 +139,10 @@ export function useComposerResume(input: ComposerResumeInput) {
       const codexQuotaFallback =
         modelSelection &&
         providerInstanceEntries &&
-        !hasHeldQueuedRuns &&
-        readLocalStorageValue(CODEX_AUTO_SWITCH_KEY, false, Schema.Boolean)
+        isCodexAutoSwitchEnabled(
+          appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.settings
+            .codexAutoSwitchNearLimit,
+        )
           ? await resolveCodexQuotaFallback(
               modelSelection,
               providerInstanceEntries,
