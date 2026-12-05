@@ -485,6 +485,7 @@ export interface AcpAdapterV2Flavor {
     EffectAcpSchema.InitializeRequest["clientCapabilities"]
   >["_meta"];
   readonly mcpOverHttp?: boolean;
+  readonly mapUserMcpServer?: (server: EffectAcpSchema.McpServer) => EffectAcpSchema.McpServer;
   /**
    * The agent has no tool search of its own, so T3 lists optional tools on demand.
    * `"proxy"` keeps a fixed core set plus `tool_search` and `tool_call` for agents that freeze tools per turn.
@@ -1225,19 +1226,21 @@ function acpUserMcpServers(
 function acpMcpContext(
   session: McpProviderSession.McpProviderSessionConfig | undefined,
   self: SelfInvocation,
-  mcpOverHttp: boolean | undefined,
-  deferMcpTools: boolean | "proxy" | undefined,
+  flavor: Pick<AcpAdapterV2Flavor, "mcpOverHttp" | "deferMcpTools" | "mapUserMcpServer">,
   callLauncher: string | undefined,
   resolveCommand: (server: string, command: string) => string = (_server, command) => command,
 ): AcpMcpContext {
   if (session === undefined) {
     return { servers: [], acpServers: [], httpServers: [] };
   }
-  const exposure = mcpToolExposureMode(deferMcpTools);
+  const exposure = mcpToolExposureMode(flavor.deferMcpTools);
   const bridgeToolExposure = exposure === "deferred-proxy" ? exposure : undefined;
   // Both lists carry them: an agent that takes T3's server over ACP or HTTP
   // gets only that list, so the user's servers would otherwise be lost.
-  const userServers = acpUserMcpServers(session.tools?.servers ?? [], resolveCommand);
+  const configuredServers = acpUserMcpServers(session.tools?.servers ?? [], resolveCommand);
+  const userServers = flavor.mapUserMcpServer
+    ? configuredServers.map(flavor.mapUserMcpServer)
+    : configuredServers;
   // codex-acp 1.2.0 and pi-acp drop injected HTTP servers, so HTTP is opt-in per flavor.
   return {
     servers: [
@@ -1258,7 +1261,7 @@ function acpMcpContext(
     ],
     acpServers: [{ type: "acp", name: "t3-code", serverId: "t3-code" }, ...userServers],
     httpServers:
-      mcpOverHttp === true
+      flavor.mcpOverHttp === true
         ? [
             {
               type: "http",
@@ -2586,17 +2589,14 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
     ).pipe(Effect.map((pairs) => new Map(pairs)));
   const readMcpContext = (threadId: ThreadId | null) =>
     threadId === null
-      ? Effect.succeed(
-          acpMcpContext(undefined, self, flavor.mcpOverHttp, flavor.deferMcpTools, callLauncher),
-        )
+      ? Effect.succeed(acpMcpContext(undefined, self, flavor, callLauncher))
       : Effect.gen(function* () {
           const session = yield* mcpSessions.read(threadId);
           const commands = yield* resolveCommands(session);
           return acpMcpContext(
             session,
             self,
-            flavor.mcpOverHttp,
-            flavor.deferMcpTools,
+            flavor,
             callLauncher,
             (server, command) => commands.get(server) ?? command,
           );

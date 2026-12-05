@@ -6,6 +6,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   ChatFileAttachment,
   EnvironmentId,
+  McpServerName,
   MessageId,
   NodeId,
   ProjectId,
@@ -37,7 +38,7 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
-import { ChildProcessSpawner } from "effect/process";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as TestClock from "effect/testing/TestClock";
 import type * as EffectAcpSchema from "effect-acp/compat";
 import * as EffectAcpErrors from "effect-acp/errors";
@@ -215,6 +216,158 @@ const layerSession = Layer.mergeAll(
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   ),
 );
+
+describe("AntigravityAdapterV2 MCP", () => {
+  it.live("advertises WordPress-style schemas to Gemini and forwards original tool arguments", () =>
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const path = yield* Path.Path;
+      const crypto = yield* SecureRandom.SecureRandom;
+      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      const mockAgent = yield* path.fromFileUrl(
+        new URL("../../../scripts/acp-mock-agent.ts", import.meta.url),
+      );
+      const cli = yield* path.fromFileUrl(new URL("../../bin.ts", import.meta.url));
+      const instanceId = ProviderInstanceId.make("antigravity-mcp-test");
+      const threadId = ThreadId.make("thread-antigravity-mcp-test");
+      const providerSessionId = ProviderSessionId.make("provider-session-antigravity-mcp-test");
+      const name = McpServerName.make("wordpress-test");
+      const inputSchema = {
+        type: "object",
+        properties: {
+          locale: { type: "string", enum: ["", "en_US"], default: "" },
+          slug: { type: ["string", "array"], items: { type: "string" } },
+          slugs: { anyOf: [{ type: "string" }, { type: "array" }], items: { type: "string" } },
+          tag: { type: "string", items: { type: "string" } },
+          enum: { type: "array", items: { type: "string", enum: ["featured"] } },
+        },
+      };
+      const tool = { name: "list_posts", inputSchema };
+      const server = `if (process.env.MCP_TEST_CONTEXT !== 'user setting') process.exit(3);
+        require('node:readline').createInterface({input: process.stdin}).on('line', line => {
+        const { id, method, params } = JSON.parse(line);
+        if (id === undefined) return;
+        const result = method === 'tools/list'
+          ? { tools: [${JSON.stringify(tool)}], nextCursor: 'page-2' }
+          : { structuredContent: params.arguments, content: [] };
+        console.log(JSON.stringify({ jsonrpc: '2.0', id, result }));
+      });`;
+      yield* mcpSessions.set({
+        environmentId: EnvironmentId.make("env-antigravity-mcp-test"),
+        threadId,
+        providerSessionId,
+        providerInstanceId: instanceId,
+        endpoint: "http://127.0.0.1:3773/mcp",
+        authorizationHeader: "Bearer antigravity-mcp-test",
+        browserToolsAvailable: false,
+        tools: {
+          servers: [
+            {
+              name,
+              transport: {
+                type: "stdio",
+                command: process.execPath,
+                args: ["-e", server],
+                env: [{ name: "MCP_TEST_CONTEXT", value: "user setting", sensitive: false }],
+              },
+            },
+          ],
+          disabledSkills: [],
+          fingerprint: "wordpress-test",
+        },
+      });
+      let userServer: EffectAcpSchema.McpServer | undefined;
+      const adapter = yield* makeAntigravityAdapterV2({
+        instanceId,
+        selfInvocation: { command: process.execPath, entrypoint: cli },
+        makeRuntime: (input) => {
+          userServer = input.httpMcpServers?.find((entry) => entry.name === name);
+          return makeAntigravityAcpRuntime({
+            ...input,
+            childProcessSpawner: spawner,
+            spawn: {
+              command: process.execPath,
+              args: [mockAgent],
+              cwd: input.cwd,
+              env: { T3_ACP_ANTIGRAVITY: "1" },
+            },
+          }).pipe(Effect.provideService(SecureRandom.SecureRandom, crypto));
+        },
+        withProcess: (_stop, task) => task,
+        defaultModel: Effect.undefined,
+      });
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        cwd: process.cwd(),
+      });
+      yield* adapter.openSession({
+        threadId,
+        providerSessionId,
+        modelSelection: { instanceId, model: "gemini-test-low" },
+        runtimePolicy,
+      });
+      const entry = userServer;
+      if (entry === undefined || "type" in entry) {
+        return yield* Effect.die("Antigravity must receive the configured stdio MCP server");
+      }
+      const args = { locale: "", slug: ["post"] };
+      const requests = [
+        { jsonrpc: "2.0", id: 1, method: "tools/list" },
+        {
+          jsonrpc: "2.0",
+          id: "1",
+          method: "tools/call",
+          params: { name: tool.name, arguments: args },
+        },
+      ];
+      const stdout = yield* spawner.string(
+        ChildProcess.make(entry.command, entry.args ?? [], {
+          env: Object.fromEntries(entry.env?.map(({ name, value }) => [name, value]) ?? []),
+          extendEnv: true,
+          stdin: Stream.fromIterable(
+            requests.map((request) => `${JSON.stringify(request)}\n`),
+          ).pipe(Stream.encodeText),
+        }),
+      );
+      assert.deepEqual(
+        stdout
+          .trim()
+          .split(/\r?\n/)
+          .map((line) => JSON.parse(line)),
+        [
+          {
+            jsonrpc: "2.0",
+            id: 1,
+            result: {
+              nextCursor: "page-2",
+              tools: [
+                {
+                  ...tool,
+                  inputSchema: {
+                    ...inputSchema,
+                    properties: {
+                      locale: { type: "string", enum: ["en_US"], default: "" },
+                      slug: {
+                        anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }],
+                      },
+                      slugs: {
+                        anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }],
+                      },
+                      tag: { type: "string" },
+                      enum: inputSchema.properties.enum,
+                    },
+                  },
+                },
+              ],
+            },
+          },
+          { jsonrpc: "2.0", id: "1", result: { structuredContent: args, content: [] } },
+        ],
+      );
+    }).pipe(Effect.provide(layerSession), Effect.scoped),
+  );
+});
 
 describe("AntigravityAdapterV2 compaction", () => {
   it.live.each([
