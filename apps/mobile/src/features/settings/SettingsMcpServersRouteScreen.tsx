@@ -24,13 +24,15 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { TextInput, View } from "react-native";
+import { Pressable, TextInput, View } from "react-native";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ControlPill } from "../../components/ui/ControlPill";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
+import { cn } from "../../lib/cn";
 import { relativeTime } from "../../lib/time";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
@@ -173,75 +175,131 @@ function EnvironmentMcpServers({
       />
     );
   }
+  const connectedCount = [...checks.values()].filter(
+    (check) => check.state === "ok" && servers[check.name]?.enabled,
+  ).length;
   return (
-    <View className="gap-3">
-      {showEnvironment && (
-        <Text className="font-t3-semibold text-foreground">{environment.label}</Text>
-      )}
-      <Text className="text-sm text-foreground-muted">
-        {gt("Connect external tools once and make them available in new sessions.")}
-      </Text>
-      {supportsChecks && canRead && (
-        <Text className="text-xs text-foreground-muted">
-          {gt("{connected} connected · {checked} checked", {
-            connected: [...checks.values()].filter(
-              (check) => check.state === "ok" && servers[check.name]?.enabled,
-            ).length,
-            checked: checks.size,
-          })}
+    <View className="gap-4">
+      <View className="gap-3">
+        {showEnvironment && (
+          <Text className="font-t3-semibold text-foreground">{environment.label}</Text>
+        )}
+        <Text className="text-sm text-foreground-muted">
+          {gt("Connect external tools once and make them available in new sessions.")}
         </Text>
-      )}
-      {canEdit && (
-        <View className="items-start">
-          <ControlPill
-            variant="primary"
-            icon="plus"
-            label={projectId === null ? gt("Add server") : gt("Add project server")}
-            onPress={() => setEditing("")}
-          />
+        <View className="flex-row flex-wrap items-center justify-between gap-3">
+          {supportsChecks && canRead ? (
+            <Text className="text-xs font-t3-medium text-foreground-muted">
+              {gt("{connected} connected · {checked} checked", {
+                connected: connectedCount,
+                checked: checks.size,
+              })}
+            </Text>
+          ) : (
+            <View />
+          )}
+          {canEdit && (
+            <ControlPill
+              variant="primary"
+              icon="plus"
+              label={projectId === null ? gt("Add server") : gt("Add project server")}
+              onPress={() => setEditing("")}
+            />
+          )}
+        </View>
+      </View>
+      {Object.keys(servers).length === 0 && (
+        <View className="rounded-2xl border border-border-subtle bg-grouped-card px-4 py-5">
+          <Text className="text-sm text-foreground-muted">
+            {gt("No MCP servers are configured.")}
+          </Text>
         </View>
       )}
-      {Object.keys(servers).length === 0 && (
-        <Text className="py-3 text-foreground-muted">{gt("No MCP servers are configured.")}</Text>
-      )}
-      {Object.entries(servers).map(([name, server]) => {
-        const owns = projectId === null || overrides?.[name]?.transport !== undefined;
-        return (
-          <MobileMcpCard
-            key={name}
-            target={target}
-            name={name}
-            server={server}
-            result={checks.get(name)}
-            testing={pending.has(name)}
-            canTest={canTest}
-            canEdit={canEdit && owns}
-            canToggle={!saving && (owns ? canEdit : canWrite && supportsChecks)}
-            onEdit={() => setEditing(name)}
-            onToggle={(enabled) =>
-              void save({ [name]: owns ? { ...server, enabled } : { enabled } })
-            }
-            {...(!owns && overrides?.[name] && canWrite && supportsChecks
-              ? { onInherit: () => void save({ [name]: "inherit" }) }
-              : {})}
-            onTest={() => void test(name)}
-            onRemove={() =>
-              Dialog.confirm({
-                title: gt("Remove {server}?", { server: server.label ?? name }),
-                message: gt("This removes the configuration and its saved authentication."),
-                confirmText: gt("Remove"),
-                destructive: true,
-                onConfirm: () => void save({ [name]: null }),
-              })
-            }
-          />
-        );
-      })}
+      <View className="gap-3">
+        {Object.entries(servers).map(([name, server]) => {
+          const owns = projectId === null || overrides?.[name]?.transport !== undefined;
+          return (
+            <MobileMcpCard
+              key={name}
+              target={target}
+              name={name}
+              server={server}
+              result={checks.get(name)}
+              testing={pending.has(name)}
+              canTest={canTest}
+              canEdit={canEdit && owns}
+              canToggle={!saving && (owns ? canEdit : canWrite && supportsChecks)}
+              onEdit={() => setEditing(name)}
+              onToggle={(enabled) =>
+                void save({ [name]: owns ? { ...server, enabled } : { enabled } })
+              }
+              {...(!owns && overrides?.[name] && canWrite && supportsChecks
+                ? { onInherit: () => void save({ [name]: "inherit" }) }
+                : {})}
+              onTest={() => void test(name)}
+              onRemove={() =>
+                Dialog.confirm({
+                  title: gt("Remove {server}?", { server: server.label ?? name }),
+                  message: gt("This removes the configuration and its saved authentication."),
+                  confirmText: gt("Remove"),
+                  destructive: true,
+                  onConfirm: () => void save({ [name]: null }),
+                })
+              }
+            />
+          );
+        })}
+      </View>
     </View>
   );
 }
 
-function MobileMcpCard({
+const MCP_STATUS_STYLE = {
+  ok: {
+    dot: "bg-adaptive-emerald-600-400",
+    pill: "bg-adaptive-emerald-500-a12-a16",
+    text: "text-adaptive-emerald-700-300",
+    border: "border-border-subtle",
+  },
+  "needs-sign-in": {
+    dot: "bg-warning-foreground",
+    pill: "bg-warning",
+    text: "text-warning-foreground",
+    border: "border-warning-border",
+  },
+  error: {
+    dot: "bg-adaptive-rose-600-400",
+    pill: "bg-danger",
+    text: "text-danger-foreground",
+    border: "border-danger-border",
+  },
+  "missing-variable": {
+    dot: "bg-adaptive-rose-600-400",
+    pill: "bg-danger",
+    text: "text-danger-foreground",
+    border: "border-danger-border",
+  },
+  testing: {
+    dot: "bg-adaptive-sky-600-400",
+    pill: "bg-update",
+    text: "text-update-foreground",
+    border: "border-border-subtle",
+  },
+  unchecked: {
+    dot: "bg-foreground-muted",
+    pill: "bg-subtle",
+    text: "text-foreground-muted",
+    border: "border-border-subtle",
+  },
+  disabled: {
+    dot: "bg-foreground-muted",
+    pill: "bg-subtle",
+    text: "text-foreground-muted",
+    border: "border-border-subtle",
+  },
+} as const;
+
+export function MobileMcpCard({
   target,
   name,
   server,
@@ -272,6 +330,7 @@ function MobileMcpCard({
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const [expanded, setExpanded] = useState(false);
   const [showTools, setShowTools] = useState(false);
   const state = testing ? "testing" : !server.enabled ? "disabled" : (result?.state ?? "unchecked");
   const status = {
@@ -283,27 +342,66 @@ function MobileMcpCard({
     unchecked: gt("Not checked"),
     disabled: gt("Disabled"),
   }[state];
-  const tone =
-    state === "ok"
-      ? "text-adaptive-emerald-700-300"
-      : state === "needs-sign-in"
-        ? "text-warning-foreground"
-        : state === "error" || state === "missing-variable"
-          ? "text-danger"
-          : "text-foreground-muted";
-  const title = server.label ?? name;
+  const style = MCP_STATUS_STYLE[state];
+  const title = server.label?.trim() ? server.label : name;
+  const showServerIdBadge = title !== name;
+  const transportLabel = server.transport.type === "stdio" ? gt("Local command") : gt("Remote URL");
+  const toolCountLabel =
+    result?.toolCount !== undefined
+      ? gt("{count, plural, one {{count} tool} other {{count} tools}}", {
+          count: result.toolCount,
+        })
+      : null;
   const saved = mcpServerVariables(server.transport).some(
     (entry) => entry.valueRedacted || (entry.sensitive && entry.value),
   );
+  const hasActions = canTest || canEdit || onInherit !== undefined;
+  const statusBannerContainer =
+    state === "needs-sign-in"
+      ? "border-warning-border bg-warning"
+      : "border-danger-border bg-danger";
+  const statusBannerText =
+    state === "needs-sign-in" ? "text-warning-foreground" : "text-danger-foreground";
+
   return (
-    <View className="gap-2.5 rounded-xl border border-border-subtle bg-subtle p-3">
-      <View className="flex-row items-start gap-2">
-        <View className="min-w-0 flex-1 gap-1">
-          <Text className="font-t3-semibold text-foreground">{title}</Text>
-          <Text className="text-xs text-foreground-muted" numberOfLines={2}>
-            {mcpServerTransportSummary(server.transport)}
-          </Text>
-        </View>
+    <View className={cn("overflow-hidden rounded-[22px] border bg-grouped-card", style.border)}>
+      <View className="flex-row items-center gap-3 px-4 py-3.5">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={title}
+          accessibilityState={{ expanded }}
+          onPress={() => setExpanded((current) => !current)}
+          className="min-w-0 flex-1 gap-1 active:opacity-75"
+        >
+          <View className="flex-row items-center gap-2">
+            {testing ? (
+              <AppActivityIndicator size="small" />
+            ) : (
+              <View className={cn("h-2 w-2 shrink-0 rounded-full", style.dot)} />
+            )}
+            <Text className="min-w-0 shrink font-t3-semibold text-foreground" numberOfLines={1}>
+              {title}
+            </Text>
+            <SymbolView
+              name={expanded ? "chevron.down" : "chevron.right"}
+              size={13}
+              tintColorClassName="accent-icon-muted"
+            />
+          </View>
+          <View className="flex-row flex-wrap items-center gap-x-1.5 gap-y-0.5 pl-4">
+            <Text className={cn("text-xs font-t3-medium", style.text)}>{status}</Text>
+            {toolCountLabel && (
+              <>
+                <Text className="text-xs text-foreground-muted">·</Text>
+                <Text className="text-xs text-foreground-muted">{toolCountLabel}</Text>
+              </>
+            )}
+            <Text className="text-xs text-foreground-muted">·</Text>
+            <Text className="min-w-0 shrink text-xs text-foreground-muted" numberOfLines={1}>
+              {transportLabel}
+            </Text>
+          </View>
+        </Pressable>
         <ThemedSwitch
           accessibilityLabel={gt("Enable {server}", { server: title })}
           value={server.enabled}
@@ -311,72 +409,184 @@ function MobileMcpCard({
           onValueChange={onToggle}
         />
       </View>
-      <View className="flex-row flex-wrap items-center gap-1.5">
-        {testing && <AppActivityIndicator size="small" />}
-        <Text className={`rounded-md bg-screen px-2 py-1 text-xs font-t3-medium ${tone}`}>
-          {status}
-        </Text>
-        <McpBadge label={name} />
-        <McpBadge
-          label={server.transport.type === "stdio" ? gt("Local command") : gt("Remote URL")}
-        />
-        {saved && <McpBadge label={gt("Authentication saved")} />}
-      </View>
-      {!testing && result?.message && (
-        <Text
-          accessibilityLiveRegion="polite"
-          className={`rounded-md border border-border-subtle px-2 py-1 text-xs ${tone}`}
+
+      {!expanded && !testing && result?.message && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={title}
+          onPress={() => setExpanded(true)}
+          className={cn("border-t px-4 py-2 active:opacity-80", statusBannerContainer)}
         >
-          {result.message}
-        </Text>
+          <Text className={cn("text-xs", statusBannerText)} numberOfLines={1}>
+            {result.message}
+          </Text>
+        </Pressable>
       )}
-      <Text className="text-xs text-foreground-muted">
-        {result &&
-          `${gt("Checked {time}", { time: relativeTime(result.checkedAt, undefined, messages) })} · `}
-        {gt("Applies to new sessions")}
-      </Text>
-      {result?.toolCount !== undefined && (
-        <View className="gap-2">
-          <View className="items-start">
-            <ControlPill
-              variant="pill"
-              icon={showTools ? "chevron.down" : "chevron.right"}
-              label={gt("{count, plural, one {{count} tool} other {{count} tools}}", {
-                count: result.toolCount,
-              })}
-              onPress={() => setShowTools(!showTools)}
-            />
+
+      {expanded && (
+        <>
+          <View className="gap-3 border-t border-border-subtle px-4 py-3.5">
+            <View className="flex-row items-start gap-2 rounded-xl border border-border-subtle bg-screen px-3 py-2.5">
+              <View className="pt-0.5">
+                <SymbolView
+                  name={server.transport.type === "stdio" ? "terminal" : "globe"}
+                  size={14}
+                  tintColorClassName="accent-icon-muted"
+                />
+              </View>
+              <Text
+                selectable
+                className="min-w-0 flex-1 font-mono text-xs text-foreground-secondary"
+              >
+                {mcpServerTransportSummary(server.transport)}
+              </Text>
+            </View>
+
+            <View className="flex-row flex-wrap items-center gap-1.5">
+              <View className={cn("flex-row items-center gap-1 rounded-md px-2 py-1", style.pill)}>
+                <Text className={cn("text-xs font-t3-medium", style.text)}>{status}</Text>
+              </View>
+              {showServerIdBadge && <McpBadge label={name} />}
+              <McpBadge label={transportLabel} />
+              {saved && (
+                <McpBadge
+                  icon={{ ios: "lock", android: "lock" }}
+                  label={gt("Authentication saved")}
+                />
+              )}
+            </View>
+
+            {!testing && result?.message && (
+              <View className={cn("rounded-xl border px-3 py-2", statusBannerContainer)}>
+                <Text accessibilityLiveRegion="polite" className={cn("text-xs", statusBannerText)}>
+                  {result.message}
+                </Text>
+              </View>
+            )}
+
+            <Text className="text-xs text-foreground-muted">
+              {result &&
+                `${gt("Checked {time}", { time: relativeTime(result.checkedAt, undefined, messages) })} · `}
+              {gt("Applies to new sessions")}
+            </Text>
           </View>
-          {showTools && <MobileMcpTools target={target} name={name} projectId={target.projectId} />}
-        </View>
+
+          {toolCountLabel && (
+            <View className="border-t border-border-subtle">
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={toolCountLabel}
+                accessibilityState={{ expanded: showTools }}
+                onPress={() => setShowTools((current) => !current)}
+                className="flex-row items-center justify-between gap-2 px-4 py-3 active:bg-row-hover"
+              >
+                <View className="flex-row items-center gap-2">
+                  <SymbolView
+                    name="wrench.and.screwdriver"
+                    size={14}
+                    tintColorClassName="accent-icon-muted"
+                  />
+                  <Text className="text-sm font-t3-medium text-foreground">{toolCountLabel}</Text>
+                </View>
+                <SymbolView
+                  name={showTools ? "chevron.down" : "chevron.right"}
+                  size={14}
+                  tintColorClassName="accent-icon-muted"
+                />
+              </Pressable>
+              {showTools && (
+                <View className="px-4 pb-3.5">
+                  <MobileMcpTools target={target} name={name} projectId={target.projectId} />
+                </View>
+              )}
+            </View>
+          )}
+
+          {hasActions && (
+            <View className="flex-row flex-wrap items-center gap-2 border-t border-border-subtle px-4 py-3">
+              {canTest && (
+                <McpActionButton
+                  icon="arrow.clockwise"
+                  label={gt("Test connection")}
+                  loading={testing}
+                  disabled={testing}
+                  onPress={onTest}
+                />
+              )}
+              {canEdit && <McpActionButton icon="pencil" label={gt("Edit")} onPress={onEdit} />}
+              {onInherit && (
+                <McpActionButton
+                  label={gt("Use environment setting")}
+                  disabled={!canToggle}
+                  onPress={onInherit}
+                />
+              )}
+              {canEdit && (
+                <McpActionButton icon="trash" label={gt("Remove")} destructive onPress={onRemove} />
+              )}
+            </View>
+          )}
+        </>
       )}
-      <View className="flex-row flex-wrap gap-2">
-        {canTest && (
-          <ControlPill
-            variant="pill"
-            label={gt("Test connection")}
-            disabled={testing}
-            onPress={onTest}
-          />
-        )}
-        {canEdit && <ControlPill variant="pill" label={gt("Edit")} onPress={onEdit} />}
-        {onInherit && (
-          <ControlPill
-            variant="pill"
-            label={gt("Use environment setting")}
-            disabled={!canToggle}
-            onPress={onInherit}
-          />
-        )}
-        {canEdit && <ControlPill variant="pill" label={gt("Remove")} onPress={onRemove} />}
-      </View>
     </View>
   );
 }
 
-function McpBadge({ label }: { readonly label: string }) {
+function McpActionButton({
+  icon,
+  label,
+  loading,
+  disabled,
+  destructive,
+  onPress,
+}: {
+  readonly icon?: AppSymbolName;
+  readonly label: string;
+  readonly loading?: boolean;
+  readonly disabled?: boolean;
+  readonly destructive?: boolean;
+  readonly onPress: () => void;
+}) {
   return (
-    <Text className="rounded-md bg-screen px-2 py-1 text-xs text-foreground-muted">{label}</Text>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: Boolean(disabled || loading), busy: Boolean(loading) }}
+      disabled={disabled || loading}
+      onPress={onPress}
+      className={cn(
+        "min-h-9 flex-row items-center justify-center gap-1.5 rounded-full border px-3.5 py-1.5",
+        disabled || loading ? "opacity-50" : "active:opacity-75",
+        destructive ? "border-danger-border bg-danger" : "border-border-subtle bg-screen",
+      )}
+    >
+      {loading ? (
+        <AppActivityIndicator size="small" />
+      ) : icon ? (
+        <SymbolView
+          name={icon}
+          size={14}
+          tintColorClassName={destructive ? "accent-danger-foreground" : "accent-icon"}
+        />
+      ) : null}
+      <Text
+        className={cn(
+          "text-xs font-t3-medium",
+          destructive ? "text-danger-foreground" : "text-foreground",
+        )}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function McpBadge({ icon, label }: { readonly icon?: AppSymbolName; readonly label: string }) {
+  return (
+    <View className="flex-row items-center gap-1 rounded-md border border-border-subtle bg-screen px-2 py-1">
+      {icon && <SymbolView name={icon} size={11} tintColorClassName="accent-icon-muted" />}
+      <Text className="text-xs text-foreground-muted">{label}</Text>
+    </View>
   );
 }
 
