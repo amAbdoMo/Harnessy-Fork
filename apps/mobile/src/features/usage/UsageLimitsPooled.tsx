@@ -41,7 +41,15 @@ import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { environmentPresentations } from "../../state/presentation";
-import { refillLabel, ResetCredits, resetLabels } from "./UsageLimitsSection";
+import { relativeTime } from "../../lib/time";
+import {
+  isAccountOffline,
+  latestLimitsCheckedAt,
+  offlineLimitEnvironments,
+  poolHasExpiredOfflineReset,
+  windowResetLabels,
+} from "./offlineLimits";
+import { refillLabel, ResetCredits } from "./UsageLimitsSection";
 import { usageProviderKind, useProviderColors } from "./usageProviders";
 
 const ANTIGRAVITY_QUOTA_GUIDE = "https://antigravity.google/docs/cli/commands/usage/";
@@ -185,6 +193,7 @@ function PoolWindowCard({
   color,
   now,
   environmentIds,
+  offlineIds,
   label,
   description,
   wide,
@@ -194,6 +203,7 @@ function PoolWindowCard({
   readonly color: string;
   readonly now: number;
   readonly environmentIds: readonly string[] | null;
+  readonly offlineIds: ReadonlySet<EnvironmentId>;
   readonly label?: string | null;
   readonly description?: string;
   readonly wide: boolean;
@@ -209,6 +219,7 @@ function PoolWindowCard({
   const inlineReset = wide && segmentWidth >= 150;
   const inlineName = wide && segmentWidth >= 220;
   const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
+  const hasExpiredOfflineReset = poolHasExpiredOfflineReset(pool, now, offlineIds);
   const openAccount = (account: LimitAccount) =>
     navigation.navigate("SettingsUsageAccount", {
       accountKey: account.key,
@@ -244,6 +255,11 @@ function PoolWindowCard({
           {refillLabel(nextRefill.member.window, now, nextRefill.restoresPercent, m)}
         </Text>
       ) : null}
+      {hasExpiredOfflineReset ? (
+        <Text className="text-xs text-foreground-muted">
+          <T>A reset window has passed while offline. Reconnect to confirm fresh quota.</T>
+        </Text>
+      ) : null}
     </>
   );
   const bar = (
@@ -260,9 +276,10 @@ function PoolWindowCard({
             />
           );
         const { account, window } = member;
+        const accountOffline = isAccountOffline(account, offlineIds);
         const timeLeft = paceRemainingPercent(window, now);
         const credits = account.limits.resetCredits?.availableCount ?? 0;
-        const resetsIn = resetLabels(window, now, m)?.compact;
+        const resetsIn = windowResetLabels(window, now, m, accountOffline)?.compact;
         return (
           <Pressable
             key={account.key}
@@ -365,10 +382,12 @@ function PoolWindowCard({
       {pool.columns.map(({ account, window }, index) => {
         if (!window) return null;
         const segmentColor = normalizeProviderAccentColor(account.accentColor) ?? color;
+        const accountOffline = isAccountOffline(account, offlineIds);
         const credits = account.limits.resetCredits?.availableCount ?? 0;
-        const reset = resetLabels(window, now, m);
+        const reset = windowResetLabels(window, now, m, accountOffline);
         const resetsIn = reset?.full;
-        const nearLimit = warnNearLimit && window.usedPercent >= USAGE_WARNING_PERCENT;
+        const nearLimit =
+          warnNearLimit && !reset?.expired && window.usedPercent >= USAGE_WARNING_PERCENT;
         return (
           <Pressable
             key={account.key}
@@ -526,15 +545,54 @@ export function UsageLimitsSection({
       provider.auth.type === "oauth-personal" &&
       !provider.usageLimits,
   );
-  const pools = collectLimitPools(collectLimitAccounts(selected), now);
+  const accounts = collectLimitAccounts(selected);
+  const pools = collectLimitPools(accounts, now);
   const quotaSources = collectHttpQuotaSources(selected);
+  const offline = offlineLimitEnvironments(selected);
+  const lastCheckedAt = latestLimitsCheckedAt(accounts);
   const m = useMessages();
-  const notices = collectLimitNotices(selected, m);
   const externalLinks = collectExternalUsageLinks(selected, m);
+  const hasAnyLimits =
+    pools.length > 0 ||
+    quotaSources.length > 0 ||
+    externalLinks.length > 0 ||
+    showAntigravityQuotaGuide;
+  const notices = collectLimitNotices(selected, m);
   const colors = useProviderColors();
   const gt = useGT();
+  const lastUpdatedLabel = lastCheckedAt ? relativeTime(lastCheckedAt, now, m) : null;
   return (
     <View className="gap-6">
+      {offline.offlineLabels.length > 0 ? (
+        <View
+          accessible
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          className="flex-row items-start gap-2.5 rounded-2xl border border-warning-border bg-warning px-3.5 py-3"
+        >
+          <View className="pt-0.5">
+            <SymbolView
+              name="wifi.slash"
+              size={16}
+              tintColorClassName="accent-warning-foreground"
+            />
+          </View>
+          <View className="min-w-0 flex-1 gap-0.5">
+            <Text className="text-sm font-t3-medium text-warning-foreground">
+              {gt("{environments} offline", { environments: offline.offlineLabels.join(", ") })}
+            </Text>
+            <Text className="text-xs text-warning-foreground">
+              {hasAnyLimits && lastUpdatedLabel
+                ? gt("Showing last synced limits · updated {time}. Reconnect to refresh.", {
+                    time: lastUpdatedLabel,
+                  })
+                : hasAnyLimits
+                  ? gt("Showing last synced limits. Reconnect to refresh.")
+                  : gt("Turn on your computer or reconnect to load subscription limits.")}
+            </Text>
+          </View>
+        </View>
+      ) : null}
       {selected.size > 0 ? (
         <SettingsSection title={gt("Accounts")}>
           <CodexQuotaPreferencesRows showAutoSwitch={hasCodex} />
@@ -550,12 +608,7 @@ export function UsageLimitsSection({
           </View>
         </SettingsSection>
       ) : null}
-      {pools.length === 0 &&
-      notices.length === 0 &&
-      failedLabels.length === 0 &&
-      externalLinks.length === 0 &&
-      quotaSources.length === 0 &&
-      !showAntigravityQuotaGuide ? (
+      {!hasAnyLimits && notices.length === 0 && failedLabels.length === 0 && !offline.allOffline ? (
         <Text className="py-12 text-center text-base text-foreground-muted">
           {selected.size === 0
             ? gt("Select an environment to see limits.")
@@ -569,7 +622,7 @@ export function UsageLimitsSection({
             <View key={account.id} className="gap-1">
               <Text className="text-sm font-t3-medium text-foreground">{account.label}</Text>
               {account.windows.map((window) => {
-                const reset = resetLabels(window, now, m);
+                const reset = windowResetLabels(window, now, m, offline.allOffline);
                 return (
                   <View key={window.id} className="flex-row justify-between gap-3">
                     <Text className="shrink text-sm text-foreground-muted">{window.label}</Text>
@@ -609,6 +662,7 @@ export function UsageLimitsSection({
                     environmentIds={
                       selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds]
                     }
+                    offlineIds={offline.offlineIds}
                     label={details?.label}
                     description={details?.description}
                     wide={wide}
@@ -731,7 +785,9 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
       ? presentations
       : new Map([...presentations].filter(([id]) => selectedIds.has(id)));
   const accounts = collectLimitAccounts(selected);
+  const offline = offlineLimitEnvironments(selected);
   const account = accounts.find((candidate) => candidate.key === accountKey);
+  const accountOffline = account ? isAccountOffline(account, offline.offlineIds) : false;
   const driverPool = collectLimitPools(accounts, now).find(
     (candidate) => candidate.driver === account?.driver,
   );
@@ -747,7 +803,9 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
   const [revealed, setRevealed] = useState(false);
   const gt = useGT();
   const m = useMessages();
+  const windowReset = window ? windowResetLabels(window, now, m, accountOffline) : null;
   const resolvedAccountName = account ? accountName(account, m) : undefined;
+  const accountUpdatedLabel = account ? relativeTime(account.limits.checkedAt, now, m) : null;
   return (
     <SettingsScreen title={gt("Account", { $context: "screen title" })}>
       <ScrollView
@@ -791,9 +849,27 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
               ) : null}
             </View>
             <View className="gap-3 rounded-[24px] border-continuous bg-grouped-card p-4">
+              {accountOffline ? (
+                <View className="flex-row items-center gap-2 rounded-xl border border-warning-border bg-warning px-3 py-2">
+                  <SymbolView
+                    name="wifi.slash"
+                    size={14}
+                    tintColorClassName="accent-warning-foreground"
+                  />
+                  <Text className="min-w-0 flex-1 text-xs font-t3-medium text-warning-foreground">
+                    {accountUpdatedLabel
+                      ? gt("Offline · last synced {time}. Reconnect to refresh.", {
+                          time: accountUpdatedLabel,
+                        })
+                      : gt("Offline · reconnect to refresh.")}
+                  </Text>
+                </View>
+              ) : null}
               <View className="flex-row items-center justify-between gap-2">
                 <Text className="text-sm font-t3-medium text-foreground">{window.label}</Text>
-                {warnNearLimit && window.usedPercent >= USAGE_WARNING_PERCENT ? (
+                {warnNearLimit &&
+                !windowReset?.expired &&
+                window.usedPercent >= USAGE_WARNING_PERCENT ? (
                   <Text className="text-xs font-t3-medium text-warning-foreground">
                     <T>Near limit</T>
                   </Text>
@@ -804,7 +880,11 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
                   <Var>{remainingPercent(window)}</Var>% left
                 </T>
               </Text>
-              {window.resetsAt ? (
+              {windowReset?.expired ? (
+                <Text selectable className="text-sm text-foreground-muted">
+                  {windowReset.full}
+                </Text>
+              ) : window.resetsAt ? (
                 <Text selectable className="text-sm text-foreground-muted">
                   <T>
                     Resets{" "}
@@ -838,8 +918,11 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
                   <T>Other windows</T>
                 </Text>
                 {otherWindows.map((other) => {
-                  const otherReset = resetLabels(other, now, m)?.full;
-                  const near = warnNearLimit && other.usedPercent >= USAGE_WARNING_PERCENT;
+                  const otherReset = windowResetLabels(other, now, m, accountOffline);
+                  const near =
+                    warnNearLimit &&
+                    !otherReset?.expired &&
+                    other.usedPercent >= USAGE_WARNING_PERCENT;
                   return (
                     <View
                       key={`${other.kind}:${other.id}`}
@@ -849,8 +932,8 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
                         <Text className="text-sm font-t3-medium text-foreground">
                           {other.label}
                         </Text>
-                        {otherReset ? (
-                          <Text className="text-xs text-foreground-muted">{otherReset}</Text>
+                        {otherReset?.full ? (
+                          <Text className="text-xs text-foreground-muted">{otherReset.full}</Text>
                         ) : null}
                       </View>
                       <Text
