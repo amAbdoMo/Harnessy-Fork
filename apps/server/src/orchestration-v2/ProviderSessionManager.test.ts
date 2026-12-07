@@ -6990,3 +6990,258 @@ it.effect(
       );
     }),
 );
+
+it.effect(
+  "ProviderSessionManagerV2 reopens an exclusive session when MCP servers change mid-session",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const mcpConfigs = yield* Ref.make<
+        ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+      >([]);
+      const settings = yield* ServerSettings.ServerSettingsService.pipe(
+        Effect.provide(
+          ServerSettings.layerTest({
+            mcpServers: {
+              coral_eland: {
+                enabled: true,
+                transport: { type: "stdio", command: "npx", args: ["-y", "coral-mcp"] },
+              },
+            },
+          }),
+        ),
+      );
+      const effect = Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+        const now = yield* DateTime.now;
+        const projectId = yield* idAllocator.allocate.project({
+          fixtureName: "provider-session-manager-mcp-sync-exclusive",
+        });
+        const threadId = yield* idAllocator.allocate.thread({
+          fixtureName: "provider-session-manager-mcp-sync-exclusive",
+          projectId,
+        });
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+
+        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+        assert.equal((yield* Ref.get(state)).openCount, 1);
+        assert.deepEqual(
+          (yield* mcpSessions.read(threadId))?.tools?.servers.map((server) => server.name),
+          ["coral_eland"],
+        );
+
+        // Unchanged MCP settings keep the live session open.
+        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+        assert.equal((yield* Ref.get(state)).openCount, 1);
+        assert.equal((yield* Ref.get(state)).closeCount, 0);
+
+        // Disabling the old server and enabling a new one reopens the idle session on next open.
+        yield* settings.updateSettings({
+          mcpServers: {
+            coral_eland: {
+              enabled: false,
+              transport: { type: "stdio", command: "npx", args: ["-y", "coral-mcp"], env: [] },
+            },
+            hndbeauty: {
+              enabled: true,
+              transport: { type: "stdio", command: "npx", args: ["-y", "hndbeauty-mcp"], env: [] },
+            },
+          },
+        });
+        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+        assert.equal((yield* Ref.get(state)).openCount, 2);
+        assert.equal((yield* Ref.get(state)).closeCount, 1);
+        assert.deepEqual(
+          (yield* mcpSessions.read(threadId))?.tools?.servers.map((server) => server.name),
+          ["hndbeauty"],
+        );
+        assert.deepEqual(
+          (yield* Ref.get(mcpConfigs)).map((config) =>
+            config?.tools?.servers.map((server) => server.name),
+          ),
+          [["coral_eland"], ["hndbeauty"]],
+        );
+
+        // Removing the server mid-session also reopens and drops it from the session.
+        yield* settings.updateSettings({
+          mcpServers: { hndbeauty: null },
+        });
+        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+        assert.equal((yield* Ref.get(state)).openCount, 3);
+        assert.equal((yield* Ref.get(state)).closeCount, 2);
+        assert.deepEqual(
+          (yield* mcpSessions.read(threadId))?.tools?.servers.map((server) => server.name),
+          [],
+        );
+        assert.deepEqual(
+          (yield* Ref.get(mcpConfigs)).map((config) =>
+            config?.tools?.servers.map((server) => server.name),
+          ),
+          [["coral_eland"], ["hndbeauty"], []],
+        );
+      });
+
+      yield* effect.pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 60_000,
+            capabilities: ExclusiveCapabilities,
+            mcpConfigs,
+            serverSettingsLayer: Layer.succeed(ServerSettings.ServerSettingsService, settings),
+          }),
+        ),
+        Effect.scoped,
+      );
+    }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 reloads only the idle thread in a shared session when MCP servers change",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const settings = yield* ServerSettings.ServerSettingsService.pipe(
+        Effect.provide(
+          ServerSettings.layerTest({
+            mcpServers: {
+              coral_eland: {
+                enabled: true,
+                transport: { type: "stdio", command: "npx", args: ["-y", "coral-mcp"] },
+              },
+            },
+          }),
+        ),
+      );
+      const effect = Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+        const now = yield* DateTime.now;
+        const projectId = yield* idAllocator.allocate.project({
+          fixtureName: "provider-session-manager-mcp-sync-shared",
+        });
+        const threadA = yield* idAllocator.allocate.thread({
+          fixtureName: "provider-session-manager-mcp-sync-shared-a",
+          projectId,
+        });
+        const threadB = yield* idAllocator.allocate.thread({
+          fixtureName: "provider-session-manager-mcp-sync-shared-b",
+          projectId,
+        });
+        const providerSessionId = idAllocator.derive.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+        });
+        yield* eventSink.write({
+          events: [
+            yield* makeThreadCreatedEvent({ idAllocator, threadId: threadA, now }),
+            yield* makeThreadCreatedEvent({ idAllocator, threadId: threadB, now }),
+          ],
+        });
+        const providerThreadA = makeProviderThread({
+          idAllocator,
+          threadId: threadA,
+          providerSessionId,
+          nativeThreadId: "native-mcp-shared-a",
+          now,
+        });
+        const providerThreadB = makeProviderThread({
+          idAllocator,
+          threadId: threadB,
+          providerSessionId,
+          nativeThreadId: "native-mcp-shared-b",
+          now,
+        });
+
+        const runtimeA = yield* manager.open({
+          threadId: threadA,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const runtimeB = yield* manager.open({
+          threadId: threadB,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        yield* runtimeA.resumeThread({
+          providerThread: providerThreadA,
+          threadId: threadA,
+          modelSelection,
+          runtimePolicy,
+        });
+        yield* runtimeB.resumeThread({
+          providerThread: providerThreadB,
+          threadId: threadB,
+          modelSelection,
+          runtimePolicy,
+        });
+        assert.equal((yield* Ref.get(state)).openCount, 1);
+        assert.equal((yield* Ref.get(state)).resumeCount, 2);
+
+        // Cache hit before any MCP change.
+        yield* runtimeA.resumeThread({
+          providerThread: providerThreadA,
+          threadId: threadA,
+          modelSelection,
+          runtimePolicy,
+        });
+        assert.equal((yield* Ref.get(state)).resumeCount, 2);
+
+        // Switching MCP servers reloads thread A on its next resume without closing the shared session.
+        yield* settings.updateSettings({
+          mcpServers: {
+            coral_eland: {
+              enabled: false,
+              transport: { type: "stdio", command: "npx", args: ["-y", "coral-mcp"], env: [] },
+            },
+            hndbeauty: {
+              enabled: true,
+              transport: { type: "stdio", command: "npx", args: ["-y", "hndbeauty-mcp"], env: [] },
+            },
+          },
+        });
+        yield* manager.open({
+          threadId: threadA,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        yield* runtimeA.resumeThread({
+          providerThread: providerThreadA,
+          threadId: threadA,
+          modelSelection,
+          runtimePolicy,
+        });
+        assert.equal((yield* Ref.get(state)).openCount, 1);
+        assert.equal((yield* Ref.get(state)).resumeCount, 3);
+        assert.deepEqual((yield* Ref.get(state)).unloadedNativeThreadIds, ["native-mcp-shared-a"]);
+        assert.deepEqual(
+          (yield* mcpSessions.read(threadA))?.tools?.servers.map((server) => server.name),
+          ["hndbeauty"],
+        );
+      });
+
+      yield* effect.pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 60_000,
+            serverSettingsLayer: Layer.succeed(ServerSettings.ServerSettingsService, settings),
+          }),
+        ),
+        Effect.scoped,
+      );
+    }),
+);

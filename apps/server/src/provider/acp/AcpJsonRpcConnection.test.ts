@@ -643,6 +643,53 @@ describe("AcpSessionRuntime", () => {
     );
   });
 
+  it.effect("keeps HTTP MCP servers when acceptsUnadvertisedHttpMcp is enabled", () => {
+    const requestEvents: Array<AcpSessionRuntime.AcpSessionRequestLogEvent> = [];
+    const httpServer = {
+      type: "http" as const,
+      name: "docs",
+      url: "https://docs.example.test/mcp",
+      headers: [],
+    };
+    return Effect.gen(function* () {
+      const runtime = yield* AcpSessionRuntime.AcpSessionRuntime;
+      yield* runtime.start();
+
+      const created = requestEvents.find(
+        (event) => event.method === "session/new" && event.status === "started",
+      );
+      expect(created?.payload).toMatchObject({
+        mcpServers: [
+          { type: "stdio", name: "t3-code", command: "/usr/bin/node", args: [] },
+          httpServer,
+        ],
+      });
+    }).pipe(
+      Effect.provide(
+        AcpSessionRuntime.layer({
+          spawn: {
+            command: mockAgentCommand,
+            args: mockAgentArgs,
+          },
+          cwd: process.cwd(),
+          clientInfo: { name: "t3-test", version: "0.0.0" },
+          authMethodId: "test",
+          acceptsUnadvertisedHttpMcp: true,
+          mcpServers: [
+            { type: "stdio", name: "t3-code", command: "/usr/bin/node", args: [] },
+            httpServer,
+          ],
+          requestLogger: (event) =>
+            Effect.sync(() => {
+              requestEvents.push(event);
+            }),
+        }),
+      ),
+      Effect.scoped,
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    );
+  });
+
   it.effect("supports v2 session deletion and secret-safe provider management", () => {
     const requestEvents: Array<AcpSessionRuntime.AcpSessionRequestLogEvent> = [];
     return Effect.gen(function* () {

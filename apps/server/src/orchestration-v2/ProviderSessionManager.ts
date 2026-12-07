@@ -339,6 +339,9 @@ interface LiveSessionEntry {
   /** null marks an unknown catalog; undefined means MCP refresh is not configured. */
   readonly openedWithLinkedEnvironments: boolean | null | undefined;
   readonly linkedEnvironmentsByThread: ReadonlyMap<ThreadId, boolean | null>;
+  /** null marks an unreadable settings snapshot; undefined means MCP refresh is not configured. */
+  readonly openedWithToolsFingerprint: string | null | undefined;
+  readonly toolsFingerprintByThread: ReadonlyMap<ThreadId, string | null>;
   /** Scope revocation to recorded credential ids so superseded sessions cannot revoke replacements opened before detach. */
   readonly mcpCredentialIdByThread: ReadonlyMap<ThreadId, string>;
   readonly supportsMultipleProviderThreads: boolean;
@@ -542,6 +545,7 @@ export const layerWithOptions = (
               browser: true,
               device: false,
               tools: EMPTY_MCP_PROVIDER_SESSION_TOOLS,
+              toolsFingerprint: EMPTY_MCP_PROVIDER_SESSION_TOOLS.fingerprint,
             };
           return yield* Effect.gen(function* () {
             const settings = yield* serverSettings.value.getSettings;
@@ -557,7 +561,11 @@ export const layerWithOptions = (
               const project = Option.isSome(projectService)
                 ? yield* projectService.value.getById(thread.projectId)
                 : Option.none();
-              if (Option.isNone(project))
+              if (Option.isNone(project)) {
+                const tools = yield* withEnvironmentReferences(
+                  threadId,
+                  resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
+                );
                 return {
                   browser: browserOverridden ? false : settings.enableAgentBrowserAccess,
                   device:
@@ -565,20 +573,21 @@ export const layerWithOptions = (
                     !deviceOverridden &&
                     settings.enableAgentDeviceAccess,
                   // Project tool settings are keyed by id, so they apply without the project.
-                  tools: yield* withEnvironmentReferences(
-                    threadId,
-                    resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
-                  ),
+                  tools,
+                  toolsFingerprint: tools.fingerprint,
                 };
+              }
             }
             const effective = resolveProjectSettings(settings, thread.projectId).settings;
+            const tools = yield* withEnvironmentReferences(
+              threadId,
+              resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
+            );
             return {
               browser: effective.enableAgentBrowserAccess,
               device: settings.enableDeviceSupport && effective.enableAgentDeviceAccess,
-              tools: yield* withEnvironmentReferences(
-                threadId,
-                resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
-              ),
+              tools,
+              toolsFingerprint: tools.fingerprint,
             };
           }).pipe(
             Effect.catch((cause) =>
@@ -602,6 +611,7 @@ export const layerWithOptions = (
                   browser: false,
                   device: false,
                   tools: agentTools([], [...lastKnown, ...threadOff]),
+                  toolsFingerprint: null,
                 };
               }),
             ),
@@ -615,6 +625,12 @@ export const layerWithOptions = (
           Effect.orElseSucceed(() => null),
         );
       });
+      const readToolsFingerprint = (threadId: ThreadId) =>
+        options.configureMcp === false || Option.isNone(serverSettings)
+          ? Effect.succeed<string | null | undefined>(undefined)
+          : agentAccessSettings(threadId).pipe(
+              Effect.map(({ toolsFingerprint }) => toolsFingerprint),
+            );
       const layerScope = yield* Effect.scope;
       // Group signals stop providers before restart capture; drop post-signal events so recovery owns that state.
       const shutdownSignal = { received: false };
@@ -657,6 +673,7 @@ export const layerWithOptions = (
       interface PreparedMcpCredential {
         readonly mcpCredentialId: string | undefined;
         readonly issued: boolean;
+        readonly toolsFingerprint: string | null | undefined;
       }
       /** ACP and OpenCode consume credentials during openSession; reserve them against revocation until publication. */
       const mcpCredentialReservations = new Map<string, number>();
@@ -684,9 +701,13 @@ export const layerWithOptions = (
         providerInstanceId: ProviderInstanceId,
       ): Effect.Effect<PreparedMcpCredential> =>
         options.configureMcp === false
-          ? mcpSessions
-              .clear(threadId)
-              .pipe(Effect.as<PreparedMcpCredential>({ mcpCredentialId: undefined, issued: false }))
+          ? mcpSessions.clear(threadId).pipe(
+              Effect.as<PreparedMcpCredential>({
+                mcpCredentialId: undefined,
+                issued: false,
+                toolsFingerprint: undefined,
+              }),
+            )
           : mcpPrepareLock.withLock(
               threadId,
               Effect.gen(function* () {
@@ -695,7 +716,11 @@ export const layerWithOptions = (
                   browser: browserToolsAvailable,
                   device: deviceToolsAvailable,
                   tools,
+                  toolsFingerprint,
                 } = yield* agentAccessSettings(threadId);
+                const trackedToolsFingerprint = Option.isNone(serverSettings)
+                  ? undefined
+                  : toolsFingerprint;
                 const capabilities = new Set<
                   import("../mcp/McpInvocationContext.ts").McpCapability
                 >(["orchestration", "worktree", "pull-requests", "issues"]);
@@ -743,7 +768,11 @@ export const layerWithOptions = (
                     // The credential stays; the user's tools are re-read on
                     // every prepare so a reopened process picks up an edit.
                     yield* mcpSessions.set({ ...existing, tools });
-                    return { mcpCredentialId: existing.providerSessionId, issued: false };
+                    return {
+                      mcpCredentialId: existing.providerSessionId,
+                      issued: false,
+                      toolsFingerprint: trackedToolsFingerprint,
+                    };
                   }
                   dropMcpCredentialReservation(threadId, existing.providerSessionId);
                 }
@@ -766,7 +795,28 @@ export const layerWithOptions = (
                     ),
                 });
                 reserveMcpCredential(threadId, credential.config.providerSessionId);
-                return { mcpCredentialId: credential.config.providerSessionId, issued: true };
+                return {
+                  mcpCredentialId: credential.config.providerSessionId,
+                  issued: true,
+                  toolsFingerprint: trackedToolsFingerprint,
+                };
+              }),
+            );
+      /** Refreshes the thread's MCP servers and disabled skills without rotating an active credential. */
+      const refreshMcpSessionTools = (
+        threadId: ThreadId,
+      ): Effect.Effect<string | null | undefined> =>
+        options.configureMcp === false || Option.isNone(serverSettings)
+          ? Effect.undefined
+          : mcpPrepareLock.withLock(
+              threadId,
+              Effect.gen(function* () {
+                const { tools, toolsFingerprint } = yield* agentAccessSettings(threadId);
+                const existing = yield* mcpSessions.read(threadId);
+                if (existing !== undefined) {
+                  yield* mcpSessions.set({ ...existing, tools });
+                }
+                return toolsFingerprint;
               }),
             );
       const clearMcpSession = (threadId: ThreadId, mcpCredentialId?: string) =>
@@ -1964,12 +2014,15 @@ export const layerWithOptions = (
           loadedProviderThreadKeyByThread.delete(input.threadId);
           const linkedEnvironmentsByThread = new Map(entry.linkedEnvironmentsByThread);
           linkedEnvironmentsByThread.delete(input.threadId);
+          const toolsFingerprintByThread = new Map(entry.toolsFingerprintByThread);
+          toolsFingerprintByThread.delete(input.threadId);
           const updated = new Map(current);
           updated.set(key, {
             ...entry,
             attachedThreadIds,
             loadedProviderThreadKeyByThread,
             linkedEnvironmentsByThread,
+            toolsFingerprintByThread,
           });
           return updated;
         });
@@ -2007,12 +2060,13 @@ export const layerWithOptions = (
           return new Map(current).set(key, { ...entry, loadedProviderThreadKeyByThread });
         });
 
-      /** Pass the setting read before a native load; cache hits keep the earlier record. */
+      /** Pass the settings read before a native load; cache hits keep the earlier record. */
       const markProviderThreadLoaded = (input: {
         readonly providerSessionId: ProviderSessionId;
         readonly threadId: ThreadId;
         readonly providerThreadKey: string;
         readonly linkedEnvironments: boolean | null | undefined;
+        readonly toolsFingerprint: string | null | undefined;
       }) =>
         Ref.update(sessions, (current) => {
           const key = sessionKey(input.providerSessionId);
@@ -2029,19 +2083,30 @@ export const layerWithOptions = (
           ) {
             linkedEnvironmentsByThread.set(input.threadId, input.linkedEnvironments);
           }
+          const toolsFingerprintByThread = new Map(entry.toolsFingerprintByThread);
+          if (input.toolsFingerprint !== undefined) {
+            toolsFingerprintByThread.set(input.threadId, input.toolsFingerprint);
+          }
           const updated = new Map(current);
           updated.set(key, {
             ...entry,
             loadedProviderThreadKeyByThread,
             linkedEnvironmentsByThread,
+            toolsFingerprintByThread,
           });
           return updated;
         });
 
-      const loadNatively = <A, E>(load: Effect.Effect<A, E>) =>
+      const loadNatively = <A, E>(threadId: ThreadId, load: Effect.Effect<A, E>) =>
         readLinkedEnvironments.pipe(
           Effect.flatMap((linkedEnvironments) =>
-            load.pipe(Effect.map((loaded) => ({ loaded, linkedEnvironments }))),
+            refreshMcpSessionTools(threadId).pipe(
+              Effect.flatMap((toolsFingerprint) =>
+                load.pipe(
+                  Effect.map((loaded) => ({ loaded, linkedEnvironments, toolsFingerprint })),
+                ),
+              ),
+            ),
           ),
         );
 
@@ -2422,6 +2487,8 @@ export const layerWithOptions = (
                     }
                     const linkedEnvironmentsByThread = new Map(latest.linkedEnvironmentsByThread);
                     linkedEnvironmentsByThread.delete(input.threadId);
+                    const toolsFingerprintByThread = new Map(latest.toolsFingerprintByThread);
+                    toolsFingerprintByThread.delete(input.threadId);
                     // Session updates go to every attached thread, so a shared process that kept
                     // its finished threads attached wrote each update once per thread ever run.
                     const detach =
@@ -2438,6 +2505,7 @@ export const layerWithOptions = (
                         ...latest,
                         attachedThreadIds,
                         linkedEnvironmentsByThread,
+                        toolsFingerprintByThread,
                       }),
                     ] as const;
                   }),
@@ -2471,8 +2539,8 @@ export const layerWithOptions = (
       );
 
       /** A shared runtime reloads only this idle thread so the others keep their processes. */
-      const unloadForLinkedEnvironments = Effect.fn(
-        "ProviderSessionManager.unloadForLinkedEnvironments",
+      const unloadForSessionConfigChange = Effect.fn(
+        "ProviderSessionManager.unloadForSessionConfigChange",
       )(function* (input: {
         readonly providerSessionId: ProviderSessionId;
         readonly threadId: ThreadId;
@@ -2480,19 +2548,31 @@ export const layerWithOptions = (
       }) {
         const key = sessionKey(input.providerSessionId);
         const entry = (yield* Ref.get(sessions)).get(key);
-        const loadedWith = entry?.linkedEnvironmentsByThread.get(input.threadId);
+        const loadedWithLinked = entry?.linkedEnvironmentsByThread.get(input.threadId);
+        const loadedWithTools = entry?.toolsFingerprintByThread.get(input.threadId);
         const unloadThread = entry?.runtime.unloadThread;
         if (
           entry === undefined ||
           !entry.supportsMultipleProviderThreads ||
           unloadThread === undefined ||
-          loadedWith === undefined ||
+          (loadedWithLinked === undefined && loadedWithTools === undefined) ||
           input.providerThread.nativeThreadRef === null
         ) {
           return;
         }
-        const linkedEnvironments = yield* readLinkedEnvironments;
-        if (typeof linkedEnvironments !== "boolean" || linkedEnvironments === loadedWith) return;
+        const linkedEnvironments =
+          loadedWithLinked === undefined ? undefined : yield* readLinkedEnvironments;
+        const linkedChanged =
+          loadedWithLinked !== undefined &&
+          typeof linkedEnvironments === "boolean" &&
+          linkedEnvironments !== loadedWithLinked;
+        const toolsFingerprint =
+          loadedWithTools === undefined ? undefined : yield* readToolsFingerprint(input.threadId);
+        const toolsChanged =
+          loadedWithTools !== undefined &&
+          typeof toolsFingerprint === "string" &&
+          toolsFingerprint !== loadedWithTools;
+        if (!linkedChanged && !toolsChanged) return;
         yield* threadAttachment.withLock(
           threadAttachmentKey(input),
           Effect.gen(function* () {
@@ -2513,7 +2593,8 @@ export const layerWithOptions = (
               const latest = current.get(key);
               if (
                 latest?.runtime !== entry.runtime ||
-                latest.linkedEnvironmentsByThread.get(input.threadId) !== loadedWith ||
+                latest.linkedEnvironmentsByThread.get(input.threadId) !== loadedWithLinked ||
+                latest.toolsFingerprintByThread.get(input.threadId) !== loadedWithTools ||
                 hasBusyTurn(latest, input.providerThread.id)
               ) {
                 return [false, current] as const;
@@ -2536,11 +2617,17 @@ export const layerWithOptions = (
                   if (latest?.runtime !== entry.runtime) return current;
                   const linkedEnvironmentsByThread = new Map(latest.linkedEnvironmentsByThread);
                   linkedEnvironmentsByThread.delete(input.threadId);
-                  return new Map(current).set(key, { ...latest, linkedEnvironmentsByThread });
+                  const toolsFingerprintByThread = new Map(latest.toolsFingerprintByThread);
+                  toolsFingerprintByThread.delete(input.threadId);
+                  return new Map(current).set(key, {
+                    ...latest,
+                    linkedEnvironmentsByThread,
+                    toolsFingerprintByThread,
+                  });
                 }),
               ),
               Effect.catchCause((cause) =>
-                Effect.logWarning("orchestration-v2.driver-session.links-unload-failed", {
+                Effect.logWarning("orchestration-v2.driver-session.config-unload-failed", {
                   providerSessionId: input.providerSessionId,
                   threadId: input.threadId,
                   cause,
@@ -2552,22 +2639,35 @@ export const layerWithOptions = (
       });
 
       /** An exclusive runtime configures MCP at open, so it reopens once nothing would be lost. */
-      const releaseForLinkedEnvironments = Effect.fn(
-        "ProviderSessionManager.releaseForLinkedEnvironments",
-      )(function* (entry: LiveSessionEntry) {
+      const releaseForSessionConfigChange = Effect.fn(
+        "ProviderSessionManager.releaseForSessionConfigChange",
+      )(function* (entry: LiveSessionEntry, threadId: ThreadId) {
         if (
           entry.supportsMultipleProviderThreads ||
           entry.runtime.canResumeAfterRestart === false ||
-          entry.openedWithLinkedEnvironments === undefined ||
+          (entry.openedWithLinkedEnvironments === undefined &&
+            entry.openedWithToolsFingerprint === undefined) ||
           entry.busyTurns.size > 0
         ) {
           return;
         }
-        const linkedEnvironments = yield* readLinkedEnvironments;
-        if (
-          typeof linkedEnvironments !== "boolean" ||
-          linkedEnvironments === entry.openedWithLinkedEnvironments
-        ) {
+        const linkedEnvironments =
+          entry.openedWithLinkedEnvironments === undefined
+            ? undefined
+            : yield* readLinkedEnvironments;
+        const linkedChanged =
+          entry.openedWithLinkedEnvironments !== undefined &&
+          typeof linkedEnvironments === "boolean" &&
+          linkedEnvironments !== entry.openedWithLinkedEnvironments;
+        const toolsFingerprint =
+          entry.openedWithToolsFingerprint === undefined
+            ? undefined
+            : yield* readToolsFingerprint(threadId);
+        const toolsChanged =
+          entry.openedWithToolsFingerprint !== undefined &&
+          typeof toolsFingerprint === "string" &&
+          toolsFingerprint !== entry.openedWithToolsFingerprint;
+        if (!linkedChanged && !toolsChanged) {
           return;
         }
         const providerSessionId = entry.runtime.providerSessionId;
@@ -2581,10 +2681,14 @@ export const layerWithOptions = (
               );
         if (hasPendingWork || (yield* hasListeningAgentServerFor(entry.attachedThreadIds))) return;
         // Checked under the request permit so a runless request mid-persist is not cancelled.
-        const hasUnfinishedRecords = Effect.forEach(entry.attachedThreadIds, (threadId) =>
-          projectionStore.getThreadRecords(threadId, ["runtimeRequests", "providerThreads"], {
-            runtimeRequestStatuses: ["pending"],
-          }),
+        const hasUnfinishedRecords = Effect.forEach(entry.attachedThreadIds, (attachedThreadId) =>
+          projectionStore.getThreadRecords(
+            attachedThreadId,
+            ["runtimeRequests", "providerThreads"],
+            {
+              runtimeRequestStatuses: ["pending"],
+            },
+          ),
         ).pipe(
           Effect.map((projections) =>
             projections.some(
@@ -2606,7 +2710,9 @@ export const layerWithOptions = (
         yield* releaseEntry({
           providerSessionId,
           reason: "idle_timeout",
-          detail: "Linked environments changed; reopening the provider session.",
+          detail: toolsChanged
+            ? "MCP servers or skills changed; reopening the provider session."
+            : "Linked environments changed; reopening the provider session.",
           onlyIfIdleGeneration: generation,
           keepIf: hasUnfinishedRecords,
         }).pipe(logReleaseFailure(providerSessionId));
@@ -2783,8 +2889,8 @@ export const layerWithOptions = (
                 providerInstanceId: runtime.instanceId,
               }),
             ).pipe(
-              Effect.andThen(loadNatively(runtime.ensureThread(input))),
-              Effect.tap(({ loaded: providerThread, linkedEnvironments }) =>
+              Effect.andThen(loadNatively(input.threadId, runtime.ensureThread(input))),
+              Effect.tap(({ loaded: providerThread, linkedEnvironments, toolsFingerprint }) =>
                 markProviderThreadLoaded({
                   providerSessionId,
                   threadId: input.threadId,
@@ -2795,6 +2901,7 @@ export const layerWithOptions = (
                     runtimePolicy: input.runtimePolicy,
                   }),
                   linkedEnvironments,
+                  toolsFingerprint,
                 }),
               ),
               Effect.map(({ loaded }) => loaded),
@@ -2828,7 +2935,7 @@ export const layerWithOptions = (
                 }),
               ),
               Effect.andThen(
-                unloadForLinkedEnvironments({
+                unloadForSessionConfigChange({
                   providerSessionId,
                   threadId,
                   providerThread: input.providerThread,
@@ -2842,10 +2949,11 @@ export const layerWithOptions = (
                   ? Effect.succeed({
                       loaded: input.providerThread,
                       linkedEnvironments: undefined,
+                      toolsFingerprint: undefined,
                     })
-                  : loadNatively(runtime.resumeThread(input)),
+                  : loadNatively(threadId, runtime.resumeThread(input)),
               ),
-              Effect.tap(({ loaded: providerThread, linkedEnvironments }) =>
+              Effect.tap(({ loaded: providerThread, linkedEnvironments, toolsFingerprint }) =>
                 markProviderThreadLoaded({
                   providerSessionId,
                   threadId,
@@ -2860,6 +2968,7 @@ export const layerWithOptions = (
                       : { runtimePolicy: input.runtimePolicy }),
                   }),
                   linkedEnvironments,
+                  toolsFingerprint,
                 }),
               ),
               Effect.map(({ loaded }) => loaded),
@@ -2874,8 +2983,8 @@ export const layerWithOptions = (
                 providerInstanceId: runtime.instanceId,
               }),
             ).pipe(
-              Effect.andThen(loadNatively(runtime.forkThread(input))),
-              Effect.tap(({ loaded: providerThread, linkedEnvironments }) =>
+              Effect.andThen(loadNatively(input.targetThreadId, runtime.forkThread(input))),
+              Effect.tap(({ loaded: providerThread, linkedEnvironments, toolsFingerprint }) =>
                 markProviderThreadLoaded({
                   providerSessionId,
                   threadId: input.targetThreadId,
@@ -2890,6 +2999,7 @@ export const layerWithOptions = (
                       : { runtimePolicy: input.runtimePolicy }),
                   }),
                   linkedEnvironments,
+                  toolsFingerprint,
                 }),
               ),
               Effect.map(({ loaded }) => loaded),
@@ -3414,7 +3524,7 @@ export const layerWithOptions = (
               }
               const key = sessionKey(input.providerSessionId);
               const live = (yield* Ref.get(sessions)).get(key);
-              if (live !== undefined) yield* releaseForLinkedEnvironments(live);
+              if (live !== undefined) yield* releaseForSessionConfigChange(live, input.threadId);
               const existing = (yield* Ref.get(sessions)).get(key);
               if (existing !== undefined) {
                 const attached = existing.attachedThreadIds.has(input.threadId);
@@ -3431,6 +3541,7 @@ export const layerWithOptions = (
                   threadId: input.threadId,
                   providerInstanceId: existing.runtime.instanceId,
                 });
+                if (attached) yield* refreshMcpSessionTools(input.threadId);
                 yield* touchActivity(input.providerSessionId);
                 return existing.exposedRuntime;
               }
@@ -3531,6 +3642,8 @@ export const layerWithOptions = (
                 loadedProviderThreadKeyByThread: new Map(),
                 openedWithLinkedEnvironments,
                 linkedEnvironmentsByThread: new Map(),
+                openedWithToolsFingerprint: prepared.toolsFingerprint,
+                toolsFingerprintByThread: new Map(),
                 mcpCredentialIdByThread:
                   mcpCredentialId === undefined
                     ? new Map()
@@ -3784,6 +3897,8 @@ export const layerWithOptions = (
               loadedProviderThreadKeyByThread.delete(input.threadId);
               const linkedEnvironmentsByThread = new Map(entry.linkedEnvironmentsByThread);
               linkedEnvironmentsByThread.delete(input.threadId);
+              const toolsFingerprintByThread = new Map(entry.toolsFingerprintByThread);
+              toolsFingerprintByThread.delete(input.threadId);
               const mcpCredentialIdByThread =
                 input.revokeMcpCredential === true
                   ? (() => {
@@ -3804,6 +3919,7 @@ export const layerWithOptions = (
                 attachedThreadIds,
                 loadedProviderThreadKeyByThread,
                 linkedEnvironmentsByThread,
+                toolsFingerprintByThread,
                 mcpCredentialIdByThread,
                 idleThreadUnloads,
               };

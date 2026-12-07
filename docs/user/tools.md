@@ -8,7 +8,7 @@ header as **Secret** to save it in the environment's secret store.
 Use **Test connection** to check the saved configuration and open the tool count to search the
 tools the server advertises. If the test reports a missing variable or required authentication,
 edit the configuration and test again. You can also use **Save & test** while editing.
-Changes apply to new agent sessions.
+Changes apply on the next turn in existing sessions as well as new sessions.
 
 On desktop and web, **Import JSON** previews server names and secret fields before adding new
 servers. Existing server IDs are skipped. **Copy JSON** exports configuration with environment
