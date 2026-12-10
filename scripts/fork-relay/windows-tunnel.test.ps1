@@ -22,7 +22,8 @@ function Invoke-RestMethod($Uri) {
   return @{ environmentId = $scenario.id; serverVersion = '0.1.15' }
 }
 
-function Start-Process($RedirectStandardError) {
+function Start-Process($FilePath, $ArgumentList, $WindowStyle, [switch]$PassThru, $RedirectStandardError) {
+  $scenario.args = $ArgumentList
   $scenario.stderr += $RedirectStandardError
   $command = if ($scenario.failSsh) {
     '[Console]::Error.WriteLine("Connection refused: fixture-secret"); exit 23'
@@ -42,6 +43,7 @@ function Start-Sleep($Milliseconds, $Seconds) {
   switch (++$scenario.tick) {
     1 {
       if (!$snapshot.pid) { throw 'SSH child did not start' }
+      if ($snapshot.sshPort -ne 2222 -or ($scenario.args -join ' ') -notmatch '(^| )-p 2222( |$)') { throw 'SSH port parameter was not forwarded' }
       $scenario.miss = $true
     }
     2 {
@@ -104,7 +106,7 @@ try {
   $fixtureLog = Join-Path $logDirectory.FullName 'fork-relay-tunnel.log'
   [IO.File]::WriteAllText($fixtureLog, ('x' * 256KB))
   try {
-    & $supervisor -SshTarget 'fixture@unused' -IdentityFile $fakeKey -StateDirectory $fixture.FullName -RelayOrigin $relay
+    & $supervisor -SshTarget 'fixture@unused' -SshPort 2222 -IdentityFile $fakeKey -StateDirectory $fixture.FullName -RelayOrigin $relay
   } catch {
     if ($_.Exception.Message -ne 'Fixture complete') { throw }
   }

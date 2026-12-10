@@ -3,6 +3,7 @@ param(
   [Parameter(Mandatory)][ValidatePattern('^[a-z_][a-z0-9_-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*$')][string]$SshTarget,
   [Parameter(Mandatory)][string]$IdentityFile,
   [Parameter(Mandatory)][uri]$RelayOrigin,
+  [ValidateRange(1, 65535)][int]$SshPort = 22,
   [string]$StateDirectory = (Join-Path $env:APPDATA 'T3 Workbench/data/userdata')
 )
 
@@ -27,7 +28,7 @@ $statusPath = Join-Path $state 'fork-relay-status.json'
 $logDirectory = [IO.Directory]::CreateDirectory((Join-Path $state 'logs'))
 $logPath = Join-Path $logDirectory.FullName 'fork-relay-tunnel.log'
 $status = [ordered]@{
-  state = 'waiting-local'; relayOrigin = $origin; sshTarget = $SshTarget; localPort = $null
+  state = 'waiting-local'; relayOrigin = $origin; sshTarget = $SshTarget; sshPort = $SshPort; localPort = $null
   pid = $null; lastPublicVerifiedAt = $null; lastPublicStatus = 'unchecked'; lastError = $null
   consecutiveFailures = 0; nextRetryAt = $null; updatedAt = $null
 }
@@ -167,7 +168,7 @@ try {
     } elseif (!$client -and (!$retryAt -or (Get-UtcTime) -ge $retryAt)) {
       $port = $ready.port
       $arguments = @(
-        '-N', '-T', '-i', ('"' + $identity + '"'), '-o', 'IdentitiesOnly=yes',
+        '-N', '-T', '-p', "$SshPort", '-i', ('"' + $identity + '"'), '-o', 'IdentitiesOnly=yes',
         '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=8',
         '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3',
         '-R', "127.0.0.1:18773:127.0.0.1:${port}", $SshTarget
