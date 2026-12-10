@@ -7,9 +7,11 @@ import * as Ref from "effect/Ref";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
+import { RemoteEnvironmentAuthUndeclaredStatusError } from "../rpc/http.ts";
 import * as RpcSession from "../rpc/session.ts";
-import type { ConnectionCatalogEntry } from "./catalog.ts";
+import { BearerConnectionProfile, type ConnectionCatalogEntry } from "./catalog.ts";
 import * as ConnectionDriver from "./driver.ts";
+import { mapRemoteEnvironmentError } from "./errors.ts";
 import {
   BearerConnectionTarget,
   ConnectionBlockedError,
@@ -108,6 +110,85 @@ describe("ConnectionDriver", () => {
       expect(error).toBe(refused);
     }),
   );
+
+  describe("LAN and public HTTPS routes", () => {
+    const route = (connectionId: string, httpBaseUrl: string) => {
+      const address = {
+        environmentId: ENTRY.target.environmentId,
+        label: "Host",
+        connectionId,
+      };
+      return {
+        target: new BearerConnectionTarget(address),
+        profile: Option.some(
+          new BearerConnectionProfile({
+            ...address,
+            httpBaseUrl,
+            wsBaseUrl: httpBaseUrl.replace(/^http/, "ws"),
+          }),
+        ),
+      };
+    };
+    const lan = route("lan", "http://192.168.1.2");
+    const https = route("public", "https://fork-relay.example.com");
+    const timeout = new ConnectionTransientError({ reason: "timeout", detail: "LAN timed out." });
+    const badGateway = mapRemoteEnvironmentError(
+      new RemoteEnvironmentAuthUndeclaredStatusError({
+        requestUrl: "https://fork-relay.example.com/.well-known/t3/environment",
+        status: 502,
+      }),
+    );
+    it.effect.each([
+      {
+        name: "uses HTTPS when it answers",
+        check: "answered",
+        failure: undefined,
+        attempts: [https.target],
+      },
+      {
+        name: "tries HTTPS when both probes are silent",
+        check: "silent",
+        failure: undefined,
+        attempts: [lan.target, https.target],
+      },
+      {
+        name: "reports the HTTPS gateway error after a LAN timeout",
+        check: "silent",
+        failure: badGateway,
+        attempts: [lan.target, https.target],
+      },
+      {
+        name: "retries an answered HTTPS route without waiting on the LAN",
+        check: "answered",
+        failure: badGateway,
+        attempts: [https.target],
+      },
+    ] as const)("$name", ({ check, failure, attempts }) =>
+      Effect.gen(function* () {
+        const attempted: Array<ConnectionCatalogEntry["target"]> = [];
+        const connection = {
+          prepared: { target: https.target } as PreparedConnection,
+          session: {} as RpcSession.RpcSession,
+        };
+        const result = yield* ConnectionDriver.connectOverRoutes(
+          { ...lan, enabled: true, alternateRoutes: [https] },
+          (candidate) => Effect.succeed(candidate.target === lan.target ? "silent" : check),
+          (candidate) => {
+            attempted.push(candidate.target);
+            if (candidate.target === lan.target) return Effect.fail(timeout);
+            return failure ? Effect.fail(failure) : Effect.succeed(connection);
+          },
+        ).pipe(Effect.scoped, Effect.result);
+        expect(attempted).toEqual(attempts);
+        if (failure)
+          expect(result).toMatchObject({
+            _tag: "Failure",
+            failure: { _tag: "ConnectionTransientError", httpStatus: 502 },
+          });
+        else expect(result).toMatchObject({ _tag: "Success", success: connection });
+      }),
+    );
+  });
 
   describe("publish-only relay", () => {
     const environment = { environmentId: EnvironmentId.make("environment-1"), label: "Host" };

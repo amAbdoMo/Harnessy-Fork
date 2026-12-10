@@ -308,6 +308,9 @@ export function mapRemoteEnvironmentError(
       return new ConnectionTransientError({
         reason: "remote-unavailable",
         ...detailFromError(error),
+        ...(error._tag === "RemoteEnvironmentAuthUndeclaredStatusError"
+          ? { httpStatus: error.status }
+          : {}),
         hop: "server",
         via,
       });

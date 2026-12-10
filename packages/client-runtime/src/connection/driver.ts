@@ -80,6 +80,9 @@ export class ConnectionDriver extends Context.Service<
   }
 >()("@t3tools/client-runtime/connection/driver/ConnectionDriver") {}
 
+const hasServerResponse = (error: ConnectionTransientError) =>
+  error.httpStatus !== undefined || error.reason === "remote-unavailable";
+
 export const connectOverRoutes = Effect.fn("ConnectionDriver.connectOverRoutes")(function* <R>(
   entry: ConnectionCatalogEntry,
   checkRoute: (route: ConnectionRoute) => Effect.Effect<RouteCheck>,
@@ -94,14 +97,13 @@ export const connectOverRoutes = Effect.fn("ConnectionDriver.connectOverRoutes")
       : yield* Effect.forEach(routes, (route) => Effect.forkChild(checkRoute(route)));
   const headStart = yield* Effect.forkChild(Effect.sleep(ROUTE_CHECK_HEAD_START_MS));
   const attemptScope = yield* Scope.Scope;
-  let transient: ConnectionAttemptError | undefined;
-  // Kept when `transient` is set aside below, so a relay refusal never ends retries.
-  let firstTransient: ConnectionAttemptError | undefined;
+  let transient: ConnectionTransientError | undefined;
+  let silentTransient: ConnectionTransientError | undefined;
   let blocked: ConnectionAttemptError | undefined;
   let relayRefused: ConnectionAttemptError | undefined;
   const refusedRouteIds: Array<string> = [];
   // Each route gets its own scope so a half-open session closes before the next try.
-  const attempt = Effect.fnUntraced(function* (route: ConnectionRoute) {
+  const attempt = Effect.fnUntraced(function* (route: ConnectionRoute, neverAnswered = false) {
     const routeScope = yield* Scope.fork(attemptScope);
     const result = yield* connectRoute(route).pipe(
       Scope.provide(routeScope),
@@ -110,8 +112,13 @@ export const connectOverRoutes = Effect.fn("ConnectionDriver.connectOverRoutes")
     );
     if (result._tag === "Failure") {
       if (result.failure._tag === "ConnectionTransientError") {
-        transient ??= result.failure;
-        firstTransient ??= result.failure;
+        if (!neverAnswered) transient ??= result.failure;
+        else if (
+          !silentTransient ||
+          (!hasServerResponse(silentTransient) && hasServerResponse(result.failure))
+        ) {
+          silentTransient = result.failure;
+        }
       }
       // A T3 Connect refusal cannot explain why a direct route failed.
       else if (result.failure.hop === "relay" || result.failure.hop === "tunnel")
@@ -147,20 +154,18 @@ export const connectOverRoutes = Effect.fn("ConnectionDriver.connectOverRoutes")
   const stillSilent = silent.filter((_, position) => late[position] === "silent");
   for (const { route } of [...answeredLate, ...stillSilent]) {
     // A route still silent after its whole check can hold the attempt open far
-    // longer than the check did. Once another route failed in a way that
+    // longer than the check did. Once a non-silent route failed in a way that
     // retries, the retry reaches it sooner than waiting here would.
     const neverAnswered = stillSilent.some((entry) => entry.route === route);
     if (transient !== undefined && neverAnswered) break;
-    const result = yield* attempt(route);
+    const result = yield* attempt(route, neverAnswered);
     if (result._tag === "Success") return { ...result.success, refusedRouteIds };
     if (result.failure.reason === "unsupported") return yield* result.failure;
-    // A route that never answered cannot explain why a host that answered refused.
-    if (neverAnswered && (blocked ?? relayRefused) !== undefined) transient = undefined;
   }
   return yield* (
     transient ??
     blocked ??
-    firstTransient ??
+    silentTransient ??
     relayRefused ??
     new ConnectionTransientError({
       reason: "endpoint-unavailable",

@@ -63,6 +63,8 @@ Use a dedicated hostname with a trusted certificate and the [relay site](../../s
 
 Run the [Windows tunnel supervisor](../../scripts/fork-relay/windows-tunnel.ps1) as the Windows user who runs the fork. It opens the relay while that user's configured fork is ready and reconnects the tunnel after network interruptions.
 
+In the fork's `userdata` directory, `fork-relay-status.json` shows the current SSH process, the last public environment check, and the next retry time. Check `logs/fork-relay-tunnel.log` for recent state changes and SSH failure details. The log rotates at 256 KiB and keeps one previous copy.
+
 ## One-time credentials setup
 
 ### npm OIDC trusted publishing
