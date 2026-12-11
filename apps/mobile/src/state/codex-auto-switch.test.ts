@@ -69,14 +69,24 @@ function config(
 const noRefresh = () => Effect.undefined;
 
 describe("resolveMobileCodexQuotaFallback", () => {
-  const source = codexAccount("codex", 96, 20);
+  const source = codexAccount("codex", 100, 20);
   const alternate = codexAccount("codex_business", 10, 15);
   const idleThread = { projectId, runtime: { status: "idle" as const }, latestRun: null };
   const baseMessage = { text: "continue the work" };
 
-  it.effect("picks a compatible account for an idle turn when enabled", () =>
+  it.effect("stays on the selected account at 95%-99% and switches at 100%", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(now);
+      expect(
+        yield* resolveMobileCodexQuotaFallback({
+          autoSwitchEnabled: true,
+          queuedMessage: baseMessage,
+          thread: idleThread,
+          modelSelection: selection,
+          serverConfig: config([codexAccount("codex", 96, 20), alternate]),
+          refresh: noRefresh,
+        }),
+      ).toBeUndefined();
       const picked = yield* resolveMobileCodexQuotaFallback({
         autoSwitchEnabled: true,
         queuedMessage: baseMessage,
@@ -193,7 +203,7 @@ describe("resolveMobileCodexQuotaFallback", () => {
         refresh: (instanceId) =>
           Effect.sync(() => {
             refreshed.push(instanceId);
-            if (instanceId === selected) return codexAccount("codex", 97, 30);
+            if (instanceId === selected) return codexAccount("codex", 100, 30);
             if (instanceId === alternate.instanceId) return codexAccount("codex_business", 12, 15);
             return undefined;
           }),

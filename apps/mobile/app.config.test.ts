@@ -58,7 +58,7 @@ it("isolates the Workbench preview identity and updates", async () => {
   expect(config.scheme).toBe("t3-workbench");
   expect(config.ios?.bundleIdentifier).toBe("io.github.t3workbench.preview");
   expect(config.android?.package).toBe("io.github.t3workbench.preview");
-  expect(config.android?.versionCode).toBe(23);
+  expect(config.android?.versionCode).toBe(24);
   expect(config.android?.permissions).toContain("android.permission.REQUEST_INSTALL_PACKAGES");
   expect(config.android?.intentFilters).toEqual([]);
   expect(config.updates).toEqual({ enabled: false });

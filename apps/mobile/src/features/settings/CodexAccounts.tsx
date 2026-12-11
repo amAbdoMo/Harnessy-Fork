@@ -105,9 +105,9 @@ export function CodexQuotaPreferencesRows({
         <View className="border-t border-border-subtle">
           <SettingsSwitchRow
             icon="arrow.left.arrow.right"
-            label={gt("Auto-switch Codex at 95%")}
+            label={gt("Auto-switch Codex at limit")}
             subtitle={gt(
-              "Before a new turn, use a compatible Codex account with more quota. Running turns keep their account.",
+              "When a Codex account reaches 100% or hits a usage limit, switch to a compatible account with the same model and settings.",
             )}
             value={autoSwitchNearLimit}
             onValueChange={(value) => {

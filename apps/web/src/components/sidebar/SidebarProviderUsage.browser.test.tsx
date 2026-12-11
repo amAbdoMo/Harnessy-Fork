@@ -182,7 +182,7 @@ it("saves the Codex auto-switch preference without changing the current account"
   await using screen = await setup();
   await screen.getByRole("button", { name: "Provider usage" }).click();
   const dialog = page.getByRole("dialog", { name: "Provider usage" });
-  const toggle = dialog.getByRole("switch", { name: "Auto-switch Codex at 95%" });
+  const toggle = dialog.getByRole("switch", { name: "Auto-switch Codex at limit" });
   await expect.element(toggle).not.toBeChecked();
   await toggle.click();
   await expect.element(toggle).toBeChecked();

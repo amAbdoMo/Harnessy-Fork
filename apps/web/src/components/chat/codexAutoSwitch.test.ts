@@ -54,16 +54,20 @@ function choose(...providers: ServerProvider[]) {
   );
 }
 
-it("switches at 95% and chooses headroom across both windows", async () => {
+it("switches at 100% and chooses headroom across both windows", async () => {
   const alternate = account("alternate", 1, 60);
   const best = account("best", 25, 27);
-  expect(await choose(account("codex", 94.9, 20), alternate, best)).toBeUndefined();
-  expect(await choose(account("codex", 20, 95), alternate, best)).toBe(best.instanceId);
+  expect(await choose(account("codex", 95, 20), alternate, best)).toBeUndefined();
+  expect(await choose(account("codex", 99, 99), alternate, best)).toBeUndefined();
+  expect(await choose(account("codex", 20, 100), alternate, best)).toBe(best.instanceId);
+  expect(await choose(account("codex", 100, 20), account("almost-full", 96, 20))).toBe(
+    ProviderInstanceId.make("almost-full"),
+  );
 });
 
 it("keeps the selected account when alternatives cannot use its native thread or model", async () => {
   const alternate = account("alternate", 20, 25);
-  const source = account("codex", 99, 0);
+  const source = account("codex", 100, 0);
   expect(
     await choose(source, { ...alternate, continuation: { groupKey: "isolated" } }),
   ).toBeUndefined();
@@ -81,7 +85,7 @@ it("keeps the selected account when alternatives cannot use its native thread or
 });
 
 it("ignores unrefreshed, expired and exhausted alternative readings", async () => {
-  const source = account("codex", 99, 0);
+  const source = account("codex", 100, 0);
   const alternate = account("alternate", 0, 0);
   const limits = alternate.usageLimits!;
   expect(
@@ -99,16 +103,17 @@ it("ignores unrefreshed, expired and exhausted alternative readings", async () =
       },
     }),
   ).toBeUndefined();
-  expect(await choose(source, account("alternate", 95, 0))).toBeUndefined();
+  expect(await choose(source, account("alternate", 100, 0))).toBeUndefined();
 });
 
 it.each([
   [20, "alternate"],
-  [95, undefined],
+  [96, "alternate"],
+  [100, undefined],
 ] as const)(
   "uses refreshed standby quota of %s%% before routing",
   async (usedPercent, expected) => {
-    const source = account("codex", 97, 15);
+    const source = account("codex", 100, 15);
     const alternate = account("alternate", 12, 20);
     const stale = {
       ...alternate,
@@ -151,7 +156,7 @@ it("refreshes a stale current account and an expired standby window before routi
     () => now,
     async (instanceId) => {
       refreshedIds.push(instanceId);
-      if (instanceId === selected) return account("codex", 96, 40);
+      if (instanceId === selected) return account("codex", 100, 40);
       if (instanceId === expiredStandby.instanceId) return account("alternate", 5, 15);
       return undefined;
     },
@@ -177,7 +182,7 @@ it("refreshes the current account after a turn completes or when near limit and 
       () => now,
       async (instanceId) => {
         refreshedAfterTurn.push(instanceId);
-        return instanceId === selected ? account("codex", 95, 25) : undefined;
+        return instanceId === selected ? account("codex", 100, 25) : undefined;
       },
       codexQuotaFallbackOptionsForThread(
         { latestRun: { completedAt: "2026-12-02T11:58:00Z" } },
@@ -203,7 +208,7 @@ it("refreshes the current account after a turn completes or when near limit and 
       () => now,
       async (instanceId) => {
         refreshedNearLimit.push(instanceId);
-        return instanceId === selected ? account("codex", 97, 25) : undefined;
+        return instanceId === selected ? account("codex", 100, 25) : undefined;
       },
     ),
   ).toBe(alternate.instanceId);

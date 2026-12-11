@@ -8,6 +8,7 @@ import {
 import { exhaustedUsageWindow } from "./usageLimits.ts";
 
 export const USAGE_WARNING_PERCENT = 95;
+const CODEX_AUTO_SWITCH_PERCENT = 100;
 const MAX_QUOTA_AGE_MS = 10 * 60_000;
 const NEAR_LIMIT_REFRESH_PERCENT = 80;
 const NEAR_LIMIT_MAX_AGE_MS = 60_000;
@@ -187,7 +188,7 @@ function currentNeedsCodexFallback(
   if (exhaustedUsageWindow(current, now, selection.model) !== undefined) return true;
   const quota = readCodexQuota(limits, selection.model, now);
   return (
-    Math.max(quota.fiveHours ?? 0, quota.week ?? 0, quota.maxAny ?? 0) >= USAGE_WARNING_PERCENT
+    Math.max(quota.fiveHours ?? 0, quota.week ?? 0, quota.maxAny ?? 0) >= CODEX_AUTO_SWITCH_PERCENT
   );
 }
 
@@ -227,7 +228,7 @@ export function pickCodexQuotaFallback(
   const current = providers.find((provider) => provider.instanceId === selection.instanceId);
   if (!current || !currentNeedsCodexFallback(current, selection, now, options)) return undefined;
   let best: ServerProvider | undefined;
-  let bestUsage = USAGE_WARNING_PERCENT;
+  let bestUsage = CODEX_AUTO_SWITCH_PERCENT;
   for (const provider of compatibleCodexStandbys(current, selection, providers)) {
     const limits = codexQuotaLimits(provider);
     if (!limits || !isRecentQuota(limits, now)) continue;

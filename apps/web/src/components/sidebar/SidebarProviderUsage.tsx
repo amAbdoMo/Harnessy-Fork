@@ -353,19 +353,19 @@ export function SidebarProviderUsage({
               <label className="flex items-center justify-between gap-3 rounded-lg border border-border/60 px-3 py-2">
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="text-sm font-medium">
-                    <T>Auto-switch Codex at 95%</T>
+                    <T>Auto-switch Codex at limit</T>
                   </span>
                   <span className="text-xs text-muted-foreground">
                     <T>
-                      Before a new turn, use a compatible Codex account with more quota. Running
-                      turns keep their account.
+                      When a Codex account reaches 100% or hits a usage limit, switch to a
+                      compatible account with the same model and settings.
                     </T>
                   </span>
                 </span>
                 <Switch
                   checked={autoSwitch}
                   onCheckedChange={setAutoSwitch}
-                  aria-label={gt("Auto-switch Codex at 95%")}
+                  aria-label={gt("Auto-switch Codex at limit")}
                 />
               </label>
             ) : null}
