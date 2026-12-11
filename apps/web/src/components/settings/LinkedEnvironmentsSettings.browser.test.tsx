@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import "~/index.css";
 import { peerLinkEnvironment } from "~/state/peerLinks";
 import { render } from "../../../test/render";
+import { LinkPairingWait } from "./LinkMachineSelect";
 import { LinkedEnvironmentsSettings } from "./LinkedEnvironmentsSettings";
 
 const hostId = EnvironmentId.make("mac");
@@ -74,6 +75,31 @@ function ComposerReader() {
 }
 
 describe("LinkedEnvironmentsSettings", () => {
+  it("offers reconnect and an explicit choice to paste a code for an offline saved machine", async () => {
+    const onUseCode = vi.fn();
+    await using screen = await render(
+      <LinkPairingWait
+        machine={{
+          environmentId: vmLink.environmentId,
+          label: "Work PC",
+          machine: "server",
+          connected: false,
+          connectOnly: false,
+          linked: false,
+          saved: { enabled: true, connection: { phase: "offline", error: null, traceId: null } },
+          urls: vmLink.urls,
+        }}
+        disabled={false}
+        pairing={{ kind: "unavailable", reason: "offline" }}
+        onUseCode={onUseCode}
+      />,
+    );
+    await expect.element(screen.getByText("Work PC is not online in Harnessy.")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Reconnect" })).toBeEnabled();
+    await screen.getByRole("button", { name: "Use a pairing code instead" }).click();
+    expect(onUseCode).toHaveBeenCalledOnce();
+  });
+
   it("shows a link made elsewhere while the composer keeps the list loaded", async () => {
     setup();
     const registry = AtomRegistry.make();

@@ -647,9 +647,11 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
         ...(input.environment !== undefined ? { environment: input.environment } : {}),
       }) || Base64Url.encode(yield* random.randomBytes(32));
 
-    // Scopes close in reverse order. Forking this before the group kill is
-    // registered forgets the ledger entry only once the group is stopped.
+    // Finalizers run in reverse: terminate the server, reap its helpers, then forget its ledger entry.
     const ledgerScope = yield* Scope.fork(runtimeScope);
+    if (launch.unit !== undefined) {
+      yield* Scope.addFinalizer(runtimeScope, agentScope.stop(launch.unit));
+    }
     const child = yield* spawner
       .spawn(
         ChildProcess.make(spawnCommand.command, spawnCommand.args, {
@@ -685,6 +687,7 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
     // Registered before recording, so an interrupt while the ledger writes
     // still stops the group.
     yield* Scope.addFinalizer(runtimeScope, terminateChild);
+    if (launch.unit !== undefined) yield* agentScope.hold(launch.unit, Number(child.pid));
     const forgetServer = yield* serverLedger.track({ pid: Number(child.pid), port, args });
     yield* Scope.addFinalizer(ledgerScope, forgetServer);
 

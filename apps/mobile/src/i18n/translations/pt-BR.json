@@ -5941,5 +5941,16 @@
   "ad208e3e32c85029": "Ocultar todas",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Chamadas de ferramentas no chat",
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
+  "3463ece29b5ecab8": "Sua sessão em {targetName} não pode criar códigos de pareamento.",
+  "3477cccb132d033e": "Usar um código de pareamento em vez disso",
+  "ab8db0a9891286d5": "Verificando o acesso em {target}…",
+  "c3d18bfa6be7085f": "{target} está desativado neste app.",
+  "9e6d1e8da566a787": "Ative-o para vincular sem um código de pareamento.",
+  "d4bcddd147d9eaf3": "Conectando a {target}…",
+  "400de52f3af3ca41": "{target} ainda não aprovou este dispositivo.",
+  "a446062e59b24a42": "Não foi possível conectar a {target}.",
+  "ee9c0e7b26a9b506": "{target} não está online no Harnessy.",
+  "540bddb11de1073a": "Inicie o Harnessy lá e reconecte para vincular sem um código de pareamento.",
+  "1acc1aa4f6d58bd2": "Turn on"
 }

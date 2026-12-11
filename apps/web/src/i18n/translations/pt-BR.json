@@ -12368,7 +12368,6 @@
     }
   ],
   "8bd6f07136317c8f": "Nenhum provedor nos ambientes selecionados informa limites de assinatura.",
-  "87f5d0c61b335f38": "Veja o uso no ChatGPT com sua conta conectada.",
   "5b4c71b36b979e80": "Custo",
   "fce17caaa0d1a45b": "Sem preço",
   "8f01f72ab87d0628": "Tokens",
@@ -13858,5 +13857,24 @@
   "4c2420a3b03c981b": "Expiry unavailable",
   "61ac4a1be8b12256": "This will redeem the selected credit ({expiry}) and clear your current rate-limit windows. It cannot be undone.",
   "c06d657d88fc4276": "{count} banked · credit details unavailable",
-  "b2219b5db78c9030": "{action} · {credit}"
+  "b2219b5db78c9030": "{action} · {credit}",
+  "f3b5f1313a8fb4a7": "O Harnessy não consegue mostrar os limites das conexões do ChatGPT. Veja seu uso no ChatGPT ou use um login de assinatura do Codex CLI para ver os limites aqui.",
+  "ab8db0a9891286d5": "Verificando o acesso em {target}…",
+  "c3d18bfa6be7085f": "{target} está desativado neste app.",
+  "9e6d1e8da566a787": "Ative-o para vincular sem um código de pareamento.",
+  "d4bcddd147d9eaf3": "Conectando a {target}…",
+  "400de52f3af3ca41": "{target} ainda não aprovou este dispositivo.",
+  "a446062e59b24a42": "Não foi possível conectar a {target}.",
+  "ee9c0e7b26a9b506": "{target} não está online no Harnessy.",
+  "540bddb11de1073a": "Inicie o Harnessy lá e reconecte para vincular sem um código de pareamento.",
+  "4168173e027a261c": [
+    "Sua sessão em ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " não pode criar códigos de pareamento."
+  ],
+  "906ff163a619191c": "Usar um código de pareamento em vez disso"
 }

@@ -1905,6 +1905,7 @@ describe("external usage settings", () => {
     expect(collectExternalUsageLinks(presentations)).toEqual([
       {
         ...managed.usageLimits!.externalUsage,
+        driver: managed.driver,
         message: "Track usage in ChatGPT.",
         accounts: [`${managed.instanceId} on A`, "personal on A", `${managed.instanceId} on B`],
       },

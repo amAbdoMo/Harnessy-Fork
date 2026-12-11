@@ -5947,5 +5947,16 @@
   "ad208e3e32c85029": "Alle ausblenden",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Tool-Aufrufe im Chat",
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
+  "3463ece29b5ecab8": "Deine Sitzung auf {targetName} kann keine Kopplungscodes erstellen.",
+  "3477cccb132d033e": "Stattdessen einen Kopplungscode verwenden",
+  "ab8db0a9891286d5": "Zugriff auf {target} wird geprüft…",
+  "c3d18bfa6be7085f": "{target} ist in dieser App ausgeschaltet.",
+  "9e6d1e8da566a787": "Einschalten, um ohne Kopplungscode zu verknüpfen.",
+  "d4bcddd147d9eaf3": "Verbindung zu {target} wird hergestellt…",
+  "400de52f3af3ca41": "{target} hat dieses Gerät noch nicht genehmigt.",
+  "a446062e59b24a42": "Verbindung zu {target} konnte nicht hergestellt werden.",
+  "ee9c0e7b26a9b506": "{target} ist in Harnessy nicht online.",
+  "540bddb11de1073a": "Starte Harnessy dort und verbinde dich neu, um ohne Kopplungscode zu verknüpfen.",
+  "1acc1aa4f6d58bd2": "Turn on"
 }

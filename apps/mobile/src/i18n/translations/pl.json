@@ -5949,5 +5949,16 @@
   "ad208e3e32c85029": "Ukryj wszystko",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Wywołania narzędzi na czacie",
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
+  "3463ece29b5ecab8": "Twoja sesja na {targetName} nie może tworzyć kodów parowania.",
+  "3477cccb132d033e": "Użyj zamiast tego kodu parowania",
+  "ab8db0a9891286d5": "Sprawdzanie dostępu na {target}…",
+  "c3d18bfa6be7085f": "{target} jest wyłączone w tej aplikacji.",
+  "9e6d1e8da566a787": "Włącz je, aby połączyć bez kodu parowania.",
+  "d4bcddd147d9eaf3": "Łączenie z {target}…",
+  "400de52f3af3ca41": "Urządzenie nie zostało jeszcze zatwierdzone na {target}.",
+  "a446062e59b24a42": "Nie udało się połączyć z {target}.",
+  "ee9c0e7b26a9b506": "{target} nie jest online w Harnessy.",
+  "540bddb11de1073a": "Uruchom tam Harnessy, a następnie połącz się ponownie, aby połączyć bez kodu parowania.",
+  "1acc1aa4f6d58bd2": "Turn on"
 }

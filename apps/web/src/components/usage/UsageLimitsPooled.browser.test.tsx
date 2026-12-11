@@ -6,6 +6,7 @@ import {
 } from "@t3tools/contracts";
 import { CHATGPT_USAGE_URL } from "@t3tools/shared/usageLimits";
 import { describe, expect, it } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 
 import "~/index.css";
 
@@ -61,8 +62,26 @@ describe("UsageLimitsPooled ChatGPT usage card", () => {
       .element(screen.getByText("ChatGPT Work on Desk, ChatGPT Personal on Desk"))
       .toBeVisible();
     await expect
-      .element(screen.getByText("View usage in ChatGPT with your connected account."))
+      .element(screen.getByText(/Harnessy cannot show limits for ChatGPT connections/))
       .toBeVisible();
+    await expect.element(screen.getByText(/^0%/)).not.toBeInTheDocument();
+
+    const provider = managedChatGpt("cli", "CLI");
+    presentations.get(EnvironmentId.make("desk"))!.serverConfig.providers.push({
+      ...provider,
+      usageLimits: {
+        checkedAt,
+        windows: [{ id: "weekly", label: "Weekly", kind: "weekly", usedPercent: 20 }],
+      },
+    });
+    await screen.rerender(
+      <UsageLimitsPooled presentations={new Map(presentations)} now={Date.parse(checkedAt)} />,
+    );
+    await screen.getByRole("button", { name: "ChatGPT usage" }).click();
+    await expect
+      .element(page.getByText("ChatGPT Work on Desk, ChatGPT Personal on Desk"))
+      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Manage usage" })).toBeVisible();
   });
 });
 

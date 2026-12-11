@@ -5947,5 +5947,16 @@
   "ad208e3e32c85029": "Dölj alla",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Verktygsanrop i chatten",
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "3463ece29b5ecab8": "Din session på {targetName} kan inte skapa parkopplingskoder.",
+  "3477cccb132d033e": "Använd en parkopplingskod i stället",
+  "ab8db0a9891286d5": "Kontrollerar åtkomst på {target}…",
+  "c3d18bfa6be7085f": "{target} är avstängd i den här appen.",
+  "9e6d1e8da566a787": "Slå på den för att länka utan parkopplingskod.",
+  "d4bcddd147d9eaf3": "Ansluter till {target}…",
+  "400de52f3af3ca41": "{target} har inte godkänt den här enheten än.",
+  "a446062e59b24a42": "Kunde inte ansluta till {target}.",
+  "ee9c0e7b26a9b506": "{target} är inte online i Harnessy.",
+  "540bddb11de1073a": "Starta Harnessy där och återanslut sedan för att länka utan parkopplingskod.",
+  "1acc1aa4f6d58bd2": "Turn on"
 }

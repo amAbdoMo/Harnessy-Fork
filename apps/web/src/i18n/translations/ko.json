@@ -12314,7 +12314,6 @@
     " 후"
   ],
   "8bd6f07136317c8f": "선택한 환경에 구독 한도를 보고하는 제공자가 없습니다.",
-  "87f5d0c61b335f38": "연결된 계정으로 ChatGPT에서 사용량을 확인하세요.",
   "5b4c71b36b979e80": "비용",
   "fce17caaa0d1a45b": "가격 없음",
   "8f01f72ab87d0628": "토큰",
@@ -13786,5 +13785,23 @@
   "4c2420a3b03c981b": "Expiry unavailable",
   "61ac4a1be8b12256": "This will redeem the selected credit ({expiry}) and clear your current rate-limit windows. It cannot be undone.",
   "c06d657d88fc4276": "{count} banked · credit details unavailable",
-  "b2219b5db78c9030": "{action} · {credit}"
+  "b2219b5db78c9030": "{action} · {credit}",
+  "f3b5f1313a8fb4a7": "Harnessy에서는 ChatGPT 연결의 한도를 표시할 수 없습니다. ChatGPT에서 사용량을 확인하거나, Codex CLI 구독 로그인을 사용하면 여기에서 한도를 볼 수 있습니다.",
+  "ab8db0a9891286d5": "{target}의 접근 권한을 확인하는 중…",
+  "c3d18bfa6be7085f": "{target}이(가) 이 앱에서 꺼져 있습니다.",
+  "9e6d1e8da566a787": "켜면 페어링 코드 없이 연결할 수 있습니다.",
+  "d4bcddd147d9eaf3": "{target}에 연결 중…",
+  "400de52f3af3ca41": "{target}에서 아직 이 기기를 승인하지 않았습니다.",
+  "a446062e59b24a42": "{target}에 연결할 수 없습니다.",
+  "ee9c0e7b26a9b506": "{target}이(가) Harnessy에서 온라인 상태가 아닙니다.",
+  "540bddb11de1073a": "해당 기기에서 Harnessy를 시작한 뒤 다시 연결하면 페어링 코드 없이 연결할 수 있습니다.",
+  "4168173e027a261c": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "의 세션으로는 페어링 코드를 만들 수 없습니다."
+  ],
+  "906ff163a619191c": "대신 페어링 코드 사용"
 }
