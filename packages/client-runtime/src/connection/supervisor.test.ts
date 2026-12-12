@@ -196,7 +196,7 @@ const makeHarness = Effect.fn("TestConnectionHarness.make")(function* (options?:
   readonly configEvents?: Stream.Stream<ServerConfigStreamEvent> | undefined;
   readonly initialConfig?: (attempt: number) => Effect.Effect<ServerConfig, ConnectionAttemptError>;
   readonly checkRoute?: (route: ConnectionRoute) => Effect.Effect<ConnectionDriver.RouteCheck>;
-  readonly checkHost?: (prepared: PreparedConnection) => Effect.Effect<ConnectionDriver.RouteCheck>;
+  readonly checkHost?: ConnectionDriver.ConnectionDriver["Service"]["checkHost"];
   readonly preflight?: (route: ConnectionRoute) => Effect.Effect<ConnectionDriver.RoutePreflight>;
   readonly inboundFrames?: Effect.Effect<number>;
   readonly awaitingReply?: (attempt: number) => Effect.Effect<boolean>;
@@ -885,6 +885,83 @@ describe("EnvironmentSupervisor", () => {
         expect(logs).toEqual([]);
         expect(yield* Ref.get(harness.prepareCount)).toBe(1);
       }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("a returning paired HTTPS relay wakes one retry, still preferring Wi-Fi", () =>
+    Effect.gen(function* () {
+      const origin = "https://fork-relay.example.test/";
+      const routes = mergeLearnedRoutes({
+        entry: LAN_ENTRY,
+        activeRoute: LAN_ROUTE,
+        reported: [{ kind: "lan", httpBaseUrl: origin }],
+        allowInsecure: true,
+      })!;
+      let online = false;
+      const checks: string[] = [];
+      const harness = yield* makeHarness({
+        prepare: (_, target) =>
+          online ? Effect.succeed(preparedFor(target)) : Effect.fail(transient()),
+        checkHost: (host) => {
+          checks.push(host.httpBaseUrl);
+          expect(host.environmentId).toEqual(TARGET.environmentId);
+          return Effect.succeed(online ? "answered" : "silent");
+        },
+      });
+      const supervisor = yield* EnvironmentSupervisor.make(entryWithRoutes(LAN_ENTRY, routes), {
+        initiallyDesired: true,
+      }).pipe(Effect.provide(harness.dependencies));
+      yield* awaitState(supervisor.state, (state) => state.phase === "backoff");
+      yield* TestClock.adjust("62 seconds");
+      const before = yield* Ref.get(harness.prepareCount);
+      yield* TestClock.adjust("15 seconds");
+      expect(yield* Ref.get(harness.prepareCount)).toBe(before);
+      online = true;
+      yield* TestClock.adjust("15 seconds");
+      expect((yield* SubscriptionRef.get(supervisor.state)).phase).toBe("connected");
+      expect(Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared)).target).toEqual(
+        LAN_TARGET,
+      );
+      expect(yield* Ref.get(harness.sessionCount)).toBe(1);
+      const connectedChecks = checks.length;
+      expect(connectedChecks).toBeGreaterThan(0);
+      expect(checks.every((url) => url === origin)).toBe(true);
+      yield* TestClock.adjust("5 minutes");
+      expect(checks).toHaveLength(connectedChecks);
+      expect(yield* Ref.get(harness.sessionCount)).toBe(1);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("a relay that keeps answering HTTPS cannot repeatedly bypass socket backoff", () =>
+    Effect.gen(function* () {
+      const routes = mergeLearnedRoutes({
+        entry: LAN_ENTRY,
+        activeRoute: LAN_ROUTE,
+        reported: [{ kind: "lan", httpBaseUrl: "https://fork-relay.example.test/" }],
+        allowInsecure: true,
+      })!;
+      let checks = 0;
+      const harness = yield* makeHarness({
+        prepare: () => Effect.fail(transient()),
+        checkHost: () => {
+          checks++;
+          return Effect.succeed("answered");
+        },
+      });
+      const supervisor = yield* EnvironmentSupervisor.make(entryWithRoutes(LAN_ENTRY, routes), {
+        initiallyDesired: true,
+      }).pipe(Effect.provide(harness.dependencies));
+      yield* awaitState(supervisor.state, (state) => state.phase === "backoff");
+      yield* TestClock.adjust("30 seconds");
+      expect(checks).toBeGreaterThan(0);
+      const before = yield* Ref.get(harness.prepareCount);
+      yield* TestClock.adjust("30 seconds");
+      expect(yield* Ref.get(harness.prepareCount)).toBe(before);
+      yield* harness.setNetworkStatus("offline");
+      yield* awaitState(supervisor.state, (state) => state.phase === "offline");
+      const offlineChecks = checks;
+      yield* TestClock.adjust("5 minutes");
+      expect(checks).toBe(offlineChecks);
+    }).pipe(Effect.provide(TestClock.layer())),
   );
 
   it.effect("explicit retry interrupts the current backoff", () =>

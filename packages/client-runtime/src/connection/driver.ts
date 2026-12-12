@@ -52,6 +52,7 @@ export interface EnvironmentConnectionLease extends RouteConnection {
 }
 
 export type RouteCheck = "answered" | "silent" | "unchecked";
+export type HostCheck = Pick<PreparedConnection, "httpBaseUrl" | "environmentId" | "target">;
 /**
  * "unprepared" means the route answered its check but could not be prepared;
  * "refused" means its host refused this device's credential.
@@ -75,8 +76,8 @@ export class ConnectionDriver extends Context.Service<
       entry: ConnectionCatalogEntry,
       route: ConnectionRoute,
     ) => Effect.Effect<RoutePreflight>;
-    /** Asks the host behind a live session to answer a fresh request on the session's own origin. */
-    readonly checkHost: (prepared: PreparedConnection) => Effect.Effect<RouteCheck>;
+    /** Checks the expected environment at this origin without sending credentials. */
+    readonly checkHost: (host: HostCheck) => Effect.Effect<RouteCheck>;
   }
 >()("@t3tools/client-runtime/connection/driver/ConnectionDriver") {}
 
@@ -235,7 +236,7 @@ export const make = Effect.gen(function* () {
     );
   };
 
-  const checkHost = (prepared: PreparedConnection) =>
+  const checkHost = (prepared: HostCheck) =>
     checkDescriptor(
       prepared.httpBaseUrl,
       prepared.environmentId,

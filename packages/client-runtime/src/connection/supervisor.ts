@@ -48,6 +48,7 @@ import {
 const RETRY_BASE_DELAY_MS = 1_000;
 const LEARNED_ROUTE_SAVE_RETRY_DELAY_MS = 1_000;
 const RETRY_MAX_DELAY_MS = 300_000;
+const PAIRED_RELAY_CHECK_MS = 15_000;
 const SESSION_LOSS_RETRY_DELAY_MS = 250;
 // Someone is approving this device on the host; check back soon rather than climbing the ladder.
 const APPROVAL_PENDING_RETRY_DELAY_MS = 4_000;
@@ -168,6 +169,26 @@ export interface EnvironmentSupervisorOptions {
     Option.Option<ConnectionCatalogEntry>,
     ConnectionAttemptError | ConnectionPersistenceError
   >;
+}
+
+function pairedRelayHost(routes: ReadonlyArray<ConnectionRoute>) {
+  for (const route of routes) {
+    const profile = Option.getOrNull(route.profile);
+    if (
+      profile?._tag === "BearerConnectionProfile" &&
+      profile.learned &&
+      profile.authorization !== "t3-connect" &&
+      profile.httpBaseUrl.startsWith("https://") &&
+      connectionRouteKind(route) === "public"
+    ) {
+      return {
+        target: route.target,
+        environmentId: route.target.environmentId,
+        httpBaseUrl: profile.httpBaseUrl,
+      };
+    }
+  }
+  return undefined;
 }
 
 function retryDelayMs(failureCount: number, random: number): number {
@@ -1231,6 +1252,20 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   );
 
   const run = Effect.fnUntraced(function* () {
+    // The private relay has no discovery stream. An answering HTTPS endpoint
+    // with a broken socket must not repeatedly bypass the retry timer.
+    let answeredRelay: string | undefined;
+    const waitForRelayRecovery = Effect.fnUntraced(function* (host: ConnectionDriver.HostCheck) {
+      for (;;) {
+        yield* Effect.sleep(PAIRED_RELAY_CHECK_MS);
+        const check = yield* driver.checkHost(host);
+        if (check === "silent") answeredRelay = undefined;
+        if (check === "answered" && answeredRelay !== host.httpBaseUrl) {
+          answeredRelay = host.httpBaseUrl;
+          return false;
+        }
+      }
+    });
     let failureCount = 0;
     // Approval waits count as attempts but not toward backoff, so a later outage starts low.
     let backoffFailures = 0;
@@ -1297,6 +1332,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       replacing = false;
       const failedProbe = yield* Ref.getAndSet(probeUnanswered, false);
       if (outcome.established) {
+        answeredRelay = undefined;
         // A session came up, so no earlier failure describes the connection.
         // Losing a live session is not a failed connection either, for example
         // a socket the OS killed while the app was suspended: its replacement
@@ -1381,7 +1417,16 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         retryAt: (yield* Clock.currentTimeMillis) + delayMs,
         refusedRouteIds: NO_REFUSED_ROUTES,
       });
-      const applicationActivated = yield* waitForRetrySignal(delayMs);
+      const relay =
+        delayMs > PAIRED_RELAY_CHECK_MS &&
+        error.reason !== "approval-pending" &&
+        failedIntent.network !== "offline"
+          ? pairedRelayHost(yield* currentRoutes)
+          : undefined;
+      const retry = waitForRetrySignal(delayMs);
+      const applicationActivated = yield* relay
+        ? Effect.raceFirst(retry, waitForRelayRecovery(relay))
+        : retry;
       if (applicationActivated) {
         resetRetryLadder();
       }
