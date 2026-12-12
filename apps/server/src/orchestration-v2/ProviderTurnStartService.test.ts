@@ -1426,6 +1426,7 @@ function makeLocalCommandHarness(input: {
         }),
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
           open,
+          holdForTurnStart: (_input, effect) => effect,
           get: () =>
             Effect.succeed(
               input.previousTurn?.liveSession === false
