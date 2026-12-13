@@ -13882,5 +13882,13 @@
     },
     " kan inte skapa parkopplingskoder."
   ],
-  "906ff163a619191c": "Använd en parkopplingskod i stället"
+  "906ff163a619191c": "Använd en parkopplingskod i stället",
+  "035b0115bf807d00": "Flytta upp",
+  "2b6c4d8b81e325b5": "Flytta ned",
+  "425fa37ab9e98ee0": "Sök i terminalen",
+  "a7bfd6535c8d46a4": "Avbryt ({shortcut})",
+  "afaf1bc8535e0adf": "Öppna diff",
+  "707c4d6dd144a876": "Indata: {tokens}, {cached} cachade",
+  "b4a6858114601d55": "Indata: {tokens}",
+  "a57489cff46fac5f": "Utdata: {tokens}"
 }

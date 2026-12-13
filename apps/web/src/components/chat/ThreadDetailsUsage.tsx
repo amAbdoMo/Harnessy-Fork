@@ -185,6 +185,7 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
       ? Math.round(Math.max(0, Math.min(100, usage.usedPercentage)))
       : null;
   const threshold = usage.autoCompactThreshold ?? null;
+  const { inputTokens = null, cachedInputTokens = null, outputTokens = null } = usage;
   const tick =
     maxTokens !== null && threshold !== null && threshold > 0 && threshold < maxTokens
       ? (threshold / maxTokens) * 100
@@ -231,9 +232,24 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
                   })}
                 </span>
               ) : null}
+              {inputTokens !== null ? (
+                <span className="text-muted-foreground">
+                  {cachedInputTokens !== null && cachedInputTokens > 0
+                    ? gt("Input: {tokens}, {cached} cached", {
+                        tokens: inputTokens.toLocaleString(locale),
+                        cached: cachedInputTokens.toLocaleString(locale),
+                      })
+                    : gt("Input: {tokens}", { tokens: inputTokens.toLocaleString(locale) })}
+                </span>
+              ) : null}
+              {outputTokens !== null ? (
+                <span className="text-muted-foreground">
+                  {gt("Output: {tokens}", { tokens: outputTokens.toLocaleString(locale) })}
+                </span>
+              ) : null}
               {threshold !== null && threshold > 0 ? (
                 <span className="text-muted-foreground">
-                  {formatContextWindowCompactionMessage(threshold, m)}
+                  {formatContextWindowCompactionMessage(threshold, m, locale)}
                 </span>
               ) : null}
             </>

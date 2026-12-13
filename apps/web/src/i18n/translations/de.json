@@ -13876,5 +13876,13 @@
     },
     " kann keine Kopplungscodes erstellen."
   ],
-  "906ff163a619191c": "Stattdessen einen Kopplungscode verwenden"
+  "906ff163a619191c": "Stattdessen einen Kopplungscode verwenden",
+  "035b0115bf807d00": "Nach oben",
+  "2b6c4d8b81e325b5": "Nach unten",
+  "425fa37ab9e98ee0": "Im Terminal suchen",
+  "a7bfd6535c8d46a4": "Unterbrechen ({shortcut})",
+  "afaf1bc8535e0adf": "Diff öffnen",
+  "707c4d6dd144a876": "Eingabe: {tokens}, {cached} im Cache",
+  "b4a6858114601d55": "Eingabe: {tokens}",
+  "a57489cff46fac5f": "Ausgabe: {tokens}"
 }

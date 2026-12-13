@@ -13876,5 +13876,13 @@
     },
     " ne peut pas créer de codes d’appairage."
   ],
-  "906ff163a619191c": "Utiliser plutôt un code d’appairage"
+  "906ff163a619191c": "Utiliser plutôt un code d’appairage",
+  "035b0115bf807d00": "Monter",
+  "2b6c4d8b81e325b5": "Descendre",
+  "425fa37ab9e98ee0": "Rechercher dans le terminal",
+  "a7bfd6535c8d46a4": "Interrompre ({shortcut})",
+  "afaf1bc8535e0adf": "Ouvrir le diff",
+  "707c4d6dd144a876": "Entrée : {tokens}, {cached} en cache",
+  "b4a6858114601d55": "Entrée : {tokens}",
+  "a57489cff46fac5f": "Sortie : {tokens}"
 }

@@ -13884,5 +13884,13 @@
     },
     " nie może tworzyć kodów parowania."
   ],
-  "906ff163a619191c": "Użyj zamiast tego kodu parowania"
+  "906ff163a619191c": "Użyj zamiast tego kodu parowania",
+  "035b0115bf807d00": "Przenieś wyżej",
+  "2b6c4d8b81e325b5": "Przenieś niżej",
+  "425fa37ab9e98ee0": "Znajdź w terminalu",
+  "a7bfd6535c8d46a4": "Przerwij ({shortcut})",
+  "afaf1bc8535e0adf": "Otwórz diff",
+  "707c4d6dd144a876": "Wejście: {tokens}, {cached} z pamięci podręcznej",
+  "b4a6858114601d55": "Wejście: {tokens}",
+  "a57489cff46fac5f": "Wyjście: {tokens}"
 }

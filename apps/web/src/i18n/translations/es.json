@@ -13870,5 +13870,13 @@
     },
     " no puede crear códigos de emparejamiento."
   ],
-  "906ff163a619191c": "Usar un código de emparejamiento en su lugar"
+  "906ff163a619191c": "Usar un código de emparejamiento en su lugar",
+  "035b0115bf807d00": "Subir",
+  "2b6c4d8b81e325b5": "Bajar",
+  "425fa37ab9e98ee0": "Buscar en la terminal",
+  "a7bfd6535c8d46a4": "Interrumpir ({shortcut})",
+  "afaf1bc8535e0adf": "Abrir diff",
+  "707c4d6dd144a876": "Entrada: {tokens}, {cached} en caché",
+  "b4a6858114601d55": "Entrada: {tokens}",
+  "a57489cff46fac5f": "Salida: {tokens}"
 }

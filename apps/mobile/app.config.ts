@@ -282,7 +282,7 @@ const config: ExpoConfig = {
     icon: variant.assets.appIcon,
     package: variant.androidPackage,
     ...(APP_VARIANT === "preview"
-      ? { versionCode: 25, permissions: ["android.permission.REQUEST_INSTALL_PACKAGES"] }
+      ? { versionCode: 26, permissions: ["android.permission.REQUEST_INSTALL_PACKAGES"] }
       : {}),
     ...(repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE
       ? { googleServicesFile: repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE }

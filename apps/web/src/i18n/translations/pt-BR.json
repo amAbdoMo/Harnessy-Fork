@@ -13876,5 +13876,13 @@
     },
     " não pode criar códigos de pareamento."
   ],
-  "906ff163a619191c": "Usar um código de pareamento em vez disso"
+  "906ff163a619191c": "Usar um código de pareamento em vez disso",
+  "035b0115bf807d00": "Mover para cima",
+  "2b6c4d8b81e325b5": "Mover para baixo",
+  "425fa37ab9e98ee0": "Localizar no terminal",
+  "a7bfd6535c8d46a4": "Interromper ({shortcut})",
+  "afaf1bc8535e0adf": "Abrir diff",
+  "707c4d6dd144a876": "Entrada: {tokens}, {cached} em cache",
+  "b4a6858114601d55": "Entrada: {tokens}",
+  "a57489cff46fac5f": "Saída: {tokens}"
 }
