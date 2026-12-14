@@ -7477,10 +7477,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return;
     }
     const { codexQuotaFallback, modelSelection: requestedModelSelection } = command;
+    const isServerCodexQuotaFailover =
+      codexQuotaFallback !== undefined &&
+      command.creationSource === "server" &&
+      command.manualContinuationOfRunId !== undefined;
     const getProviderMetadata = providerAdapters.getMetadata;
     const currentProviderThread = projection.providerThreads.find(
       (candidate) => candidate.id === projection.thread.activeProviderThreadId,
     );
+    let codexQuotaFallbackBlockedByBackgroundWork = false;
     // The client can be behind a run started from another window or device.
     if (
       codexQuotaFallback &&
@@ -7528,15 +7533,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         source.value.continuationKey === target.value.continuationKey &&
         settings.value.projectSettingsOverrides[projection.thread.projectId]?.providerInstances?.[
           codexQuotaFallback
-        ]?.enabled !== false &&
-        (!nativeSession ||
-          !(yield* sessionHasBackgroundWork(nativeSession, projection.providerThreads)))
+        ]?.enabled !== false
       ) {
-        command = {
-          ...command,
-          modelSelection: { ...requestedModelSelection, instanceId: codexQuotaFallback },
-        };
+        if (
+          nativeSession &&
+          (yield* sessionHasBackgroundWork(nativeSession, projection.providerThreads))
+        ) {
+          codexQuotaFallbackBlockedByBackgroundWork = true;
+        } else {
+          command = {
+            ...command,
+            modelSelection: { ...requestedModelSelection, instanceId: codexQuotaFallback },
+          };
+        }
       }
+    }
+    if (
+      (isServerCodexQuotaFailover ||
+        (codexQuotaFallbackBlockedByBackgroundWork &&
+          command.manualContinuationOfRunId !== undefined)) &&
+      command.modelSelection?.instanceId !== codexQuotaFallback
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: codexQuotaFallbackBlockedByBackgroundWork
+          ? "The previous provider is still running background agents or commands, and switching would end them. Wait for them to finish, or press Stop, then send the message again."
+          : "Automatic Codex quota failover could not switch to the standby account.",
+      });
     }
     const activeProviderInstanceId = currentProviderThread?.providerInstanceId;
     // Another provider is handed what ran since it last saw the thread, which can be older than

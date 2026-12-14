@@ -934,6 +934,305 @@ describe("orchestration v2 provider switching", () => {
   );
 
   it.live.each([
+    { creationSource: "server" as const, createdBy: "agent" as const },
+    { creationSource: "web" as const, createdBy: "user" as const },
+  ] as const)(
+    "rejects $creationSource Codex quota failover resume instead of re-running the exhausted account while background work is active",
+    ({ creationSource, createdBy }) =>
+      Effect.gen(function* () {
+        const cwd = yield* checkpointWorkspace(`codex-quota-fallback-background-${creationSource}`);
+        const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const pendingBackgroundWork = yield* Ref.make(false);
+        const alternate = {
+          ...CODEX_MODEL_SELECTION,
+          instanceId: ProviderInstanceId.make("codex-alternate"),
+        };
+        const adapters = [
+          makeTestAdapter({
+            instanceId: CODEX_MODEL_SELECTION.instanceId,
+            driver: CODEX_DRIVER,
+            capabilities: CodexProviderCapabilitiesV2,
+            modelSelection: CODEX_MODEL_SELECTION,
+            responseByRunOrdinal: {},
+            capturedTurns,
+            pendingBackgroundWork,
+            failedRunOrdinals: new Set([1]),
+            failure: makeProviderFailure({
+              message: "Your workspace is out of credits.",
+              class: "usage_limit",
+              code: "usage_limit",
+            }),
+          }),
+          makeTestAdapter({
+            instanceId: alternate.instanceId,
+            driver: CODEX_DRIVER,
+            capabilities: CodexProviderCapabilitiesV2,
+            modelSelection: alternate,
+            responseByRunOrdinal: {},
+            capturedTurns,
+            supportsResumeTurn: true,
+          }),
+        ];
+        const registry = Layer.succeed(
+          ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+          ProviderAdapterRegistry.ProviderAdapterRegistryV2.of({
+            get: (instanceId) => {
+              const adapter = adapters.find((candidate) => candidate.instanceId === instanceId);
+              return adapter
+                ? Effect.succeed(adapter)
+                : Effect.fail(
+                    new ProviderAdapterRegistry.ProviderAdapterRegistryLookupError({ instanceId }),
+                  );
+            },
+            list: () => Effect.succeed(adapters.map((adapter) => adapter.instanceId)),
+            getMetadata: () =>
+              Effect.succeed({
+                driver: CODEX_DRIVER,
+                continuationKey: "codex:shared-native-account-history",
+                enabled: true,
+                capabilities: CodexProviderCapabilitiesV2,
+              }),
+          }),
+        );
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("command:quota-fallback-bg:create"),
+            threadId,
+            projectId,
+            title: "Quota fallback blocked by background work",
+            modelSelection: CODEX_MODEL_SELECTION,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: cwd,
+          });
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("command:quota-fallback-bg:first"),
+            messageId: MessageId.make("message:quota-fallback-bg:first"),
+            threadId,
+            text: "first",
+            attachments: [],
+            modelSelection: CODEX_MODEL_SELECTION,
+            deliveryIntent: "auto",
+            dispatchMode: { type: "start_immediately" },
+          });
+          yield* worker.drain();
+          const failed = yield* waitForIdle(threadId);
+          assert.equal(failed.runs[0]?.status, "failed");
+
+          yield* Ref.set(pendingBackgroundWork, true);
+          const blocked = yield* Effect.flip(
+            orchestrator.dispatch({
+              type: "message.dispatch",
+              createdBy,
+              creationSource,
+              commandId: CommandId.make("command:quota-fallback-bg:blocked"),
+              messageId: MessageId.make("message:quota-fallback-bg:blocked"),
+              threadId,
+              manualContinuationOfRunId: failed.runs[0]!.id,
+              text: "Continue where you left off.",
+              attachments: [],
+              modelSelection: CODEX_MODEL_SELECTION,
+              codexQuotaFallback: alternate.instanceId,
+              dispatchMode: { type: "start_immediately" },
+            }),
+          );
+          assert.equal(blocked._tag, "OrchestratorDispatchError");
+          assert.include(
+            String(blocked.cause),
+            "The previous provider is still running background agents or commands",
+          );
+          assert.lengthOf(yield* Ref.get(capturedTurns), 1);
+          const stillFailed = yield* orchestrator.getThreadProjection(threadId);
+          assert.lengthOf(stillFailed.runs, 1);
+          assert.equal(stillFailed.thread.providerInstanceId, CODEX_MODEL_SELECTION.instanceId);
+
+          yield* Ref.set(pendingBackgroundWork, false);
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy,
+            creationSource,
+            commandId: CommandId.make("command:quota-fallback-bg:retry"),
+            messageId: MessageId.make("message:quota-fallback-bg:retry"),
+            threadId,
+            manualContinuationOfRunId: failed.runs[0]!.id,
+            text: "Continue where you left off.",
+            attachments: [],
+            modelSelection: CODEX_MODEL_SELECTION,
+            codexQuotaFallback: alternate.instanceId,
+            dispatchMode: { type: "start_immediately" },
+          });
+          yield* worker.drain();
+          const completed = yield* waitForIdle(threadId);
+          assert.equal(completed.thread.providerInstanceId, alternate.instanceId);
+          assert.equal(completed.runs.at(-1)?.status, "completed");
+          assert.equal(completed.runs.at(-1)?.providerInstanceId, alternate.instanceId);
+        }).pipe(
+          Effect.provide(
+            ProviderReplayHarness.layerWithRegistry(
+              {
+                name: `codex-quota-fallback-bg-${creationSource}`,
+                runtimePolicyOverride: {
+                  cwd,
+                  approvalPolicy: "never",
+                  sandboxPolicy: {
+                    type: "readOnly",
+                    access: { type: "fullAccess" },
+                    networkAccess: false,
+                  },
+                },
+              },
+              registry,
+            ),
+          ),
+        );
+      }),
+  );
+
+  it.live(
+    "rejects server Codex quota failover instead of re-running the exhausted account when standby cannot be selected",
+    () =>
+      Effect.gen(function* () {
+        const cwd = yield* checkpointWorkspace("codex-quota-fallback-disabled-standby");
+        const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const alternate = {
+          ...CODEX_MODEL_SELECTION,
+          instanceId: ProviderInstanceId.make("codex-alternate"),
+        };
+        const adapters = [
+          makeTestAdapter({
+            instanceId: CODEX_MODEL_SELECTION.instanceId,
+            driver: CODEX_DRIVER,
+            capabilities: CodexProviderCapabilitiesV2,
+            modelSelection: CODEX_MODEL_SELECTION,
+            responseByRunOrdinal: {},
+            capturedTurns,
+            failedRunOrdinals: new Set([1]),
+            failure: makeProviderFailure({
+              message: "Your workspace is out of credits.",
+              class: "usage_limit",
+              code: "usage_limit",
+            }),
+          }),
+          makeTestAdapter({
+            instanceId: alternate.instanceId,
+            driver: CODEX_DRIVER,
+            capabilities: CodexProviderCapabilitiesV2,
+            modelSelection: alternate,
+            responseByRunOrdinal: {},
+            capturedTurns,
+            supportsResumeTurn: true,
+          }),
+        ];
+        const registry = Layer.succeed(
+          ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+          ProviderAdapterRegistry.ProviderAdapterRegistryV2.of({
+            get: (instanceId) => {
+              const adapter = adapters.find((candidate) => candidate.instanceId === instanceId);
+              return adapter
+                ? Effect.succeed(adapter)
+                : Effect.fail(
+                    new ProviderAdapterRegistry.ProviderAdapterRegistryLookupError({ instanceId }),
+                  );
+            },
+            list: () => Effect.succeed(adapters.map((adapter) => adapter.instanceId)),
+            getMetadata: (instanceId) =>
+              Effect.succeed({
+                driver: CODEX_DRIVER,
+                continuationKey: "codex:shared-native-account-history",
+                enabled: instanceId !== alternate.instanceId,
+                capabilities: CodexProviderCapabilitiesV2,
+              }),
+          }),
+        );
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("command:quota-fallback-disabled:create"),
+            threadId,
+            projectId,
+            title: "Quota fallback disabled standby",
+            modelSelection: CODEX_MODEL_SELECTION,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: cwd,
+          });
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("command:quota-fallback-disabled:first"),
+            messageId: MessageId.make("message:quota-fallback-disabled:first"),
+            threadId,
+            text: "first",
+            attachments: [],
+            modelSelection: CODEX_MODEL_SELECTION,
+            deliveryIntent: "auto",
+            dispatchMode: { type: "start_immediately" },
+          });
+          yield* worker.drain();
+          const failed = yield* waitForIdle(threadId);
+          assert.equal(failed.runs[0]?.status, "failed");
+
+          const rejected = yield* Effect.flip(
+            orchestrator.dispatch({
+              type: "message.dispatch",
+              createdBy: "agent",
+              creationSource: "server",
+              commandId: CommandId.make("command:quota-fallback-disabled:failover"),
+              messageId: MessageId.make("message:quota-fallback-disabled:failover"),
+              threadId,
+              manualContinuationOfRunId: failed.runs[0]!.id,
+              text: "Continue where you left off.",
+              attachments: [],
+              modelSelection: CODEX_MODEL_SELECTION,
+              codexQuotaFallback: alternate.instanceId,
+              dispatchMode: { type: "start_immediately" },
+            }),
+          );
+          assert.equal(rejected._tag, "OrchestratorDispatchError");
+          assert.include(
+            String(rejected.cause),
+            "Automatic Codex quota failover could not switch to the standby account.",
+          );
+          assert.lengthOf(yield* Ref.get(capturedTurns), 1);
+          assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 1);
+        }).pipe(
+          Effect.provide(
+            ProviderReplayHarness.layerWithRegistry(
+              {
+                name: "codex-quota-fallback-disabled-standby",
+                runtimePolicyOverride: {
+                  cwd,
+                  approvalPolicy: "never",
+                  sandboxPolicy: {
+                    type: "readOnly",
+                    access: { type: "fullAccess" },
+                    networkAccess: false,
+                  },
+                },
+              },
+              registry,
+            ),
+          ),
+        );
+      }),
+  );
+
+  it.live.each([
     "compact-native",
     "compact-legacy",
     "large-current-input",
