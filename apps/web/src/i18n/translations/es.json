@@ -13878,5 +13878,7 @@
   "afaf1bc8535e0adf": "Abrir diff",
   "707c4d6dd144a876": "Entrada: {tokens}, {cached} en caché",
   "b4a6858114601d55": "Entrada: {tokens}",
-  "a57489cff46fac5f": "Salida: {tokens}"
+  "a57489cff46fac5f": "Salida: {tokens}",
+  "695cf91fb60df98f": "Comprobar el proyecto y la rama base",
+  "b071f515a9c7995a": "Otra salida"
 }

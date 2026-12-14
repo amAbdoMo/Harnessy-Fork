@@ -11,6 +11,7 @@ import {
 import {
   isCompatibleUsageContractVersion,
   isModelCostUnknown,
+  splitOutputTokens,
   type DailyTotals,
   type MergedUsage,
 } from "@t3tools/shared/usageMerge";
@@ -664,6 +665,7 @@ function TotalsSection(props: {
   const periodAverage = activePeriods === 0 ? 0 : merged.totalTokens / activePeriods;
   const observedInput = merged.uncachedInputTokens + merged.cachedInputTokens;
   const cachedShare = observedInput === 0 ? 0 : merged.cachedInputTokens / observedInput;
+  const { thinking } = splitOutputTokens(merged);
 
   return (
     <SettingsSection title={gt("Totals")}>
@@ -709,7 +711,9 @@ function TotalsSection(props: {
           columns={props.columns}
           label={gt("Output", { $context: "output tokens" })}
           value={formatTokens(merged.outputTokens)}
-          detail={gt("incl. {tokens} reasoning", { tokens: formatTokens(merged.reasoningTokens) })}
+          detail={
+            thinking > 0 ? gt("incl. {tokens} reasoning", { tokens: formatTokens(thinking) }) : null
+          }
         />
         <MetricCell
           columns={props.columns}
@@ -835,14 +839,16 @@ function ShareBar(props: {
 function MetricCell(props: {
   readonly label: string;
   readonly value: string;
-  readonly detail: string;
+  readonly detail: string | null;
   readonly columns: number;
 }) {
   return (
     <View className="gap-0.5 p-4" style={{ width: `${100 / props.columns}%` }}>
       <Text className="text-sm text-foreground-muted">{props.label}</Text>
       <Text className="text-xl font-t3-medium tabular-nums text-foreground">{props.value}</Text>
-      <Text className="text-xs text-foreground-tertiary">{props.detail}</Text>
+      {props.detail ? (
+        <Text className="text-xs text-foreground-tertiary">{props.detail}</Text>
+      ) : null}
     </View>
   );
 }

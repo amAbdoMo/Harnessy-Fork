@@ -5958,5 +5958,6 @@
   "a446062e59b24a42": "Kunde inte ansluta till {target}.",
   "ee9c0e7b26a9b506": "{target} är inte online i Harnessy.",
   "540bddb11de1073a": "Starta Harnessy där och återanslut sedan för att länka utan parkopplingskod.",
-  "1acc1aa4f6d58bd2": "Turn on"
+  "1acc1aa4f6d58bd2": "Turn on",
+  "695cf91fb60df98f": "Kontrollera projekt och basgren"
 }

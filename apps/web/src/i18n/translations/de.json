@@ -13884,5 +13884,7 @@
   "afaf1bc8535e0adf": "Diff öffnen",
   "707c4d6dd144a876": "Eingabe: {tokens}, {cached} im Cache",
   "b4a6858114601d55": "Eingabe: {tokens}",
-  "a57489cff46fac5f": "Ausgabe: {tokens}"
+  "a57489cff46fac5f": "Ausgabe: {tokens}",
+  "695cf91fb60df98f": "Projekt und Basisbranch prüfen",
+  "b071f515a9c7995a": "Sonstige Ausgabe"
 }

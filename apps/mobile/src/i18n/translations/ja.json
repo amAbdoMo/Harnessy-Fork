@@ -5929,5 +5929,6 @@
   "a446062e59b24a42": "{target} に接続できませんでした。",
   "ee9c0e7b26a9b506": "{target} は Harnessy でオンラインではありません。",
   "540bddb11de1073a": "そちらで Harnessy を起動して再接続すると、ペアリングコードなしでリンクできます。",
-  "1acc1aa4f6d58bd2": "Turn on"
+  "1acc1aa4f6d58bd2": "Turn on",
+  "695cf91fb60df98f": "プロジェクトとベースブランチを確認"
 }

@@ -5939,5 +5939,6 @@
   "a446062e59b24a42": "无法连接到 {target}。",
   "ee9c0e7b26a9b506": "{target} 在 Harnessy 中不在线。",
   "540bddb11de1073a": "请在那里启动 Harnessy，然后重新连接，即可无需配对码直接关联。",
-  "1acc1aa4f6d58bd2": "Turn on"
+  "1acc1aa4f6d58bd2": "Turn on",
+  "695cf91fb60df98f": "检查项目和基准分支"
 }

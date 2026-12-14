@@ -13884,5 +13884,7 @@
   "afaf1bc8535e0adf": "Ouvrir le diff",
   "707c4d6dd144a876": "Entrée : {tokens}, {cached} en cache",
   "b4a6858114601d55": "Entrée : {tokens}",
-  "a57489cff46fac5f": "Sortie : {tokens}"
+  "a57489cff46fac5f": "Sortie : {tokens}",
+  "695cf91fb60df98f": "Vérifier le projet et la branche de base",
+  "b071f515a9c7995a": "Autre sortie"
 }

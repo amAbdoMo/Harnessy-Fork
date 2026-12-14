@@ -5958,5 +5958,6 @@
   "a446062e59b24a42": "Verbindung zu {target} konnte nicht hergestellt werden.",
   "ee9c0e7b26a9b506": "{target} ist in Harnessy nicht online.",
   "540bddb11de1073a": "Starte Harnessy dort und verbinde dich neu, um ohne Kopplungscode zu verknüpfen.",
-  "1acc1aa4f6d58bd2": "Turn on"
+  "1acc1aa4f6d58bd2": "Turn on",
+  "695cf91fb60df98f": "Projekt und Basisbranch prüfen"
 }

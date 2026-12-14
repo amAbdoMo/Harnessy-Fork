@@ -13897,5 +13897,7 @@
   "afaf1bc8535e0adf": "打开差异",
   "707c4d6dd144a876": "输入：{tokens}, {cached} 已缓存",
   "b4a6858114601d55": "输入：{tokens}",
-  "a57489cff46fac5f": "输出：{tokens}"
+  "a57489cff46fac5f": "输出：{tokens}",
+  "695cf91fb60df98f": "检查项目和基准分支",
+  "b071f515a9c7995a": "其他输出"
 }

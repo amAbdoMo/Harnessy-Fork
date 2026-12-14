@@ -5952,5 +5952,6 @@
   "a446062e59b24a42": "No se pudo conectar con {target}.",
   "ee9c0e7b26a9b506": "{target} no está en línea en Harnessy.",
   "540bddb11de1073a": "Inicia Harnessy allí y vuelve a conectar para vincular sin un código de emparejamiento.",
-  "1acc1aa4f6d58bd2": "Turn on"
+  "1acc1aa4f6d58bd2": "Turn on",
+  "695cf91fb60df98f": "Comprobar el proyecto y la rama base"
 }

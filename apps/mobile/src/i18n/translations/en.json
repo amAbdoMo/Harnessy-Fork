@@ -5960,5 +5960,6 @@
   "a446062e59b24a42": "Could not connect to {target}.",
   "ee9c0e7b26a9b506": "{target} is not online in Harnessy.",
   "540bddb11de1073a": "Start Harnessy there, then reconnect to link without a pairing code.",
-  "1acc1aa4f6d58bd2": "Turn on"
+  "1acc1aa4f6d58bd2": "Turn on",
+  "695cf91fb60df98f": "Check project and base branch"
 }

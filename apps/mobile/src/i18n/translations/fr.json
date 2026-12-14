@@ -5952,5 +5952,6 @@
   "a446062e59b24a42": "Impossible de se connecter à {target}.",
   "ee9c0e7b26a9b506": "{target} n’est pas en ligne dans Harnessy.",
   "540bddb11de1073a": "Lancez Harnessy dessus, puis reconnectez-vous pour associer sans code d’appairage.",
-  "1acc1aa4f6d58bd2": "Turn on"
+  "1acc1aa4f6d58bd2": "Turn on",
+  "695cf91fb60df98f": "Vérifier le projet et la branche de base"
 }
