@@ -30,7 +30,13 @@ const Account = Schema.fromJsonString(
   }),
 );
 const Registrations = Schema.fromJsonString(
-  Schema.Array(Schema.Struct({ sessionId: AuthSessionId, token: ForkAndroidPushToken })),
+  Schema.Array(
+    Schema.Struct({
+      sessionId: AuthSessionId,
+      token: ForkAndroidPushToken,
+      notifyOnCompletion: Schema.optional(Schema.Boolean),
+    }),
+  ),
 );
 const AccessToken = Schema.Struct({ access_token: Schema.NonEmptyString });
 const FcmError = Schema.Struct({
@@ -54,12 +60,22 @@ function base64Url(bytes: Uint8Array) {
     .replace(/=+$/, "");
 }
 
-export function forkAndroidAlert(state: RelayAgentActivityState | null) {
+export function forkAndroidAlert(
+  state: RelayAgentActivityState | null,
+  options?: { readonly notifyOnCompletion?: boolean | undefined },
+) {
   switch (state?.phase) {
     case "waiting_for_approval":
     case "waiting_for_input":
-    case "completed":
     case "failed":
+      return {
+        title: "Harnessy",
+        body: state.headline,
+        deepLink: state.deepLink,
+        threadId: state.threadId,
+      };
+    case "completed":
+      if (options?.notifyOnCompletion === false) return null;
       return {
         title: "Harnessy",
         body: state.headline,
@@ -86,10 +102,14 @@ export class ForkAndroidNotifications extends Context.Service<
     readonly status: (sessionId: AuthSessionId) => {
       readonly available: boolean;
       readonly enabled: boolean;
+      readonly notifyOnCompletion?: boolean | undefined;
     };
     readonly set: (
       sessionId: AuthSessionId,
-      token: string | null,
+      update: {
+        readonly token?: string | null | undefined;
+        readonly notifyOnCompletion?: boolean | undefined;
+      },
     ) => Effect.Effect<void, ForkAndroidNotificationError>;
     readonly deliver: (state: RelayAgentActivityState | null) => Effect.Effect<void>;
   }
@@ -140,9 +160,12 @@ const make = Effect.gen(function* () {
 
   const set = Effect.fn("ForkAndroidNotifications.set")(function* (
     sessionId: AuthSessionId,
-    token: string | null,
+    update: {
+      readonly token?: string | null | undefined;
+      readonly notifyOnCompletion?: boolean | undefined;
+    },
   ) {
-    if (Option.isNone(account) && token !== null) {
+    if (Option.isNone(account) && typeof update.token === "string") {
       return yield* new ForkAndroidNotificationError({ operation: "configuration" });
     }
     const allowed = yield* allowedSessions(sessionId).pipe(
@@ -152,10 +175,16 @@ const make = Effect.gen(function* () {
       return yield* new ForkAndroidNotificationError({ operation: "session" });
     yield* lock.withPermit(
       Effect.suspend(() => {
+        const existing = registrations.find((row) => row.sessionId === sessionId);
         const next = registrations.filter(
           (row) => allowed.has(row.sessionId) && row.sessionId !== sessionId,
         );
-        if (token !== null) next.push({ sessionId, token });
+        const token = update.token === undefined ? (existing?.token ?? null) : update.token;
+        if (token !== null) {
+          const notifyOnCompletion =
+            update.notifyOnCompletion ?? existing?.notifyOnCompletion ?? true;
+          next.push({ sessionId, token, notifyOnCompletion });
+        }
         return save(next);
       }),
     );
@@ -222,7 +251,13 @@ const make = Effect.gen(function* () {
       const url = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(account.value.project_id)}/messages:send`;
       const allowed = yield* allowedSessions(first.sessionId);
       const tokens = new Set(
-        registrations.filter((row) => allowed.has(row.sessionId)).map((row) => row.token),
+        registrations
+          .filter(
+            (row) =>
+              allowed.has(row.sessionId) &&
+              forkAndroidAlert(state, { notifyOnCompletion: row.notifyOnCompletion }) !== null,
+          )
+          .map((row) => row.token),
       );
       if (tokens.size === 0) return;
       const bearer = yield* accessToken.pipe(Effect.tapError(() => invalidate));
@@ -279,10 +314,14 @@ const make = Effect.gen(function* () {
 
   return ForkAndroidNotifications.of({
     active,
-    status: (sessionId) => ({
-      available: Option.isSome(account),
-      enabled: Option.isSome(account) && registrations.some((row) => row.sessionId === sessionId),
-    }),
+    status: (sessionId) => {
+      const existing = registrations.find((row) => row.sessionId === sessionId);
+      return {
+        available: Option.isSome(account),
+        enabled: Option.isSome(account) && existing !== undefined,
+        notifyOnCompletion: existing?.notifyOnCompletion ?? true,
+      };
+    },
     set,
     deliver,
   });

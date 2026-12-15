@@ -1,4 +1,4 @@
-import { useRef, useState, type ComponentProps } from "react";
+import { use, useCallback, useRef, useState, type ComponentProps } from "react";
 import {
   useWindowDimensions,
   View,
@@ -12,7 +12,7 @@ import {
   type AndroidHomeFabLayout as SharedAndroidHomeFabLayout,
 } from "./AndroidHomeFab.shared";
 import { useWorkspaceState } from "../../state/workspace";
-import { FabScrollContext, FabTopContext } from "./FabScrollContext";
+import { FabScrollContext, FabSuppressionContext, FabTopContext } from "./FabScrollContext";
 import { updateFabScroll } from "./fab-scroll";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { WorkspaceTabsContext, useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
@@ -55,8 +55,22 @@ export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidH
     scrollState.current = next;
   };
 
+  const parentAcquireSuppression = use(FabSuppressionContext);
+  const [suppressedCount, setSuppressedCount] = useState(0);
+  const acquireSuppression = useCallback(() => {
+    let released = false;
+    setSuppressedCount((count) => count + 1);
+    return () => {
+      if (released) return;
+      released = true;
+      setSuppressedCount((count) => Math.max(0, count - 1));
+    };
+  }, []);
+  const suppressionContext = props.disabled ? parentAcquireSuppression : acquireSuppression;
+
   const showFab =
     !props.disabled &&
+    suppressedCount === 0 &&
     (!props.sidebar || floatingTabsEnabled) &&
     state.hasConnections &&
     layoutWidth !== null;
@@ -70,7 +84,11 @@ export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidH
     <View className="flex-1" onLayout={(event) => setLayoutWidth(event.nativeEvent.layout.width)}>
       <WorkspaceTabsContext value={context}>
         <FabScrollContext value={onScroll}>
-          <FabTopContext value={fabTop}>{props.children}</FabTopContext>
+          <FabTopContext value={fabTop}>
+            <FabSuppressionContext value={suppressionContext}>
+              {props.children}
+            </FabSuppressionContext>
+          </FabTopContext>
         </FabScrollContext>
       </WorkspaceTabsContext>
       {showFab ? (

@@ -4,6 +4,7 @@ import {
   resolveSidebarRowLayout,
   withoutSidebarRowItem,
 } from "@t3tools/client-runtime/thread-row-layout";
+import { DEFAULT_THREAD_SWIPES } from "./threadListV2";
 import { AsyncResult } from "effect/reactivity";
 
 import { mobilePreferencesAtom } from "../../state/preferences";
@@ -20,5 +21,13 @@ export function useThreadRowLayout() {
   return withoutSidebarRowItem(
     resolveSidebarRowLayout(stored, MOBILE_DEFAULT_STORED_LAYOUT),
     "terminals",
+  );
+}
+
+export function useThreadSwipes() {
+  return useAtomValue(mobilePreferencesAtom, (preferences) =>
+    AsyncResult.isSuccess(preferences)
+      ? (preferences.value.threadSwipes ?? DEFAULT_THREAD_SWIPES)
+      : DEFAULT_THREAD_SWIPES,
   );
 }

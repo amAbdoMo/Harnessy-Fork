@@ -48,6 +48,8 @@ const SETTINGS_SEARCH_TERMS = {
     msg("final answers only", { $context: "settings search keyword" }),
   ],
   SettingsThreadRows: [
+    msg("Swipe actions"),
+    msg("Full swipe"),
     msg("thread list", { $context: "settings search keyword" }),
     msg("layout", { $context: "settings search keyword" }),
     msg("branch", { $context: "settings search keyword" }),

@@ -448,11 +448,14 @@ export const layerForkAndroidNotificationRoutes = Layer.mergeAll(
         Effect.option,
       );
       if (Option.isNone(body)) return HttpServerResponse.empty({ status: 400 });
-      if (body.value.token !== null && !notifications.status(session.sessionId).available) {
+      if (
+        typeof body.value.token === "string" &&
+        !notifications.status(session.sessionId).available
+      ) {
         return HttpServerResponse.empty({ status: 503 });
       }
       yield* notifications
-        .set(session.sessionId, body.value.token)
+        .set(session.sessionId, body.value)
         .pipe(Effect.catch(() => failEnvironmentInternal("internal_error")));
       return notificationStatusResponse(notifications.status(session.sessionId));
     }),

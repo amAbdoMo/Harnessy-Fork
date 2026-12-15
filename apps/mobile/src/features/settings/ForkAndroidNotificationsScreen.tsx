@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import {
   FORK_ANDROID_NOTIFICATIONS_PATH,
@@ -9,13 +10,16 @@ import Constants from "expo-constants";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { Linking, Platform } from "react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { usePreparedConnection } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import { requestAgentNotificationPermission } from "../agent-awareness/notificationPermissions";
 import { pairedRequestHeaders } from "../connection/paired-http";
@@ -30,7 +34,7 @@ const decodeStatus = Schema.decodeUnknownSync(ForkAndroidNotificationStatus);
 
 async function requestStatus(
   connection: PreparedConnection,
-  update?: { readonly token: string | null },
+  update?: { readonly token?: string | null; readonly notifyOnCompletion?: boolean },
 ) {
   if (!connection.httpAuthorization) throw new Error("Connect to Harnessy on Windows");
   const url = new URL(FORK_ANDROID_NOTIFICATIONS_PATH, connection.httpBaseUrl).href;
@@ -49,18 +53,36 @@ function EnvironmentNotificationsRow(props: {
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly environmentSubtitle?: string;
+  readonly notifyOnCompletion: boolean;
+  readonly preferencesReady: boolean;
 }) {
   const gt = useGT();
   const connection = Option.getOrNull(usePreparedConnection(props.environmentId));
   const [status, setStatus] = useState<typeof ForkAndroidNotificationStatus.Type | null>(null);
   const [saving, setSaving] = useState(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read notification enrollment from the paired host when its connection is available.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read notification enrollment from the paired host and sync alert filter when connected.
   useEffect(() => {
     if (connection === null) return;
     let current = true;
     void requestStatus(connection).then(
-      (value) => {
-        if (current) setStatus(value);
+      async (value) => {
+        if (!current) return;
+        setStatus(value);
+        if (
+          props.preferencesReady &&
+          value.enabled &&
+          value.notifyOnCompletion !== undefined &&
+          value.notifyOnCompletion !== props.notifyOnCompletion
+        ) {
+          try {
+            const updated = await requestStatus(connection, {
+              notifyOnCompletion: props.notifyOnCompletion,
+            });
+            if (current) setStatus(updated);
+          } catch {
+            // Keep local preference; retry next time this screen opens while connected.
+          }
+        }
       },
       () => {
         if (current) setStatus({ available: false, enabled: false });
@@ -69,7 +91,7 @@ function EnvironmentNotificationsRow(props: {
     return () => {
       current = false;
     };
-  }, [connection]);
+  }, [connection, props.notifyOnCompletion, props.preferencesReady]);
 
   async function retryCheck() {
     if (connection === null || saving) return;
@@ -104,7 +126,12 @@ function EnvironmentNotificationsRow(props: {
           throw new Error("Notifications unavailable");
         token = push.data;
       }
-      setStatus(await requestStatus(connection, { token }));
+      setStatus(
+        await requestStatus(
+          connection,
+          enabled ? { token, notifyOnCompletion: props.notifyOnCompletion } : { token: null },
+        ),
+      );
     } catch {
       Dialog.alert(gt("Notifications unavailable"), gt("Try again when connected."));
     } finally {
@@ -146,6 +173,21 @@ export function ForkAndroidNotificationsSection() {
   const gt = useGT();
   const { savedConnectionsById } = useSavedRemoteConnections();
   const connections = Object.values(savedConnectionsById);
+  const preferencesResult = useAtomValue(mobilePreferencesAtom);
+  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const [savingOnlyWhenNeeded, setSavingOnlyWhenNeeded] = useState(false);
+  const preferencesReady = AsyncResult.isSuccess(preferencesResult) && !preferencesResult.waiting;
+  const notificationsOnlyWhenNeeded =
+    AsyncResult.isSuccess(preferencesResult) &&
+    preferencesResult.value.notificationsOnlyWhenNeeded === true;
+  const notifyOnCompletion = !notificationsOnlyWhenNeeded;
+
+  const handleOnlyWhenNeededChange = async (value: boolean) => {
+    setSavingOnlyWhenNeeded(true);
+    await savePreferences({ notificationsOnlyWhenNeeded: value });
+    setSavingOnlyWhenNeeded(false);
+  };
+
   return (
     <SettingsSection title={gt("Notifications")}>
       {connections.length === 0 ? (
@@ -161,9 +203,19 @@ export function ForkAndroidNotificationsSection() {
             environmentSubtitle={
               connections.length === 1 ? connection.environmentLabel : gt("Device Notifications")
             }
+            notifyOnCompletion={notifyOnCompletion}
+            preferencesReady={preferencesReady}
           />
         ))
       )}
+      <SettingsSwitchRow
+        icon="person.badge.clock"
+        label={gt("Only when a thread needs you")}
+        subtitle={gt("Approvals, questions and failures. Finished turns stay quiet.")}
+        disabled={!preferencesReady || savingOnlyWhenNeeded}
+        value={notificationsOnlyWhenNeeded}
+        onValueChange={(value) => void handleOnlyWhenNeededChange(value)}
+      />
     </SettingsSection>
   );
 }
