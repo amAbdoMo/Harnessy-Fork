@@ -6,7 +6,7 @@ import * as NodeNet from "node:net";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expect, it } from "vite-plus/test";
 
-import { windowsKillJob } from "./windowsJob.ts";
+import { type WindowsKillJob, windowsKillJob } from "./windowsJob.ts";
 
 it.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
   "ends an orphaned helper and leaves a sibling running",
@@ -30,15 +30,16 @@ it.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
     const sibling = NodeChildProcess.spawn(process.execPath, ["-e", "process.stdin.resume()"], {
       windowsHide: true,
     });
-    let stop: (() => void) | undefined;
+    let job: WindowsKillJob | undefined;
     try {
       const [ready] = await NodeEvents.EventEmitter.once(parent.stdout, "data");
       const port = Number(String(ready).trim());
-      stop = windowsKillJob(parent.pid!);
-      expect(stop).toBeDefined();
+      job = windowsKillJob(parent.pid!);
+      expect(job).toBeDefined();
       const exited = NodeEvents.EventEmitter.once(parent, "exit");
       parent.stdin.end();
       expect((await exited)[0]).toBe(0);
+      expect(job!.pids().length).toBeGreaterThan(0);
       const client = NodeNet.connect(port, "127.0.0.1");
       const [reply] = await NodeEvents.EventEmitter.once(client, "data");
       expect(String(reply)).toBe("alive");
@@ -46,12 +47,13 @@ it.skipIf(HostProcess.Platform.defaultValue() !== "win32")(
       client.on("error", () => client.destroy());
       const remaining: Buffer[] = [];
       client.on("data", (chunk: Buffer) => remaining.push(chunk));
-      stop!();
+      job!.stop();
       await closed;
       expect(remaining).toHaveLength(0);
+      expect(job!.pids()).toEqual([]);
       expect(() => process.kill(sibling.pid!, 0)).not.toThrow();
     } finally {
-      stop?.();
+      job?.stop();
       parent.kill();
       sibling.kill();
     }

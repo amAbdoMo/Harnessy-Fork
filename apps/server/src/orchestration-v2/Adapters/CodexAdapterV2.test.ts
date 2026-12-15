@@ -1764,6 +1764,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     promptSuggestions: Effect.Effect<boolean> = Effect.succeed(false),
     onNotification: (method: string) => Effect.Effect<void> = () => Effect.void,
     models?: CodexAdapterV2.CodexAdapterV2Options["models"],
+    windowsShellThreads?: Effect.Effect<ReadonlyArray<string>>,
   ) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -1814,7 +1815,10 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                             Effect.andThen(client.raw.request(method, params)),
                           ),
                       },
-                    }) satisfies CodexClient.CodexAppServerClient["Service"],
+                      ...(windowsShellThreads === undefined ? {} : { windowsShellThreads }),
+                    }) satisfies CodexClient.CodexAppServerClient["Service"] & {
+                      readonly windowsShellThreads?: Effect.Effect<ReadonlyArray<string>>;
+                    },
                 ),
                 Effect.provide(context),
               ),
@@ -3784,6 +3788,71 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       yield* harness.firstTerminal;
       assert.equal(harness.terminalEvents()[0]?.status, "interrupted");
       assert.lengthOf(harness.terminalEvents(), 1);
+      assert.isFalse(yield* harness.hasPendingBackgroundWork);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("keeps the shared Windows job alive only while a thread's shell worker remains", () =>
+    Effect.gen(function* () {
+      const nativeThreadId = "windows-shell-worker-thread";
+      const nativeTurnId = "windows-shell-worker-turn";
+      const prompt = "start a worker";
+      const preamble = codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt });
+      const transcript = makeCodexReplayTranscript({
+        scenario: "windows-shell-worker",
+        entries: [
+          ...preamble,
+          {
+            type: "emit_inbound",
+            label: "turn/completed",
+            frame: {
+              method: "turn/completed",
+              params: {
+                threadId: nativeThreadId,
+                turn: makeCodexReplayTurn({ id: nativeTurnId, status: "completed" }),
+              },
+            },
+          },
+        ],
+      });
+      const workers = yield* Ref.make<ReadonlyArray<string>>([]);
+      const harness = yield* makeCodexReplayHarness(
+        transcript,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        Ref.get(workers),
+      );
+      yield* harness.runtime.startTurn(
+        makeCodexTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("windows-shell-worker-attempt"),
+          text: prompt,
+        }),
+      );
+      yield* harness.firstTerminal;
+      yield* Ref.set(workers, ["another-runtime"]);
+      assert.isFalse(yield* harness.hasPendingBackgroundWork);
+      yield* Ref.set(workers, [nativeThreadId]);
+      assert.isTrue(yield* harness.hasPendingBackgroundWork);
+      yield* Ref.set(workers, []);
       assert.isFalse(yield* harness.hasPendingBackgroundWork);
     }).pipe(
       Effect.scoped,

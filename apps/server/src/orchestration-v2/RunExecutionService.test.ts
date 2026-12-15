@@ -1009,6 +1009,108 @@ it.effect("passes the thread's MCP app context to the provider under a safe key"
   ),
 );
 
+it.effect(
+  "releases the event consumer and preview activity when interrupted during context read",
+  () =>
+    Effect.gen(function* () {
+      const contextEntered = yield* Deferred.make<void>();
+      const providerStarts = yield* Ref.make(0);
+      const closedSubscriptions = yield* Ref.make(0);
+      const threadId = ThreadId.make("thread:run-execution-stop-during-context");
+      const providerInstanceId = ProviderInstanceId.make("codex");
+      const attemptId = RunAttemptId.make("attempt:run-execution-stop-during-context");
+      const session = {
+        events: Stream.unwrap(
+          Effect.acquireRelease(Effect.succeed(Stream.never), () =>
+            Ref.update(closedSubscriptions, (count) => count + 1),
+          ),
+        ),
+        startTurn: () => Ref.update(providerStarts, (count) => count + 1),
+      } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime;
+
+      const previewLayer = PreviewAgentActivity.layer;
+      const layerTest = Layer.mergeAll(
+        previewLayer,
+        RunExecutionService.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              previewLayer,
+              Layer.mock(McpAppModelContext.McpAppModelContext)({
+                forThread: () =>
+                  Deferred.succeed(contextEntered, undefined).pipe(Effect.andThen(Effect.never)),
+              }),
+              Layer.mock(CheckpointService.CheckpointServiceV2)({
+                captureBaseline: () => Effect.void,
+              }),
+              layerTurnItemPositionsTest,
+              mockEventSink({}),
+              IdAllocator.layer,
+              ThreadCommandExecutor.layer,
+              Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
+                ingestNormalized: () => Effect.succeed([]),
+              }),
+              ServerSettings.layerTest(),
+            ),
+          ),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const previewActivity = yield* PreviewAgentActivity.PreviewAgentActivity;
+        const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
+        const startupFiber = yield* runExecution
+          .startRootRun({
+            commandId: CommandId.make("command:run-execution-stop-during-context"),
+            appThread: rootAppThread(threadId),
+            providerSessionId: ProviderSessionId.make("session:run-execution-stop-during-context"),
+            session,
+            run: {
+              id: RunId.make("run:run-execution-stop-during-context"),
+              threadId,
+              ordinal: 1,
+              providerInstanceId,
+            } as OrchestrationV2Run,
+            rootNode: {
+              id: NodeId.make("node:run-execution-stop-during-context"),
+            } as OrchestrationV2ExecutionNode,
+            checkpointScope: {
+              id: CheckpointScopeId.make("checkpoint-scope:run-execution-stop-during-context"),
+            } as OrchestrationV2CheckpointScope,
+            providerThread: {
+              id: ProviderThreadId.make("provider-thread:run-execution-stop-during-context"),
+              driver,
+            } as OrchestrationV2ProviderThread,
+            attempt: { id: attemptId, providerTurnId: null } as OrchestrationV2RunAttempt,
+            attemptId,
+            providerTurnOrdinal: 1,
+            message: {
+              messageId: MessageId.make("message:run-execution-stop-during-context"),
+              text: "Interrupt before startTurn.",
+              attachments: [],
+              createdBy: "user",
+              creationSource: "web",
+            },
+            modelSelection: { instanceId: providerInstanceId, model: "gpt-5.4" },
+            runtimePolicy: {
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              cwd: process.cwd(),
+            },
+          })
+          .pipe(Effect.forkChild);
+
+        yield* Deferred.await(contextEntered);
+        assert.isTrue(yield* previewActivity.active(threadId));
+
+        yield* Fiber.interrupt(startupFiber);
+
+        assert.isFalse(yield* previewActivity.active(threadId));
+        assert.equal(yield* Ref.get(closedSubscriptions), 1);
+        assert.equal(yield* Ref.get(providerStarts), 0);
+      }).pipe(Effect.provide(layerTest));
+    }),
+);
+
 it.effect("fails the run when its ownership check cannot be read before calling the provider", () =>
   Effect.gen(function* () {
     const guardCalls = yield* Ref.make(0);

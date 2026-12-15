@@ -25,6 +25,7 @@ import { FetchHttpClient } from "effect/http";
 
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ProcessLauncher from "../process/ProcessLauncher.ts";
+import * as WindowsProcessEnvironment from "../process/windowsProcessEnvironment.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as PortScanner from "./PortScanner.ts";
 
@@ -1318,7 +1319,7 @@ effectIt.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     ),
 );
 
-effectIt.effect.each(["linux", "darwin"] as const)(
+effectIt.effect.each(["linux", "darwin", "win32"] as const)(
   "detects agent-owned listening servers for threads on %s without caching reused unretained PIDs",
   (platform) => {
     const missing = FileSystem.makeNoop({});
@@ -1356,6 +1357,31 @@ effectIt.effect.each(["linux", "darwin"] as const)(
           }),
           Layer.succeed(ProcessRunner.ProcessRunner, {
             run: (input) => {
+              if (input.command === "netstat.exe") {
+                return Effect.succeed(
+                  processOutput(
+                    input.args.includes("tcpv6")
+                      ? ""
+                      : "  TCP    127.0.0.1:43130        0.0.0.0:0              LISTENING       4242\r\n" +
+                          "  TCP    127.0.0.1:43131        0.0.0.0:0              LISTENING       4300\r\n" +
+                          "  TCP    127.0.0.1:43132        0.0.0.0:0              LISTENING       4400\r\n",
+                  ),
+                );
+              }
+              if (input.command.endsWith("powershell.exe")) {
+                const rows: Record<string, string> = {
+                  "4242": reused
+                    ? "4242\t1\t0\t\tnode dev.js"
+                    : `4242\t1\t1\t${agentThread}\tnode dev.js`,
+                  "4300": `4300\t${process.pid}\t1\t${otherThread}\tclaude`,
+                };
+                const requested = (input.stdin ?? "").split(",");
+                return Effect.succeed(
+                  processOutput(
+                    requested.flatMap((pid) => (rows[pid] ? [rows[pid]] : [])).join("\r\n"),
+                  ),
+                );
+              }
               if (input.command === "lsof") {
                 return Effect.succeed(
                   processOutput(
@@ -1375,6 +1401,7 @@ effectIt.effect.each(["linux", "darwin"] as const)(
             },
           }),
           Layer.succeed(HostProcess.Platform, platform),
+          Layer.succeed(HostProcess.Environment, {}),
           FetchHttpClient.layer,
         ),
       ),
@@ -1396,6 +1423,9 @@ effectIt.effect.each(["linux", "darwin"] as const)(
       // Without a retained client, a reused PID must be re-read instead of matching the old thread.
       reused = true;
       expect(yield* scanner.hasAgentServerForThreads(new Set([agentThread]))).toBe(false);
-    }).pipe(Effect.provide(layer));
+    }).pipe(
+      Effect.provide(layer),
+      Effect.provideService(WindowsProcessEnvironment.NativeBinding, null),
+    );
   },
 );
