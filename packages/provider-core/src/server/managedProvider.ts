@@ -5,6 +5,7 @@ import {
 } from "@t3tools/contracts";
 import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -58,6 +59,23 @@ function keepKnownLatestVersion(previous: ServerProvider, probed: ServerProvider
 }
 
 const FAILED_CHECK_RECHECK_DELAY = "30 seconds";
+const USAGE_RESET_REFRESH_GRACE_MS = 2_000;
+
+function nextUsageResetDelayMs(snapshot: ServerProvider, nowMs: number): number | null {
+  if (!snapshot.enabled || !snapshot.installed || snapshot.auth.status === "unauthenticated") {
+    return null;
+  }
+  const windows = snapshot.usageLimits?.windows;
+  if (!windows || windows.length === 0) return null;
+  let earliestMs: number | null = null;
+  for (const window of windows) {
+    if (!window.resetsAt) continue;
+    const resetMs = Date.parse(window.resetsAt);
+    if (!Number.isFinite(resetMs) || resetMs <= nowMs) continue;
+    if (earliestMs === null || resetMs < earliestMs) earliestMs = resetMs;
+  }
+  return earliestMs === null ? null : earliestMs - nowMs + USAGE_RESET_REFRESH_GRACE_MS;
+}
 
 /**
  * True inside a `checkProvider` whose failure over a ready provider is discarded for a recheck.
@@ -578,6 +596,48 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
       Effect.ignoreCause({ log: true }),
     ),
   ).pipe(Effect.forkScoped);
+
+  // Schedule a lightweight usage probe shortly after the earliest active reset window expires.
+  if (input.checkUsageLimits !== undefined && input.refreshOnInterval !== false) {
+    const resetCheckUsageLimits = input.checkUsageLimits;
+    const resetSubscription = yield* PubSub.subscribe(changesPubSub);
+    yield* Stream.fromSubscription(resetSubscription).pipe(
+      Stream.map(
+        (snapshot) =>
+          snapshot.usageLimits?.windows
+            .map((window) => window.resetsAt ?? "")
+            .filter(Boolean)
+            .join("|") ?? "",
+      ),
+      Stream.changes,
+      Stream.switchMap(() =>
+        Stream.fromEffect(
+          Effect.gen(function* () {
+            const { snapshot } = yield* Ref.get(snapshotStateRef);
+            const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+            const delayMs = nextUsageResetDelayMs(snapshot, nowMs);
+            if (delayMs === null) return;
+            yield* Effect.sleep(Duration.millis(delayMs));
+            const configuredInterval = yield* getRefreshInterval;
+            if (Duration.toMillis(Duration.fromInputUnsafe(configuredInterval)) <= 0) return;
+            const { snapshot: current } = yield* Ref.get(snapshotStateRef);
+            if (!canRefreshUsage(current)) return;
+            const instanceId = current.instanceId;
+            const [genericDemand, instanceDemand] = yield* Effect.all([
+              host.shouldRunBackgroundWork({ type: "provider-status" }),
+              host.shouldRunBackgroundWork({ type: "provider-status", instanceId }),
+            ]);
+            if (!genericDemand && !instanceDemand) return;
+            yield* usageRefreshSemaphore.withPermits(1)(
+              applyUsageLimitsProbe(resetCheckUsageLimits),
+            );
+          }).pipe(Effect.ignoreCause({ log: true })),
+        ),
+      ),
+      Stream.runDrain,
+      Effect.forkScoped,
+    );
+  }
 
   // Probes spawn provider CLIs; starting them during server startup slows the first client load.
   yield* (host.awaitServerReady ?? Effect.void).pipe(

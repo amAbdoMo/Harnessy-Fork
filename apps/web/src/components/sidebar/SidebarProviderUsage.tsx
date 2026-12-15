@@ -13,6 +13,7 @@ import {
   type ServerProviderUsageWindow,
 } from "@t3tools/contracts";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
+import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
 import { formatResetsIn, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
@@ -71,6 +72,20 @@ function nearLimit(provider: ServerProvider | undefined) {
   );
 }
 
+function antigravityModelWindows(windows: ReadonlyArray<ServerProviderUsageWindow>, model: string) {
+  const prefix = /(?:^|[./])gemini(?:[-.]|$)/i.test(model)
+    ? "gemini"
+    : /(?:^|[./])(?:claude|gpt)(?:[-.]|$)/i.test(model)
+      ? "3p"
+      : null;
+  // The quota report identifies the pools by bucket ID. Display labels can change.
+  return prefix
+    ? [`${prefix}-5h`, `${prefix}-weekly`].flatMap((id) =>
+        windows.filter((window) => window.id === id),
+      )
+    : [];
+}
+
 function UsageRing({
   label,
   window,
@@ -105,9 +120,11 @@ function UsageRing({
 export function SidebarProviderUsage({
   environmentId,
   currentInstanceId,
+  currentModel,
 }: {
   readonly environmentId: EnvironmentId;
   readonly currentInstanceId: ProviderInstanceId | null;
+  readonly currentModel?: string | null;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
@@ -188,6 +205,10 @@ export function SidebarProviderUsage({
     accounts[0];
   const driver = reference?.driver ?? CODEX;
   const windows = usageFor(reference)?.windows ?? [];
+  const modelWindows =
+    active?.driver === ANTIGRAVITY && currentModel
+      ? antigravityModelWindows(windows, currentModel)
+      : windows;
   const name = reference ? resolveProviderInstanceDisplayName(reference) : gt("Provider usage");
   const driverLabels = new Map(
     accounts.map(
@@ -204,12 +225,41 @@ export function SidebarProviderUsage({
     setOpen(false);
     void navigate({ to: "/settings/providers", search: { environmentId, instanceId } });
   };
+  const refreshVisibleUsage = (
+    targetAccounts: ReadonlyArray<ServerProvider>,
+    automatic: boolean,
+  ) => {
+    if (!canRefresh) return;
+    startRefresh(async () => {
+      const scoped =
+        !automatic && targetAccounts.length > 0 && targetAccounts.length < accounts.length;
+      if (scoped) {
+        await Promise.all(
+          targetAccounts.map((account) =>
+            refresh({
+              environmentId,
+              input: { instanceId: account.instanceId, limitsOnly: true },
+            }),
+          ),
+        );
+        return;
+      }
+      await refreshUsageLimits(
+        environmentId,
+        () => refresh({ environmentId, input: { limitsOnly: true } }),
+        automatic,
+      );
+    });
+  };
   return (
     <>
       <Dialog
         open={open}
         onOpenChange={(next) => {
-          if (next) setSelectedDriver(active?.driver ?? null);
+          if (next) {
+            setSelectedDriver(active?.driver ?? null);
+            refreshVisibleUsage(accounts, true);
+          }
           setOpen(next);
         }}
       >
@@ -228,7 +278,7 @@ export function SidebarProviderUsage({
             className="size-5 shrink-0"
           />
           <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
-          {warning && nearLimit(reference) ? (
+          {warning && modelWindows.some((window) => window.usedPercent >= USAGE_WARNING_PERCENT) ? (
             <TriangleAlertIcon
               role="img"
               aria-label={gt("Near limit")}
@@ -247,7 +297,7 @@ export function SidebarProviderUsage({
               />
             </>
           ) : (
-            windows
+            modelWindows
               .slice(0, 2)
               .map((window) => (
                 <UsageRing
@@ -283,11 +333,7 @@ export function SidebarProviderUsage({
                   variant="ghost-muted"
                   disabled={refreshing}
                   aria-busy={refreshing}
-                  onClick={() =>
-                    startRefresh(async () => {
-                      await refresh({ environmentId, input: { limitsOnly: true } });
-                    })
-                  }
+                  onClick={() => refreshVisibleUsage(visibleAccounts, false)}
                 >
                   <RefreshIcon refreshing={refreshing} />
                   <T>Refresh usage</T>

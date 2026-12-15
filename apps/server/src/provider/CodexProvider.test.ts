@@ -133,7 +133,7 @@ it.effect("reuses one Codex skills helper per launch until it idles out", () =>
     assert.deepStrictEqual(yield* read("/beta", "/home-b"), ["skill-in-/beta"]);
     assert.strictEqual(helpers.length, 3);
 
-    yield* TestClock.adjust("29 seconds");
+    yield* TestClock.adjust("89 seconds");
     assert.strictEqual(helpers[2]!.closed, false);
     yield* TestClock.adjust("1 second");
     assert.strictEqual(helpers[2]!.closed, true);

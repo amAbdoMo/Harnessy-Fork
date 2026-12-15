@@ -339,13 +339,13 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       if (!effectiveConfig.enabled) return undefined;
       const current = yield* readCurrentSnapshot;
       const version = current?.version ?? undefined;
-      const checkedAt = DateTime.formatIso(yield* DateTime.now);
       const probed = yield* probeClaudeCapabilities(
         effectiveConfig,
         processEnv,
         stateDir,
         "usageOnly",
       ).pipe(Effect.result);
+      const checkedAt = DateTime.formatIso(yield* DateTime.now);
       if (probed._tag === "Failure") {
         return makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" });
       }

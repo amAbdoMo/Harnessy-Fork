@@ -125,6 +125,7 @@ import {
 } from "./thread-settings-sheet-state";
 import { isProviderNearLimit } from "@t3tools/shared/codexAutoSwitch";
 import { formatProviderUsageSummary } from "../settings/codex-accounts";
+import { refreshEnvironmentLimits } from "../usage/usageLimitsRefresh";
 import { formatProviderUpdateRequiredNotice } from "@t3tools/client-runtime/providerUpdateRequiredModels";
 import type { MessageResolver } from "../../i18n/messages";
 
@@ -1065,6 +1066,7 @@ function ThreadSettingsMainContent(props: {
   const refreshModelCatalog = useEffectEvent(() => {
     const environmentId = session.environmentId;
     if (!environmentId) return;
+    void refreshEnvironmentLimits(registry, environmentId, { automatic: true });
     // An older server drops the field and probes every provider.
     const config = registry.get(environmentServerConfigsAtom).get(environmentId);
     if (config?.environment.capabilities.modelCatalogRefresh !== true) return;

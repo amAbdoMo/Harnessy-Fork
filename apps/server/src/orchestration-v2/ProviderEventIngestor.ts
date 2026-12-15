@@ -260,6 +260,8 @@ export const layer: Layer.Layer<
     const usageLimitResets = yield* UsageLimitResetFallback;
     const scope = yield* Effect.scope;
     const completedTurnAnalytics = new Set<string>();
+    const POST_TURN_USAGE_REFRESH_COOLDOWN_MS = 15_000;
+    const lastPostTurnUsageRefreshAt = new Map<ProviderInstanceId, number>();
 
     const makeDomainEvent =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
@@ -823,15 +825,29 @@ export const layer: Layer.Layer<
             effect.pipe(
               Effect.tap((storedEvents) =>
                 Effect.gen(function* () {
-                  if (
-                    storedEvents.length === 0 ||
-                    input.event.type !== "turn.terminal" ||
-                    input.event.status !== "failed" ||
-                    input.event.failure.class !== "usage_limit"
-                  )
+                  if (input.event.type !== "turn.terminal") return;
+                  const isUsageLimitFailure =
+                    input.event.status === "failed" && input.event.failure.class === "usage_limit";
+                  if (isUsageLimitFailure) {
+                    if (storedEvents.length === 0) return;
+                  } else if (
+                    input.event.status !== "completed" &&
+                    input.event.status !== "interrupted"
+                  ) {
                     return;
+                  }
+                  const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+                  if (
+                    !isUsageLimitFailure &&
+                    nowMs -
+                      (lastPostTurnUsageRefreshAt.get(input.providerInstanceId) ?? -Infinity) <
+                      POST_TURN_USAGE_REFRESH_COOLDOWN_MS
+                  ) {
+                    return;
+                  }
                   const instance = yield* instances.getInstance(input.providerInstanceId);
                   if (!instance?.snapshot.refreshUsage) return;
+                  lastPostTurnUsageRefreshAt.set(input.providerInstanceId, nowMs);
                   yield* instance.snapshot.refreshUsage.pipe(
                     Effect.ignoreCause({ log: true }),
                     Effect.forkIn(scope, { startImmediately: true }),

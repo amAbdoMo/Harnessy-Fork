@@ -117,6 +117,7 @@ function account(
 async function setup(options?: {
   readonly accounts: ReadonlyArray<ServerProvider>;
   readonly currentInstanceId: ProviderInstanceId;
+  readonly currentModel?: string;
 }) {
   state.consume.mockReset().mockResolvedValue({ _tag: "Success", value: { outcome: "reset" } });
   state.refresh.mockReset().mockResolvedValue({ _tag: "Success", value: undefined });
@@ -134,6 +135,7 @@ async function setup(options?: {
       <SidebarProviderUsage
         environmentId={environmentId}
         currentInstanceId={options?.currentInstanceId ?? workId}
+        currentModel={options?.currentModel ?? null}
       />
     </RegistryContext.Provider>,
   );
@@ -351,7 +353,7 @@ it("shows each provider's own windows and explains when usage is unavailable", a
   });
 });
 
-it("labels Antigravity CLI quotas by model group", async () => {
+it("switches Antigravity sidebar rings with the selected model and keeps both groups in the popup", async () => {
   const antigravityId = ProviderInstanceId.make("antigravity");
   const cliAccount: ServerProvider = {
     ...account(antigravityId, "Antigravity", 0, 0, 0),
@@ -368,17 +370,57 @@ it("labels Antigravity CLI quotas by model group", async () => {
           resetsAt: "2099-01-01T00:00:00.000Z",
         },
         {
+          id: "gemini-weekly",
+          kind: "weekly",
+          label: "Gemini Models · 7d",
+          usedPercent: 52,
+          windowDurationMins: 10_080,
+        },
+        {
           id: "3p-5h",
           kind: "session",
           label: "Claude and GPT models · 5h",
           usedPercent: 14,
           windowDurationMins: 300,
         },
+        {
+          id: "3p-weekly",
+          kind: "weekly",
+          label: "Claude and GPT models · 7d",
+          usedPercent: 23,
+          windowDurationMins: 10_080,
+        },
       ],
     },
   };
-  await using screen = await setup({ accounts: [cliAccount], currentInstanceId: antigravityId });
-  await screen.getByRole("button", { name: "Provider usage" }).click();
+  await using screen = await setup({
+    accounts: [cliAccount],
+    currentInstanceId: antigravityId,
+    currentModel: "claude-opus-4-6-thinking",
+  });
+  const trigger = screen.getByRole("button", { name: "Provider usage" });
+  await expect
+    .element(trigger.getByRole("img", { name: "Claude and GPT models · 5h: 14% used" }))
+    .toBeVisible();
+  await expect
+    .element(trigger.getByRole("img", { name: "Claude and GPT models · 7d: 23% used" }))
+    .toBeVisible();
+  await screen.rerender(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <SidebarProviderUsage
+        environmentId={environmentId}
+        currentInstanceId={antigravityId}
+        currentModel="gemini-4-neon"
+      />
+    </RegistryContext.Provider>,
+  );
+  await expect
+    .element(trigger.getByRole("img", { name: "Gemini Models · 5h: 31% used" }))
+    .toBeVisible();
+  await expect
+    .element(trigger.getByRole("img", { name: "Gemini Models · 7d: 52% used" }))
+    .toBeVisible();
+  await trigger.click();
   const dialog = page.getByRole("dialog", { name: "Provider usage" });
   await expect.element(dialog.getByText("Antigravity CLI account")).toBeVisible();
   await expect
@@ -387,4 +429,34 @@ it("labels Antigravity CLI quotas by model group", async () => {
   await expect
     .element(dialog.getByRole("meter", { name: "Claude and GPT models · 5h" }))
     .toHaveAttribute("aria-valuenow", "14");
+});
+
+it("refreshes only the selected provider tab when clicking Refresh usage", async () => {
+  const antigravityId = ProviderInstanceId.make("antigravity");
+  const antigravity: ServerProvider = {
+    ...account(antigravityId, "Antigravity", 10, 20, 0),
+    driver: ProviderDriverKind.make("antigravity"),
+  };
+  await using screen = await setup({
+    accounts: [account(workId, "Work", 12, 40, 1), antigravity],
+    currentInstanceId: workId,
+  });
+  await screen.getByRole("button", { name: "Provider usage" }).click();
+  const dialog = page.getByRole("dialog", { name: "Provider usage" });
+  state.refresh.mockClear();
+  await dialog.getByRole("button", { name: "Refresh usage" }).click();
+  expect(state.refresh).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { instanceId: workId, limitsOnly: true },
+  });
+  state.refresh.mockClear();
+  await dialog
+    .getByRole("group", { name: "Filter providers" })
+    .getByRole("button", { name: "All" })
+    .click();
+  await dialog.getByRole("button", { name: "Refresh usage" }).click();
+  expect(state.refresh).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { limitsOnly: true },
+  });
 });

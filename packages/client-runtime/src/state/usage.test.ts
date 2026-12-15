@@ -225,6 +225,37 @@ describe("limits refresh cooldown", () => {
     expect(await manual).toBe("old limits");
     expect(newCheck).not.toHaveBeenCalled();
   });
+
+  it("uses a short 10s cooldown after failure and a 30s cooldown after success", async () => {
+    vi.useFakeTimers();
+    try {
+      const id = EnvironmentId.make("limits-retry-after-failure");
+      const check = vi
+        .fn<() => Promise<{ readonly _tag: "Success" | "Failure" }>>()
+        .mockResolvedValueOnce({ _tag: "Failure" })
+        .mockResolvedValueOnce({ _tag: "Success" })
+        .mockResolvedValueOnce({ _tag: "Success" });
+      expect(await refreshUsageLimits(id, check, true)).toEqual({ _tag: "Failure" });
+      // Immediate retry inside the 10s failure cooldown is skipped.
+      vi.advanceTimersByTime(9_000);
+      expect(await refreshUsageLimits(id, check, true)).toBeUndefined();
+      expect(check).toHaveBeenCalledTimes(1);
+      // Once 10 seconds pass, the next automatic refresh retries.
+      vi.advanceTimersByTime(1_000);
+      expect(await refreshUsageLimits(id, check, true)).toEqual({ _tag: "Success" });
+      expect(check).toHaveBeenCalledTimes(2);
+      // Within 30 seconds after a successful check, automatic refreshes are skipped.
+      vi.advanceTimersByTime(29_000);
+      expect(await refreshUsageLimits(id, check, true)).toBeUndefined();
+      expect(check).toHaveBeenCalledTimes(2);
+      // After 30 seconds, automatic refreshes run again.
+      vi.advanceTimersByTime(1_000);
+      expect(await refreshUsageLimits(id, check, true)).toEqual({ _tag: "Success" });
+      expect(check).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("reset credit failure text", () => {

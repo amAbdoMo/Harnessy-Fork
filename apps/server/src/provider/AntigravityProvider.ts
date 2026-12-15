@@ -306,9 +306,9 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   const getMetadataSnapshot = SubscriptionRef.get(metadata).pipe(
     Effect.flatMap((state) => options.stampIdentity(state.draft)),
   );
-  // A managed CLI launch unpacks its runtime. Keep periodic checks spaced out.
+  // Deduplicate rapid back-to-back startup checks without colliding with the 5-minute health interval.
   const quota = options.checkCliQuota
-    ? yield* Effect.cachedInvalidateWithTTL(options.checkCliQuota, "5 minutes")
+    ? yield* Effect.cachedInvalidateWithTTL(options.checkCliQuota, "30 seconds")
     : undefined;
 
   const checkProvider = Effect.fn("checkAntigravityProvider")(function* () {

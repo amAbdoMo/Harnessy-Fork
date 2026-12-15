@@ -899,9 +899,9 @@ export const probeCodexSkillsForCwd = Effect.fn("probeCodexSkillsForCwd")(functi
   return parseCodexSkillsListResponse(skillsResponse, input.cwd);
 });
 
-// Long enough for a burst of workspace switches; short because the helper holds the user's
-// binary open, and Windows refuses to overwrite or delete a running executable.
-const CODEX_SKILLS_HELPER_IDLE_TTL = "30 seconds";
+// Long enough for back-to-back workspace switches and usage refreshes; short because the helper
+// holds the user's binary open, and Windows refuses to overwrite or delete a running executable.
+const CODEX_SKILLS_HELPER_IDLE_TTL = "90 seconds";
 
 /** Reuses one app-server per launch identity; each read runs on the warm process. */
 export const makeCodexAppServerHelper = Effect.fn("makeCodexAppServerHelper")(function* () {
@@ -977,7 +977,6 @@ export const probeCodexUsageLimits = Effect.fn("probeCodexUsageLimits")(function
   readonly codexSettings: CodexSettings;
   readonly environment?: NodeJS.ProcessEnv;
 }) {
-  const checkedAt = DateTime.formatIso(yield* DateTime.now);
   if (!input.codexSettings.enabled) return undefined;
   const resolvedEnvironment = providerProbeEnvironment(input.environment ?? process.env);
   const probeTimeoutMs = resolveProviderProbeTimeoutMs(
@@ -1015,7 +1014,7 @@ export const probeCodexUsageLimits = Effect.fn("probeCodexUsageLimits")(function
         if (configResponse === undefined) {
           return {
             usageLimits: makeUnavailableUsageLimits({
-              checkedAt,
+              checkedAt: DateTime.formatIso(yield* DateTime.now),
               reason: "probeFailed",
               message: "Codex did not answer the config request.",
             }),
@@ -1024,11 +1023,16 @@ export const probeCodexUsageLimits = Effect.fn("probeCodexUsageLimits")(function
         }
         if (!codexRoutesSpendNativeQuota(accountResponse, configResponse.config)) {
           return {
-            usageLimits: makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" }),
+            usageLimits: makeUnavailableUsageLimits({
+              checkedAt: DateTime.formatIso(yield* DateTime.now),
+              reason: "unsupported",
+            }),
             ...(baseAuth ? { auth: baseAuth } : {}),
           };
         }
         const rateLimits = yield* readCodexRateLimits(client, deadlineMs);
+        // Stamp checkedAt after the probe answers so concurrent mid-turn ticks do not shadow it.
+        const checkedAt = DateTime.formatIso(yield* DateTime.now);
         if ("failure" in rateLimits) {
           return {
             usageLimits: makeUnavailableUsageLimits({
@@ -1058,22 +1062,25 @@ export const probeCodexUsageLimits = Effect.fn("probeCodexUsageLimits")(function
     )
     .pipe(
       Effect.timeoutOption(Duration.millis(probeTimeoutMs)),
-      Effect.map(
-        Option.getOrElse(() =>
-          makeUnavailableUsageLimits({
-            checkedAt,
+      Effect.flatMap((result) =>
+        Effect.gen(function* () {
+          if (Option.isSome(result)) return result.value;
+          return makeUnavailableUsageLimits({
+            checkedAt: DateTime.formatIso(yield* DateTime.now),
             reason: "probeFailed",
             message: "Codex did not answer the usage request.",
-          }),
-        ),
+          });
+        }),
       ),
       Effect.catch((error) =>
-        Effect.succeed(
-          makeUnavailableUsageLimits({
-            checkedAt,
-            reason: "probeFailed",
-            message: codexRateLimitsFailureMessage(error),
-          }),
+        DateTime.now.pipe(
+          Effect.map((now) =>
+            makeUnavailableUsageLimits({
+              checkedAt: DateTime.formatIso(now),
+              reason: "probeFailed",
+              message: codexRateLimitsFailureMessage(error),
+            }),
+          ),
         ),
       ),
     );

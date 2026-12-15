@@ -1223,4 +1223,64 @@ describe("makeManagedServerProvider", () => {
         }),
       ).pipe(Effect.provide(layerAlwaysRunTest)),
   );
+
+  it.effect("refreshes usage limits shortly after the earliest active reset window expires", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const providerChecks = yield* Ref.make(0);
+        const usageChecks = yield* Ref.make(0);
+        const initialResetsAt = "1970-01-01T00:00:10.000Z";
+        const resetClearedLimits = {
+          checkedAt: "1970-01-01T00:00:12.000Z",
+          windows: [
+            {
+              id: "primary",
+              kind: "session" as const,
+              label: "Session",
+              usedPercent: 0,
+              windowDurationMins: 300,
+            },
+          ],
+        };
+        const provider = yield* makeManagedServerProvider<TestSettings>({
+          resolveMaintenance: () => Effect.die("reset expiry refresh must not resolve maintenance"),
+          getSettings: Effect.succeed({ enabled: true }),
+          streamSettings: Stream.empty,
+          haveSettingsChanged: () => false,
+          initialSnapshot: () => Effect.succeed(initialSnapshot),
+          checkProvider: Ref.update(providerChecks, (count) => count + 1).pipe(
+            Effect.as({
+              ...refreshedSnapshot,
+              usageLimits: {
+                checkedAt: "1970-01-01T00:00:00.000Z",
+                windows: [
+                  {
+                    id: "primary",
+                    kind: "session" as const,
+                    label: "Session",
+                    usedPercent: 100,
+                    windowDurationMins: 300,
+                    resetsAt: initialResetsAt,
+                  },
+                ],
+              },
+            }),
+          ),
+          checkUsageLimits: Ref.update(usageChecks, (count) => count + 1).pipe(
+            Effect.as(resetClearedLimits),
+          ),
+          refreshInterval: "5 minutes",
+        });
+        yield* Stream.take(provider.streamChanges, 1).pipe(Stream.runDrain);
+        assert.strictEqual(yield* Ref.get(providerChecks), 1);
+        assert.strictEqual(yield* Ref.get(usageChecks), 0);
+        yield* TestClock.adjust("11 seconds");
+        assert.strictEqual(yield* Ref.get(usageChecks), 0);
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual(yield* Ref.get(usageChecks), 1);
+        assert.strictEqual(yield* Ref.get(providerChecks), 1);
+        assert.strictEqual((yield* provider.getSnapshot).usageLimits?.windows[0]?.usedPercent, 0);
+      }),
+    ).pipe(Effect.provide(Layer.mergeAll(layerAlwaysRunTest, TestClock.layer()))),
+  );
 });

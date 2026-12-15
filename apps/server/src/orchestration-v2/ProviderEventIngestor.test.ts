@@ -33,10 +33,12 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 
 import { toolOutputImages } from "@t3tools/shared/toolOutput";
@@ -349,6 +351,109 @@ it.effect("takes a hub's reset for an unreset usage_limit, then refreshes the sn
           }),
       }),
     );
+  }),
+);
+
+it.effect("refreshes usage limits after completed turns with a short per-instance cooldown", () =>
+  Effect.gen(function* () {
+    const refreshes = yield* Ref.make(0);
+    const firstRefresh = yield* Deferred.make<void>();
+    const secondRefresh = yield* Deferred.make<void>();
+    const adapter = yield* ProviderAdapter.ProviderAdapterV2.pipe(
+      Effect.provide(
+        Layer.mock(ProviderAdapter.ProviderAdapterV2)({
+          instanceId: ProviderInstanceId.make("antigravity"),
+          driver: ProviderDriverKind.make("antigravity"),
+        }),
+      ),
+    );
+    const instance = {
+      instanceId: adapter.instanceId,
+      driverKind: adapter.driver,
+      displayName: "Antigravity",
+      enabled: true,
+      orchestrationAdapter: adapter,
+      textGeneration: {
+        generateCommitMessage: () => Effect.die("unused"),
+        generatePrContent: () => Effect.die("unused"),
+        generateBranchName: () => Effect.die("unused"),
+        generateThreadTitle: () => Effect.die("unused"),
+        generateReviewGuide: () => Effect.die("unused"),
+        generateTranscriptionPostProcessing: () => Effect.die("unused"),
+      },
+      snapshot: {
+        refreshUsage: Ref.updateAndGet(refreshes, (count) => count + 1).pipe(
+          Effect.tap((count) =>
+            count === 1
+              ? Deferred.succeed(firstRefresh, undefined)
+              : count === 2
+                ? Deferred.succeed(secondRefresh, undefined)
+                : Effect.void,
+          ),
+          Effect.asVoid,
+        ),
+        getSnapshot: Effect.succeed({
+          auth: { status: "authenticated" },
+        } as ServerProvider),
+        refresh: Effect.die("unused"),
+        resolveMaintenance: () => Effect.die("unused"),
+        applyUsageLimits: () => Effect.die("unused"),
+        streamChanges: Stream.empty,
+      },
+    } as unknown as ProviderInstance;
+    const instances = Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+      getInstance: () => Effect.succeed(instance),
+    });
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+      const threadEvent = yield* threadCreatedEvent(yield* DateTime.now);
+      yield* eventSink.write({ events: [threadEvent] });
+      const base = {
+        providerSessionId: yield* idAllocator.allocate.providerSession({
+          providerInstanceId: instance.instanceId,
+          threadId: threadEvent.threadId,
+        }),
+        providerInstanceId: instance.instanceId,
+        threadId: threadEvent.threadId,
+      };
+      const completeTurn = (turnId: string) =>
+        ingestor.ingestNormalized({
+          ...base,
+          event: {
+            type: "turn.terminal",
+            driver: instance.driverKind,
+            providerThreadId: idAllocator.derive.providerThread({
+              driver: instance.driverKind,
+              nativeThreadId: "completed-thread",
+            }),
+            providerTurnId: idAllocator.derive.providerTurn({
+              driver: instance.driverKind,
+              nativeTurnId: turnId,
+            }),
+            runOrdinal: 1,
+            status: "completed",
+            failure: null,
+            threadDisposition: "reusable",
+          },
+        });
+
+      yield* completeTurn("turn-1");
+      yield* Deferred.await(firstRefresh);
+      assert.strictEqual(yield* Ref.get(refreshes), 1);
+
+      // Immediate second completion is coalesced by the 15s cooldown.
+      yield* completeTurn("turn-2");
+      yield* Effect.yieldNow;
+      assert.strictEqual(yield* Ref.get(refreshes), 1);
+
+      // Once 15 seconds pass, the next completed turn refreshes again.
+      yield* TestClock.adjust("15 seconds");
+      yield* completeTurn("turn-3");
+      yield* Deferred.await(secondRefresh);
+      assert.strictEqual(yield* Ref.get(refreshes), 2);
+    }).pipe(Effect.provide(makeLayerTest(layerTestEventSink, instances)));
   }),
 );
 
