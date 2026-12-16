@@ -216,7 +216,11 @@ import {
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { VideoPreviewModal, type VideoPreviewSource } from "../../components/ui/VideoPreviewModal";
-import { markdownFileEmbedLabel, resolveMarkdownMediaPreview } from "../../lib/markdownMedia";
+import {
+  markdownFileEmbedLabel,
+  resolveMarkdownMediaPreview,
+  retargetMarkdownMediaPreview,
+} from "../../lib/markdownMedia";
 import {
   attachmentVideoPreviewSource,
   mediaVideoThumbnailKey,
@@ -295,8 +299,9 @@ import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { readEnvironmentScope, usePreparedConnection } from "../../state/session";
 import { environmentProjects, projectEnvironment } from "../../state/projects";
 import {
+  agentDelegateWorktrees,
   agentWorkingDirectories,
-  findAgentDirectoryMatch,
+  findAgentReplyFile,
   needsWorkspaceBasenameLookup,
   pickProjectLinkMatch,
   pickWorkspaceLinkMatch,
@@ -323,6 +328,7 @@ import {
   environmentThreadDetails,
   environmentThreadShells,
   threadEnvironment,
+  threadFamilies,
 } from "../../state/threads";
 import { ThreadWorkflowOpening, useWorkflowOpening } from "./thread-workflow-opening";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -3497,29 +3503,53 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       }
       if (match === null && reply !== undefined && !signal.aborted) {
         // An unresolved project lookup falls back to the agent's working directories.
-        const agentRoots = agentWorkingDirectories(
+        const original = await metadataOf(originalPath);
+        if (original._tag !== "Success" || original.value !== null) return relativePath;
+        const items =
           appAtomRegistry.get(
             environmentThreadDetails.quietThreadAtom(
               scopeThreadRef(props.environmentId, props.threadId),
             ),
-          )?.projection.visibleTurnItems ?? [],
-          reply,
-        ).filter((root) => root !== workspaceRoot);
-        const agentPaths = agentRoots.map((root) => resolveWorkspaceFilePath(root, relativePath));
-        if (agentPaths.length === 0) return relativePath;
-        const [original, ...found] = await Promise.all(
-          [originalPath, ...agentPaths].map(metadataOf),
+          )?.projection.visibleTurnItems ?? [];
+        const visited = agentWorkingDirectories(items, reply).filter(
+          (root) => root !== workspaceRoot,
         );
-        if (original?._tag !== "Success" || original.value !== null) return relativePath;
-        const index = found.findIndex(
-          (result) => result._tag === "Success" && result.value?.kind === "file",
-        );
-        const literal = agentPaths[index];
-        if (literal !== undefined || !basenameLookup) {
-          return literal ?? relativePath;
-        }
+        const delegates = async () =>
+          signal.aborted
+            ? []
+            : agentDelegateWorktrees(
+                items,
+                reply,
+                [workspaceRoot, ...visited],
+                await threadFamilies.readWithFamily(
+                  appAtomRegistry,
+                  props.environmentId,
+                  reply.sourceThreadId,
+                  () =>
+                    appAtomRegistry.get(
+                      environmentThreadShells.environmentThreadsAtom(props.environmentId),
+                    ),
+                  5_000,
+                  signal,
+                ),
+              );
+        const literalFile = async (roots: ReadonlyArray<string>) => {
+          if (signal.aborted) return null;
+          const paths = roots.map((root) => resolveWorkspaceFilePath(root, relativePath));
+          const found = await Promise.all(paths.map(metadataOf));
+          if (signal.aborted) return null;
+          const index = found.findIndex(
+            (result) => result._tag === "Success" && result.value?.kind === "file",
+          );
+          return paths[index] ?? null;
+        };
         return (
-          (await findAgentDirectoryMatch(relativePath, agentRoots, searchRoot)) ?? relativePath
+          (await findAgentReplyFile(
+            relativePath,
+            [() => visited, delegates],
+            literalFile,
+            searchRoot,
+          )) ?? relativePath
         );
       }
       if (!match || match === relativePath || signal.aborted) return relativePath;
@@ -3572,13 +3602,13 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     if (media && media.kind !== "file") {
       void Haptics.selectionAsync();
       const scope = markdownLinkScope;
-      const openMediaPreview = () => {
+      const openMediaPreview = (preview = media) => {
         if (request.signal.aborted) return;
         openPreview(
           scope,
-          media.kind === "video"
-            ? { video: media.source }
-            : { file: withGallery ? withGallery(media.source) : media.source },
+          preview.kind === "video"
+            ? { video: preview.source }
+            : { file: withGallery ? withGallery(preview.source) : preview.source },
         );
       };
       const resource = "resource" in media.source ? media.source.resource : null;
@@ -3594,16 +3624,42 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             input: { path: mediaPath },
           }),
           { signal: request.signal, reportFailure: false, reportDefect: false },
-        ).then((result) => {
-          if (request.signal.aborted) return;
-          if (result._tag === "Success" && result.value?.kind === "directory") {
-            navigation.navigate("ThreadFile", {
-              environmentId: String(props.environmentId),
-              threadId: String(props.threadId),
-              path: fileRoutePathSegments(mediaPath),
-            });
-          } else openMediaPreview();
-        }, openMediaPreview);
+        )
+          .then(async (result) => {
+            if (request.signal.aborted) return;
+            if (result._tag === "Success" && result.value?.kind === "directory") {
+              navigation.navigate("ThreadFile", {
+                environmentId: String(props.environmentId),
+                threadId: String(props.threadId),
+                path: fileRoutePathSegments(mediaPath),
+              });
+              return;
+            }
+            if (result._tag === "Success" && result.value === null) {
+              const presentation = resolveMarkdownLinkPresentation(href);
+              if (presentation.kind === "file") {
+                const target = await findFileLinkTarget(
+                  presentation.path,
+                  mediaPath,
+                  request.signal,
+                  reply,
+                );
+                if (request.signal.aborted) return;
+                const fullPath =
+                  props.workspaceRoot && !isAbsolutePath(target)
+                    ? resolveWorkspaceFilePath(props.workspaceRoot, target)
+                    : target;
+                if (fullPath !== mediaPath) {
+                  openMediaPreview(
+                    retargetMarkdownMediaPreview(media, fullPath, props.workspaceRoot),
+                  );
+                  return;
+                }
+              }
+            }
+            openMediaPreview();
+          })
+          .catch(() => openMediaPreview());
       } else openMediaPreview();
       return;
     }

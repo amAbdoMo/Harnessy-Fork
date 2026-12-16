@@ -85,7 +85,7 @@ diff --git a/dist/components/ImageItem/ImageItem.android.js b/dist/components/Im
 index 5fcaa9f9a7d893817fee89b85186ee3936118e69..be4c58da4267096327d8ee9c6e9191e266396351 100644
 --- a/dist/components/ImageItem/ImageItem.android.js
 +++ b/dist/components/ImageItem/ImageItem.android.js
-@@ -6,17 +6,17 @@
+@@ -6,17 +6,21 @@
   *
   */
  import React, { useCallback, useRef, useState } from "react";
@@ -107,8 +107,12 @@ index 5fcaa9f9a7d893817fee89b85186ee3936118e69..be4c58da4267096327d8ee9c6e9191e2
 +    const SCREEN_HEIGHT = SCREEN.height;
      const imageContainer = useRef(null);
      const imageDimensions = useImageDimensions(imageSrc);
++    // Decide before mounting: Fresco can reuse a downsampled first decode even after the mode changes.
++    const fullResolution = imageDimensions && imageDimensions.width > 0 && imageDimensions.height > 0 &&
++        imageDimensions.width * imageDimensions.height * 4 <= 100 * 1024 * 1024;
++    // Larger bitmaps keep automatic sampling to stay within Android's draw limit.
      const [translate, scale] = getImageTransform(imageDimensions, SCREEN);
-@@ -28,10 +28,10 @@ const ImageItem = ({ imageSrc, onZoom, onRequestClose, onLongPress, delayLongPre
+@@ -28,10 +32,10 @@ const ImageItem = ({ imageSrc, onZoom, onRequestClose, onLongPress, delayLongPre
          onZoom(isZoomed);
          if ((_a = imageContainer) === null || _a === void 0 ? void 0 : _a.current) {
              imageContainer.current.setNativeProps({
@@ -121,7 +125,7 @@ index 5fcaa9f9a7d893817fee89b85186ee3936118e69..be4c58da4267096327d8ee9c6e9191e2
      const onLongPressHandler = useCallback(() => {
          onLongPress(imageSrc);
      }, [imageSrc, onLongPress]);
-@@ -42,6 +42,7 @@ const ImageItem = ({ imageSrc, onZoom, onRequestClose, onLongPress, delayLongPre
+@@ -42,6 +46,7 @@ const ImageItem = ({ imageSrc, onZoom, onRequestClose, onLongPress, delayLongPre
          doubleTapToZoomEnabled,
          onLongPress: onLongPressHandler,
          delayLongPress,
@@ -129,7 +133,7 @@ index 5fcaa9f9a7d893817fee89b85186ee3936118e69..be4c58da4267096327d8ee9c6e9191e2
      });
      const imagesStyles = getImageStyles(imageDimensions, translateValue, scaleValue);
      const imageOpacity = scrollValueY.interpolate({
-@@ -64,21 +65,15 @@ const ImageItem = ({ imageSrc, onZoom, onRequestClose, onLongPress, delayLongPre
+@@ -64,21 +69,15 @@ const ImageItem = ({ imageSrc, onZoom, onRequestClose, onLongPress, delayLongPre
          const offsetY = (_c = (_b = (_a = nativeEvent) === null || _a === void 0 ? void 0 : _a.contentOffset) === null || _b === void 0 ? void 0 : _b.y, (_c !== null && _c !== void 0 ? _c : 0));
          scrollValueY.setValue(offsetY);
      };
@@ -142,7 +146,7 @@ index 5fcaa9f9a7d893817fee89b85186ee3936118e69..be4c58da4267096327d8ee9c6e9191e2
 -      {(!isLoaded || !imageDimensions) && <ImageLoading />}
 +      {/* Pinch from anywhere on screen, not only on the fitted image. */}
 +      <View {...panHandlers} pointerEvents={isLoaded && imageDimensions ? "auto" : "none"} style={{ width: SCREEN_WIDTH, height: SCREEN_HEIGHT }}>
-+        <Animated.Image source={imageSrc} style={imageStylesWithOpacity} onLoad={onLoaded}/>
++        {imageDimensions && <Animated.Image source={imageSrc} resizeMethod={fullResolution ? "none" : "auto"} style={imageStylesWithOpacity} onLoad={onLoaded}/>}
 +        {(!isLoaded || !imageDimensions) && <ImageLoading />}
 +      </View>
      </ScrollView>);

@@ -1,7 +1,7 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveMarkdownMediaPreview } from "./markdownMedia";
+import { resolveMarkdownMediaPreview, retargetMarkdownMediaPreview } from "./markdownMedia";
 import { resolveMarkdownLinkPresentation } from "./markdownLinks";
 
 const input = {
@@ -9,6 +9,23 @@ const input = {
   threadId: ThreadId.make("thread-1"),
   workspaceRoot: "/repo",
 };
+
+describe("retargetMarkdownMediaPreview", () => {
+  it.each(["image.png", "video.mp4", "report.pdf"])(
+    "keeps preview and actions on the delegate's %s",
+    (file) => {
+      const preview = resolveMarkdownMediaPreview(file, input);
+      if (!preview) throw new Error("Missing preview");
+      const path = "/delegate/" + file;
+      expect(retargetMarkdownMediaPreview(preview, path, input.workspaceRoot).source).toMatchObject(
+        {
+          resource: { path },
+          actionsSource: { resource: { path } },
+        },
+      );
+    },
+  );
+});
 
 describe("resolveMarkdownMediaPreview", () => {
   it("decodes remote filenames once without changing the authored URL", () => {
