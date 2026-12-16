@@ -13,6 +13,7 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import {
+  agentsByRun,
   nextWorkflowSelection,
   resolveSubagentRowPresentation,
   resolveSubagentStopTarget,
@@ -20,6 +21,18 @@ import {
   workflowMemberMetadata,
   workflowRail,
 } from "./threadAgentsPresentation";
+
+it("keeps inline agents attached to their own turn across later runs", () => {
+  const earlier = RunId.make("earlier");
+  const current = RunId.make("current");
+  const done = { runId: earlier, status: "completed" } as const;
+  const live = { runId: current, status: "running" } as const;
+  const failed = { runId: current, status: "failed" } as const;
+  const groups = agentsByRun([done, live, failed, { ...live, runId: null }]);
+  expect(groups.size).toBe(2);
+  expect(groups.get(earlier)).toEqual({ agents: [done], active: 0 });
+  expect(groups.get(current)).toEqual({ agents: [live, failed], active: 1 });
+});
 
 const base = {
   title: null,

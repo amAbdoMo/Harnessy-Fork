@@ -82,3 +82,5 @@ export * from "./settingsSecretValue.ts";
 export * from "./clientRpcPermissions.ts";
 export * from "./forkAndroidUpdate.ts";
 export * from "./forkAndroidNotifications.ts";
+
+export * from "./readAloud.ts";

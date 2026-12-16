@@ -15,6 +15,7 @@ import { REASONING_EFFORT_OPTION_IDS } from "@t3tools/client-runtime/state/threa
 import type {
   EnvironmentId,
   OrchestrationV2Subagent,
+  RunId,
   ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
@@ -22,6 +23,23 @@ import { resolveSelectableModel } from "@t3tools/shared/model";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
+
+export function agentsByRun<T extends Pick<OrchestrationV2Subagent, "runId" | "status">>(
+  agents: readonly T[],
+) {
+  const groups = new Map<RunId, { agents: T[]; active: number }>();
+  for (const agent of agents) {
+    if (agent.runId === null) continue;
+    let group = groups.get(agent.runId);
+    if (!group) {
+      group = { agents: [], active: 0 };
+      groups.set(agent.runId, group);
+    }
+    group.agents.push(agent);
+    if (isActiveSubagentStatus(agent.status)) group.active++;
+  }
+  return groups;
+}
 
 export type SubagentRowTone = "working" | "completed" | "failed" | "stopped";
 

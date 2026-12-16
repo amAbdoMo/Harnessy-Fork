@@ -7,6 +7,8 @@ const harness = vi.hoisted(() => ({
 }));
 
 vi.mock("@react-navigation/native", () => ({
+  createNavigationContainerRef: () => ({}),
+  useRoute: () => ({ name: "Thread", key: "test" }),
   useFocusEffect: (callback: () => void | (() => void)) => useEffect(callback, [callback]),
 }));
 vi.mock("./VoiceInputProvider", () => ({
@@ -35,6 +37,7 @@ function Composer(props: { readonly hidden: boolean }) {
 
 function setup() {
   const session = new VoiceInputSession({
+    canStart: () => true,
     recorder: {
       uri: "file:///voice.m4a",
       prepareToRecordAsync: async () => {},

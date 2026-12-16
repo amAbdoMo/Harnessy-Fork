@@ -1,3 +1,5 @@
+import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
+import * as Option from "effect/Option";
 import { useAtomValue } from "@effect/atom-react";
 import {
   deriveWorkflowGroups,
@@ -8,6 +10,7 @@ import {
   isOrchestrationV2WorkActive,
   type EnvironmentId,
   type OrchestrationV2Subagent,
+  type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
 import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
@@ -29,7 +32,11 @@ import { useVisibleSecondClock } from "./use-visible-second-clock";
 import { SubagentStopButton } from "./SubagentStopButton";
 import { ThreadWorkflowGroup } from "./ThreadWorkflowGroup";
 import { ScreenContent } from "../../components/ui/ScreenContent";
-import { subagentThreadTarget, type SubagentThreadTarget } from "./threadAgentsPresentation";
+import {
+  agentsByRun,
+  subagentThreadTarget,
+  type SubagentThreadTarget,
+} from "./threadAgentsPresentation";
 import { useLinkedThreadReach } from "../../state/linkedThread";
 
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
@@ -49,17 +56,34 @@ export function useThreadTurnSubagents(target: AgentsTarget | null): ThreadTurnS
   );
 }
 
-export function ThreadAgentsSheet({ route }: StaticScreenProps<AgentsTarget>) {
-  const target = route.params;
+const runAgentsAtom = Atom.family((key: string | null) => {
+  const state = key === null ? null : environmentThreadDetails.stateAtom(parseThreadKey(key));
+  return Atom.make((get) => state && Option.getOrNull(get(state).data)?.subagents).pipe(
+    Atom.map((agents) => (agents?.length ? agentsByRun(agents) : null)),
+    Atom.setIdleTTL(0),
+    Atom.withLabel(`mobile-thread-run-agents:${key}`),
+  );
+});
+
+export function useAgentsByRun(target: AgentsTarget | null) {
+  return useAtomValue(runAgentsAtom(target && threadKey(target)));
+}
+
+export function ThreadAgentsSheet({
+  route,
+}: StaticScreenProps<AgentsTarget & { readonly runId?: RunId }>) {
+  const { runId, ...target } = route.params;
   const navigation = useNavigation();
   const openInspector = useOpenThreadInspector();
   const openLinkedRead = useOpenLinkedThreadRead();
   const insets = useSafeAreaInsets();
   const gt = useGT();
   const messages = useMessages();
-  const turn = useThreadTurnSubagents(target);
-  const subagents = turn?.subagents ?? [];
-  const hasLiveAgent = (turn?.liveCount ?? 0) > 0;
+  const turn = useThreadTurnSubagents(runId ? null : target);
+  const groups = useAgentsByRun(runId ? target : null);
+  const groupForRun = runId && groups?.get(runId);
+  const subagents = groupForRun?.agents ?? turn?.subagents ?? [];
+  const hasLiveAgent = (groupForRun?.active ?? turn?.liveCount ?? 0) > 0;
   const workflowGroups = useMemo(
     () =>
       new Map(

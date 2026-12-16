@@ -1,3 +1,7 @@
+import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
+import { useAtomValue } from "@effect/atom-react";
+import { environmentCatalog } from "../../../connection/catalog";
+import { WelcomeScreen } from "../../connection/WelcomeScreen";
 import { WorkspaceNoTabs } from "./WorkspaceNoTabs";
 import { isSharedSlotTab } from "./navigation-tab-order";
 import { SharedSlotTitle } from "./SharedSlotTitle";
@@ -139,6 +143,26 @@ function WorkspaceRootContent() {
                 : 16
               : WORKSPACE_DOCK.height + WORKSPACE_DOCK.bottomGap + 16);
   const context = { ...workspace, bottomClearance };
+  const selectTab = useSelectWorkspaceTab();
+  const unpaired = useAtomValue(
+    environmentCatalog.catalogValueAtom,
+    (catalog) => catalog.isReady && catalog.entries.size === 0,
+  );
+  if (
+    unpaired &&
+    !settingsOpen &&
+    !headerOnly &&
+    !layout.usesSplitView &&
+    state.selectedTab === "threads"
+  ) {
+    return (
+      <WelcomeScreen
+        onAccount={() => navigation.navigate("SettingsAuth")}
+        onPair={() => navigation.navigate("ConnectionsNew", { mode: "direct" })}
+        onSettings={() => selectTab("settings")}
+      />
+    );
+  }
 
   return (
     <WorkspaceTabsContext value={context}>

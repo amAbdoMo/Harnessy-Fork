@@ -82,6 +82,9 @@ const SETTINGS_SEARCH_TERMS = {
     msg("preferred microphone", { $context: "settings search keyword" }),
     msg("microphone order", { $context: "settings search keyword" }),
     msg("bluetooth", { $context: "settings search keyword" }),
+    msg("read aloud", { $context: "settings search keyword" }),
+    msg("text to speech", { $context: "settings search keyword" }),
+    msg("speech provider", { $context: "settings search keyword" }),
   ],
   SettingsScheduledTasks: [
     msg("automations", { $context: "settings search keyword" }),

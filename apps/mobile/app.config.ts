@@ -282,7 +282,7 @@ const config: ExpoConfig = {
     icon: variant.assets.appIcon,
     package: variant.androidPackage,
     ...(APP_VARIANT === "preview"
-      ? { versionCode: 29, permissions: ["android.permission.REQUEST_INSTALL_PACKAGES"] }
+      ? { versionCode: 30, permissions: ["android.permission.REQUEST_INSTALL_PACKAGES"] }
       : {}),
     ...(repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE
       ? { googleServicesFile: repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE }
@@ -394,7 +394,7 @@ const config: ExpoConfig = {
       {
         microphonePermission: "Allow Harnessy to use your microphone for voice input.",
         recordAudioAndroid: true,
-        enableBackgroundPlayback: false,
+        enableBackgroundPlayback: true,
         enableBackgroundRecording: false,
       },
     ],
