@@ -282,7 +282,7 @@ const config: ExpoConfig = {
     icon: variant.assets.appIcon,
     package: variant.androidPackage,
     ...(APP_VARIANT === "preview"
-      ? { versionCode: 31, permissions: ["android.permission.REQUEST_INSTALL_PACKAGES"] }
+      ? { versionCode: 32, permissions: ["android.permission.REQUEST_INSTALL_PACKAGES"] }
       : {}),
     ...(repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE
       ? { googleServicesFile: repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE }
@@ -466,6 +466,7 @@ const config: ExpoConfig = {
     "./plugins/withAndroidModernPopupMenu.cjs",
     "./plugins/withAndroidModernAlertDialog.cjs",
     "./plugins/withAndroidPredictiveBackCompat.cjs",
+    "./plugins/withAndroidDisableContentCapture.cjs",
     // MainActivity mods run in reverse order; extend the tablet-orientation override.
     "./plugins/withAndroidWindowDisplayMetrics.cjs",
     "./plugins/withAndroidTabletOrientation.cjs",

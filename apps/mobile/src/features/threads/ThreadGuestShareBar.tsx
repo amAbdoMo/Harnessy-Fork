@@ -64,16 +64,31 @@ export function ThreadGuestShareBar(props: {
   readonly threadRef: ScopedThreadRef | null;
   readonly canOperateThread: boolean;
 }) {
-  const { threadRef } = props;
+  const share = useThreadGuestShare(props.threadRef);
+  if (props.threadRef === null || !share) return null;
+  return (
+    <ThreadGuestShareBarContent
+      threadRef={props.threadRef}
+      share={share}
+      canOperateThread={props.canOperateThread}
+    />
+  );
+}
+
+function ThreadGuestShareBarContent(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly share: ThreadGuestShare;
+  readonly canOperateThread: boolean;
+}) {
+  const { threadRef, share } = props;
   const gt = useGT();
-  const share = useThreadGuestShare(threadRef);
   const closeGuestShare = useAtomCommand(threadEnvironment.closeGuestShare, "stop guest sharing");
   const [busy, setBusy] = useState(false);
   // The server keeps an expired link so waiting messages stay resolvable; the label flips when
   // it expires.
   // Keyed by the expiry, so a replaced link (even one already expired) gets its own timer.
   const [expiredAt, setExpiredAt] = useState<string | null>(null);
-  const expiresAt = share?.expiresAt;
+  const expiresAt = share.expiresAt;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- arms a timer that flips the share label when the guest link expires
   useEffect(() => {
     if (expiresAt === undefined) return;
@@ -83,7 +98,6 @@ export function ThreadGuestShareBar(props: {
     );
     return () => clearTimeout(timer);
   }, [expiresAt]);
-  if (threadRef === null || !share) return null;
 
   const disabled = busy || !props.canOperateThread;
   const stopSharing = () =>

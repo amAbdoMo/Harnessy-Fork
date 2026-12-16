@@ -22,12 +22,32 @@ import { useDeadlinePassed } from "../../lib/clock";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 
-export function UsageLimitRecoveryCard({
+export function UsageLimitRecoveryCard(props: {
+  thread: EnvironmentThreadShell;
+  environmentId: EnvironmentId;
+}) {
+  const code = props.thread.runtime?.lastErrorCode;
+  const chatGptLimit =
+    code === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE || code === CHATGPT_USAGE_LIMIT_CODE;
+  if (
+    props.thread.runtime?.status !== "failed" ||
+    // Older servers report ChatGPT sharing limits as provider errors.
+    (props.thread.runtime.lastErrorClass !== "usage_limit" && !chatGptLimit) ||
+    !props.thread.latestRun?.runId
+  ) {
+    return null;
+  }
+  return <UsageLimitRecoveryCardContent {...props} runId={props.thread.latestRun.runId} />;
+}
+
+function UsageLimitRecoveryCardContent({
   thread,
   environmentId,
+  runId,
 }: {
   thread: EnvironmentThreadShell;
   environmentId: EnvironmentId;
+  runId: NonNullable<EnvironmentThreadShell["latestRun"]>["runId"];
 }) {
   const gt = useGT();
   const updateMetadata = useAtomCommand(threadEnvironment.updateMetadata);
@@ -39,7 +59,6 @@ export function UsageLimitRecoveryCard({
     resetAt !== null &&
     Date.parse(resetAt) > Date.parse(thread.latestRun?.completedAt ?? thread.updatedAt);
   const resetPassed = useDeadlinePassed(resetAt === null ? null : Date.parse(resetAt));
-  const runId = thread.latestRun?.runId;
   const recovery = thread.limitRecovery;
   const scheduled =
     recovery?.runId === runId && recovery?.resetAt === resetAt && recovery?.autoResume;
@@ -58,13 +77,6 @@ export function UsageLimitRecoveryCard({
   // OpenAI's partner guidelines specify the ChatGPT notice and its action.
   const workspaceLimit = code === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || code === CHATGPT_USAGE_LIMIT_CODE;
-  if (
-    thread.runtime?.status !== "failed" ||
-    // Older servers report ChatGPT sharing limits as provider errors.
-    (thread.runtime.lastErrorClass !== "usage_limit" && !chatGptLimit) ||
-    !runId
-  )
-    return null;
   const resumes = canSchedule && scheduled;
   const resumesUpcoming = resumes && !displayPassed;
   const shownAt = resumesUpcoming ? displayAt : resetAt;

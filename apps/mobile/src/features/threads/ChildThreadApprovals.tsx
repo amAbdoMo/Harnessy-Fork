@@ -73,8 +73,18 @@ export function ChildThreadApprovals({
   maxHeight: DerivedValue<number>;
 }) {
   const approvals = useAtomValue(childThreadApprovalsAtom(threadRef));
-  const heightStyle = useAnimatedStyle(() => ({ maxHeight: Math.min(320, maxHeight.value / 2) }));
   if (approvals.length === 0) return null;
+  return <ChildThreadApprovalsList approvals={approvals} maxHeight={maxHeight} />;
+}
+
+function ChildThreadApprovalsList({
+  approvals,
+  maxHeight,
+}: {
+  approvals: readonly ChildThreadApproval[];
+  maxHeight: DerivedValue<number>;
+}) {
+  const heightStyle = useAnimatedStyle(() => ({ maxHeight: Math.min(320, maxHeight.value / 2) }));
   return (
     <Animated.View style={heightStyle} className="overflow-hidden">
       <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{ flexShrink: 1 }}>

@@ -12,6 +12,7 @@ import {
   type EnvironmentId,
   ServerConfig,
   ServerProviders,
+  ServerSettings,
   VcsListRefsResult,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -44,9 +45,54 @@ const StoredVcsRefs = Schema.Struct({
   refs: VcsListRefsResult,
 });
 
-const decodeStoredServerConfig = Schema.decodeUnknownEffect(
+const decodeStoredServerConfigFull = Schema.decodeUnknownEffect(
   Schema.fromJsonString(StoredServerConfig),
 );
+const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * Fast-path decoder for locally written server-config snapshots: validates the small `settings`
+ * object through Schema (so newly added defaults apply after app updates) and reuses the already
+ * validated provider catalog directly. Falls back to full Schema decoding on any mismatch.
+ */
+function tryFastDecodeStoredServerConfig(raw: string): typeof StoredServerConfig.Type | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed) || parsed.schemaVersion !== SERVER_CONFIG_CACHE_SCHEMA_VERSION) {
+      return null;
+    }
+    if (typeof parsed.environmentId !== "string" || parsed.environmentId.trim().length === 0) {
+      return null;
+    }
+    const config = parsed.config;
+    if (
+      !isRecord(config) ||
+      !isRecord(config.environment) ||
+      config.environment.environmentId !== parsed.environmentId ||
+      typeof config.cwd !== "string" ||
+      config.cwd.trim().length === 0 ||
+      !Array.isArray(config.providers) ||
+      !Array.isArray(config.keybindings) ||
+      !Array.isArray(config.issues) ||
+      !Array.isArray(config.availableEditors) ||
+      !isRecord(config.settings)
+    ) {
+      return null;
+    }
+    config.settings = decodeServerSettings(config.settings);
+    return parsed as unknown as typeof StoredServerConfig.Type;
+  } catch {
+    return null;
+  }
+}
+
+const decodeStoredServerConfig = (raw: string) => {
+  const fast = tryFastDecodeStoredServerConfig(raw);
+  return fast !== null ? Effect.succeed(fast) : decodeStoredServerConfigFull(raw);
+};
 const encodeProvider = Schema.encodeEffect(ServerProviders);
 type EncodedProviders = typeof ServerProviders.Encoded;
 const encodeServerConfigEnvelope = Schema.encodeEffect(

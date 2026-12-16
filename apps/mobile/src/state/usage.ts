@@ -97,7 +97,7 @@ const usageEnvironmentsAtom = Atom.make((get): readonly EnvironmentUsageStatus[]
   [...get(environmentPresentations.presentationsAtom)].map(([environmentId, presentation]) => ({
     environmentId,
     label: presentation.entry.target.label,
-    isPending: true,
+    isPending: false,
     isConnected: presentation.connection.phase === "connected",
     canReadDiagnostics: false,
     accessRequests: [],
@@ -105,6 +105,8 @@ const usageEnvironmentsAtom = Atom.make((get): readonly EnvironmentUsageStatus[]
     summary: null,
   })),
 ).pipe(Atom.withLabel("mobile-usage:environments"));
+
+const EMPTY_MERGED_USAGE = mergeUsage([], USAGE_CONTRACT_VERSION);
 
 export interface UsageView {
   readonly merged: MergedUsage;
@@ -183,6 +185,7 @@ export function useUsage(
   );
 
   const merged = useMemo(() => {
+    if (!load) return EMPTY_MERGED_USAGE;
     const answered: EnvironmentUsage[] = selectedEnvironments.flatMap((environment) =>
       environment.summary === null
         ? []
@@ -195,21 +198,23 @@ export function useUsage(
           ],
     );
     return mergeUsage(answered, USAGE_CONTRACT_VERSION);
-  }, [selectedEnvironments]);
+  }, [load, selectedEnvironments]);
 
-  const answeredCount = selectedEnvironments.filter(
-    (environment) => environment.summary !== null,
-  ).length;
-  const stillReporting = selectedEnvironments.filter(
-    (environment) => environment.summary === null && environment.error === null,
-  ).length;
+  const answeredCount = load
+    ? selectedEnvironments.filter((environment) => environment.summary !== null).length
+    : 0;
+  const stillReporting = load
+    ? selectedEnvironments.filter(
+        (environment) => environment.summary === null && environment.error === null,
+      ).length
+    : 0;
 
   return {
     merged,
     environments,
     selectedEnvironments,
-    isPending: answeredCount === 0 && stillReporting > 0,
-    isPartial: answeredCount > 0 && stillReporting > 0,
+    isPending: load && answeredCount === 0 && stillReporting > 0,
+    isPartial: load && answeredCount > 0 && stillReporting > 0,
     refresh,
   };
 }

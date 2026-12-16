@@ -741,4 +741,76 @@ describe("mobile SQLite environment cache store", () => {
       expect(memory.removed).toEqual([id]);
     }),
   );
+
+  it.effect(
+    "falls back and discards a corrupt shell cache record when fast decode rejects it",
+    () =>
+      Effect.gen(function* () {
+        const memory = makeDatabase();
+        const store = yield* make().pipe(
+          Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
+        );
+        yield* store.saveShell(ENVIRONMENT_ID, SHELL_SNAPSHOT);
+        const id = cacheId(ENVIRONMENT_ID, "shell", "snapshot");
+        const payload = JSON.parse(memory.values.get(id)!);
+        payload.snapshot.threads[0].createdAt = "not-a-date";
+        memory.values.set(id, JSON.stringify(payload));
+
+        expect(yield* store.loadShell(ENVIRONMENT_ID)).toEqual(Option.none());
+        expect(memory.removed).toEqual([id]);
+      }),
+  );
+
+  it.effect(
+    "fast-decodes cached server-config while applying Schema defaults to settings and discarding corrupt records",
+    () =>
+      Effect.gen(function* () {
+        const memory = makeDatabase();
+        const store = yield* make().pipe(
+          Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
+        );
+        const id = cacheId(ENVIRONMENT_ID, "server-config", "config");
+        memory.values.set(
+          id,
+          JSON.stringify({
+            schemaVersion: 1,
+            environmentId: ENVIRONMENT_ID,
+            config: {
+              environment: {
+                environmentId: ENVIRONMENT_ID,
+                label: "Local",
+                platform: { os: "windows", arch: "x64" },
+                serverVersion: "0.1.49",
+                capabilities: {},
+              },
+              auth: { policy: "desktop-managed-local", bootstrapMethods: [], sessionMethods: [] },
+              cwd: "/repo",
+              keybindingsConfigPath: "/repo/keybindings.json",
+              keybindings: [],
+              issues: [],
+              providers: [],
+              availableEditors: [],
+              observability: { logsDirectoryPath: "/logs", localTracingEnabled: false },
+              settings: {},
+            },
+          }),
+        );
+
+        const loaded = Option.getOrThrow(yield* store.loadServerConfig(ENVIRONMENT_ID));
+        expect(loaded.environment.environmentId).toBe(ENVIRONMENT_ID);
+        expect(loaded.settings.enableProviderUpdateChecks).toBe(true);
+        expect(loaded.settings.responseStreamingMode).toBe("paragraph");
+
+        memory.values.set(
+          id,
+          JSON.stringify({
+            schemaVersion: 1,
+            environmentId: ENVIRONMENT_ID,
+            config: { environment: { environmentId: ENVIRONMENT_ID }, cwd: "" },
+          }),
+        );
+        expect(yield* store.loadServerConfig(ENVIRONMENT_ID)).toEqual(Option.none());
+        expect(memory.removed).toEqual([id]);
+      }),
+  );
 });

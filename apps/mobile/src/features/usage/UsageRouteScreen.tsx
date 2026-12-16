@@ -131,57 +131,66 @@ function UsageScreen(props: {
   const isPast24Hours = windowDays === 1;
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(null);
+  const showingLimits = view === "limits";
   const { merged, environments, selectedEnvironments, isPending, refresh } = useUsage(
     window,
     selectedEnvironmentIds,
-    !headerOnly,
+    !headerOnly && !showingLimits,
   );
   const isFocused = useIsFocused();
   const limits = useRefreshLimits(
     selectedEnvironmentIds,
-    isFocused && view === "limits" && !headerOnly,
+    isFocused && showingLimits && !headerOnly,
   );
-  const sourceMessages = usageSourceMessages(
-    selectedEnvironments.flatMap((environment) => environment.summary?.sources ?? []),
-    m,
-  );
+  const sourceMessages = showingLimits
+    ? []
+    : usageSourceMessages(
+        selectedEnvironments.flatMap((environment) => environment.summary?.sources ?? []),
+        m,
+      );
   const canReadDiagnostics = selectedEnvironments.some(
     (environment) => environment.canReadDiagnostics,
   );
-  const accessPrompts: UsageAccessPrompt[] = selectedEnvironments.flatMap((environment) =>
-    environment.accessRequests.map((request) => ({
-      ...request,
-      environmentId: environment.environmentId,
-      environmentLabel: environment.label,
-    })),
-  );
+  const accessPrompts: UsageAccessPrompt[] = showingLimits
+    ? []
+    : selectedEnvironments.flatMap((environment) =>
+        environment.accessRequests.map((request) => ({
+          ...request,
+          environmentId: environment.environmentId,
+          environmentLabel: environment.label,
+        })),
+      );
 
-  const days = enumerateDays(window.sinceDay, window.untilDay);
-  const chartDays =
-    isPast24Hours && window.sinceTime !== undefined && window.untilTime !== undefined
+  const days = showingLimits ? [] : enumerateDays(window.sinceDay, window.untilDay);
+  const chartDays = showingLimits
+    ? []
+    : isPast24Hours && window.sinceTime !== undefined && window.untilTime !== undefined
       ? enumerateHourStarts(window.sinceTime, window.untilTime)
       : days;
-  const chartTotals: readonly DailyTotals[] = isPast24Hours
-    ? merged.hourly.map((hour) => ({
-        day: hour.hourStart,
-        costUsd: hour.costUsd,
-        totalTokens: hour.totalTokens,
-        byProvider: hour.byProvider,
-      }))
-    : merged.daily;
+  const chartTotals: readonly DailyTotals[] = showingLimits
+    ? []
+    : isPast24Hours
+      ? merged.hourly.map((hour) => ({
+          day: hour.hourStart,
+          costUsd: hour.costUsd,
+          totalTokens: hour.totalTokens,
+          byProvider: hour.byProvider,
+        }))
+      : merged.daily;
 
   const [refreshingUsage, setRefreshingUsage] = useState(false);
   const refreshingRef = useRef(false);
-  const showingLimits = view === "limits";
   const metric: UsageChartMetric = view === "tokens" ? "tokens" : "cost";
-  const progress = usageProgress(
-    selectedEnvironments,
-    {
-      refreshing: refreshingUsage,
-      providerLabel,
-    },
-    m,
-  );
+  const progress = showingLimits
+    ? null
+    : usageProgress(
+        selectedEnvironments,
+        {
+          refreshing: refreshingUsage,
+          providerLabel,
+        },
+        m,
+      );
   const selectWindow = (days: number) => {
     setWindowSelection({
       days,
@@ -217,7 +226,9 @@ function UsageScreen(props: {
     isPast24Hours,
     timeZone: window.timeZone,
   };
-  const providers = <ProviderSection merged={merged} metric={metric} compact={wide} />;
+  const providers = showingLimits ? null : (
+    <ProviderSection merged={merged} metric={metric} compact={wide} />
+  );
 
   const showEnvironmentFilter = environments.length > 0 || selectedEnvironmentIds !== null;
   const selectEnvironment = (value: string) => {
@@ -244,7 +255,11 @@ function UsageScreen(props: {
       ...environments.map((environment) => ({
         id: environment.environmentId,
         title: environment.label,
-        subtitle: usageEnvironmentStatus(environment, refreshingUsage, m),
+        subtitle: showingLimits
+          ? environment.isConnected
+            ? undefined
+            : m(msg("Waiting for connection…"))
+          : usageEnvironmentStatus(environment, refreshingUsage, m),
         selected:
           selectedEnvironmentIds === null || selectedEnvironmentIds.has(environment.environmentId),
         onPress: () => selectEnvironment(environment.environmentId),
@@ -368,7 +383,10 @@ function UsageScreen(props: {
                           {message}
                         </Text>
                       ))}
-                      <UsageUpdating dimmed={progress.dimmed} label={progress.label}>
+                      <UsageUpdating
+                        dimmed={progress?.dimmed ?? false}
+                        label={progress?.label ?? null}
+                      >
                         {wide ? (
                           <View className="flex-row gap-6">
                             <View className="w-72 gap-6">
