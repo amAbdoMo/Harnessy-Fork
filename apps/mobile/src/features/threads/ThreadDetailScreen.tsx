@@ -2037,6 +2037,12 @@ function ThreadDetailBody(
                         connectionState={props.connectionStateLabel}
                         environmentLabel={props.environmentLabel}
                         selectedThread={props.selectedThread}
+                        selectedThreadDetailRef={props.selectedThreadDetailRef}
+                        suppressPromptSuggestion={
+                          props.activePendingApproval !== null ||
+                          props.activePendingUserInput !== null ||
+                          props.creationState?.kind === "failed"
+                        }
                         compactBeforeSend={props.compactBeforeSend ?? null}
                         hasCompactableConversation={
                           hasCompactableConversation && !props.isCompacting

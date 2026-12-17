@@ -20,6 +20,7 @@ import {
   type EnvironmentId,
   type MessageId,
   type ModelSelection,
+  type ScopedThreadRef,
   type ServerConfig as T3ServerConfig,
   type UsageLimitsReport,
 } from "@t3tools/contracts";
@@ -107,7 +108,9 @@ import {
 import { useSubmitAfterNativeImages } from "./useSubmitAfterNativeImages";
 import { ComposerCommandPopover } from "./ComposerCommandPopover";
 import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
+import { ComposerPromptSuggestion } from "./ComposerPromptSuggestion";
 import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
+import { promptSuggestionToAccept } from "./usePromptSuggestion";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
 import type { ComposerEnvironmentCandidate } from "@t3tools/client-runtime/composerThreadItems";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
@@ -141,6 +144,8 @@ export interface ThreadComposerProps {
   readonly connectionState: RemoteClientConnectionState;
   readonly environmentLabel: string | null;
   readonly selectedThread: EnvironmentThreadShell;
+  readonly selectedThreadDetailRef?: ScopedThreadRef | null;
+  readonly suppressPromptSuggestion?: boolean;
   readonly reportedModelSelection?: ModelSelection | null;
   readonly hasCompactableConversation: boolean;
   /** Set while the next send compacts the thread first. */
@@ -870,6 +875,48 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             onPress={openSettings}
           />
         ) : null}
+
+        <ComposerPromptSuggestion
+          environmentId={props.environmentId}
+          thread={props.selectedThread}
+          detailRef={props.selectedThreadDetailRef ?? null}
+          serverConfig={props.serverConfig}
+          draftKey={composerDraftKey}
+          subscribe={
+            !props.isDraft &&
+            !props.hidden &&
+            props.connectionState === "connected" &&
+            props.selectedThreadDetailRef != null
+          }
+          visible={
+            !props.isDraft &&
+            !props.hidden &&
+            props.canOperateThread &&
+            props.connectionState === "connected" &&
+            !props.activeThreadBusy &&
+            !isSubmissionLocked &&
+            !hasContent &&
+            draftContext === undefined &&
+            queuedEdit === null &&
+            !showsCommandMenu &&
+            !dictationCoversDraft &&
+            !dictationLevelFloats &&
+            dictationError === null &&
+            !modelUnavailable &&
+            sendBlockedReason === null &&
+            props.suppressPromptSuggestion !== true
+          }
+          onAccept={(suggestion) => {
+            const accepted = promptSuggestionToAccept(
+              suggestion,
+              getComposerDraftSnapshot(composerDraftKey).text,
+            );
+            if (accepted === null) return;
+            props.onChangeDraftMessage(accepted);
+            composerMenu.onSelectionChange({ start: accepted.length, end: accepted.length });
+            inputRef.current?.focus();
+          }}
+        />
 
         <ComposerSurface
           animateLayout={false}
