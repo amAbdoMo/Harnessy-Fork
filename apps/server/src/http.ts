@@ -407,7 +407,7 @@ export const layerForkAndroidUpdateRoute = HttpRouter.add(
     const request = yield* HttpServerRequest.HttpServerRequest;
     const url = requestUrl(request);
     if (Option.isNone(url)) return HttpServerResponse.empty({ status: 400 });
-    return yield* serveForkAndroidUpdate(url.value.pathname);
+    return yield* serveForkAndroidUpdate(url.value.pathname, request.headers.range);
   }),
 );
 

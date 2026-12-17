@@ -18,8 +18,35 @@ const manifestDecoder = Schema.decodeUnknownOption(
 );
 const isForkAndroidUpdateAbi = Schema.is(ForkAndroidUpdateAbi);
 
+const parseByteRange = (
+  rangeHeader: string | undefined,
+  totalBytes: number,
+):
+  | { readonly _tag: "full" }
+  | { readonly _tag: "unsatisfiable" }
+  | { readonly _tag: "partial"; readonly start: number; readonly end: number } => {
+  if (!rangeHeader) return { _tag: "full" };
+  const match = /^bytes=(\d+)-(\d*)$/.exec(rangeHeader.trim());
+  if (!match) return { _tag: "full" };
+  const start = Number(match[1]);
+  const rawEnd = match[2] ? Number(match[2]) : totalBytes - 1;
+  if (
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(rawEnd) ||
+    start < 0 ||
+    start >= totalBytes ||
+    rawEnd < start
+  ) {
+    return { _tag: "unsatisfiable" };
+  }
+  return { _tag: "partial", start, end: Math.min(rawEnd, totalBytes - 1) };
+};
+
 /** A paired client may read only the latest registered artifact for its Android architecture. */
-export const serveForkAndroidUpdate = Effect.fnUntraced(function* (suffix: string) {
+export const serveForkAndroidUpdate = Effect.fnUntraced(function* (
+  suffix: string,
+  rangeHeader?: string,
+) {
   const [abi, name, extra] = suffix.slice(FORK_ANDROID_UPDATE_PATH.length + 1).split("/");
   const notFound = HttpServerResponse.empty({ status: 404, headers });
   if (
@@ -71,17 +98,42 @@ export const serveForkAndroidUpdate = Effect.fnUntraced(function* (suffix: strin
   }
   const isDelta = delta !== undefined && name === deltaFilename;
   if (!isDelta && name !== apkFilename) return notFound;
-  if (!(yield* existsWithSize(name, isDelta ? delta.bytes : manifest.bytes))) return notFound;
+  const artifactBytes = isDelta ? delta.bytes : manifest.bytes;
+  if (!(yield* existsWithSize(name, artifactBytes))) return notFound;
   const artifact = path.join(releaseDirectory, name);
+  const artifactHeaders = {
+    ...headers,
+    "accept-ranges": "bytes",
+    "content-type": isDelta
+      ? "application/octet-stream"
+      : "application/vnd.android.package-archive",
+    "content-disposition": isDelta
+      ? 'attachment; filename="Harnessy.hyd"'
+      : 'attachment; filename="Harnessy.apk"',
+  };
+  const range = parseByteRange(rangeHeader, artifactBytes);
+  if (range._tag === "unsatisfiable") {
+    return HttpServerResponse.empty({
+      status: 416,
+      headers: {
+        ...headers,
+        "accept-ranges": "bytes",
+        "content-range": `bytes */${artifactBytes}`,
+      },
+    });
+  }
+  if (range._tag === "partial") {
+    return yield* HttpServerResponse.file(artifact, {
+      status: 206,
+      offset: range.start,
+      bytesToRead: range.end - range.start + 1,
+      headers: {
+        ...artifactHeaders,
+        "content-range": `bytes ${range.start}-${range.end}/${artifactBytes}`,
+      },
+    }).pipe(Effect.orElseSucceed(() => notFound));
+  }
   return yield* HttpServerResponse.file(artifact, {
-    headers: {
-      ...headers,
-      "content-type": isDelta
-        ? "application/octet-stream"
-        : "application/vnd.android.package-archive",
-      "content-disposition": isDelta
-        ? 'attachment; filename="Harnessy.hyd"'
-        : 'attachment; filename="Harnessy.apk"',
-    },
+    headers: artifactHeaders,
   }).pipe(Effect.orElseSucceed(() => notFound));
 });

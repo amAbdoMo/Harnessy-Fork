@@ -12,6 +12,7 @@ import androidx.annotation.RequiresApi
 import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import expo.modules.kotlin.Promise
+import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
@@ -27,7 +28,7 @@ class T3NativeControlsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("T3NativeControls")
 
-    Events("forkUpdateInstalling")
+    Events("forkUpdateInstalling", "forkUpdateProgress")
 
     Function("getForkUpdateAbi") {
       appContext.reactContext?.let(forkUpdates::abi)
@@ -36,6 +37,14 @@ class T3NativeControlsModule : Module() {
     Function("canInstallForkUpdate") {
       appContext.reactContext?.let(forkUpdates::canInstall) ?: false
     }
+
+    Function("getForkUpdateState") {
+      forkUpdates.currentStateMap()
+    }
+
+    AsyncFunction("resumeForkUpdateInstall") {
+      forkUpdates.resumePendingInstall(appContext.currentActivity)
+    }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("openForkUpdatePermission") {
       val activity = appContext.currentActivity ?: error("The app is not active.")
@@ -57,8 +66,13 @@ class T3NativeControlsModule : Module() {
       val context = appContext.reactContext ?: error("The app is not active.")
       val download = ForkUpdateDownload(url, headers, bytes, sha256)
       val request = ForkUpdateRequest(download, version, bytes, sha256)
-      forkUpdates.install(context, { appContext.currentActivity }, request) {
-        sendEvent("forkUpdateInstalling")
+      try {
+        forkUpdates.install(context, { appContext.currentActivity }, request) { event ->
+          sendEvent("forkUpdateProgress", event.toMap())
+          if (event.phase == "installing") sendEvent("forkUpdateInstalling")
+        }
+      } catch (error: ForkUpdateTransferInterruptedException) {
+        throw CodedException("FORK_UPDATE_DOWNLOAD_INTERRUPTED", error.message, error)
       }
     }
 
@@ -68,8 +82,13 @@ class T3NativeControlsModule : Module() {
       val context = appContext.reactContext ?: error("The app is not active.")
       val download = ForkUpdateDownload(url, headers, patchBytes, patchSha256)
       val request = ForkUpdateRequest(download, version, apkBytes, apkSha256, baseSha256)
-      forkUpdates.install(context, { appContext.currentActivity }, request) {
-        sendEvent("forkUpdateInstalling")
+      try {
+        forkUpdates.install(context, { appContext.currentActivity }, request) { event ->
+          sendEvent("forkUpdateProgress", event.toMap())
+          if (event.phase == "installing") sendEvent("forkUpdateInstalling")
+        }
+      } catch (error: ForkUpdateTransferInterruptedException) {
+        throw CodedException("FORK_UPDATE_DOWNLOAD_INTERRUPTED", error.message, error)
       }
     }
 
