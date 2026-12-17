@@ -7539,6 +7539,134 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
+  it.effect(
+    "formats added, deleted, and moved Codex file changes with Git mode and rename headers",
+    () =>
+      Effect.gen(function* () {
+        const scenario = "codex-file-change-add-delete-move-headers";
+        const nativeThreadId = `native-${scenario}-thread`;
+        const nativeTurnId = `native-${scenario}-turn`;
+        const frame = (method: string, params: Record<string, unknown>) => ({
+          type: "emit_inbound" as const,
+          label: method,
+          frame: { method, params: { threadId: nativeThreadId, turnId: nativeTurnId, ...params } },
+        });
+        const makePatch = (
+          id: string,
+          changes: ReadonlyArray<Record<string, unknown>>,
+          status: "inProgress" | "completed",
+        ) => ({
+          type: "fileChange",
+          id,
+          status,
+          changes,
+        });
+        const addChanges = [
+          { path: "/w/new.ts", kind: { type: "add" }, diff: "export const a = 1;\n" },
+        ];
+        const deleteChanges = [
+          { path: "/w/old.ts", kind: { type: "delete" }, diff: "export const b = 2;\n" },
+        ];
+        const moveChanges = [
+          {
+            path: "/w/c.ts",
+            kind: { type: "update", move_path: "/w/d.ts" },
+            diff: "@@ -1 +1 @@\n-old\n+new\n",
+          },
+        ];
+        const transcript = makeCodexReplayTranscript({
+          scenario,
+          entries: [
+            ...codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt: "Refactor." }),
+            frame("item/started", {
+              startedAtMs: 1782622446000,
+              item: makePatch("patch-add", addChanges, "inProgress"),
+            }),
+            frame("item/completed", {
+              completedAtMs: 1782622446001,
+              item: makePatch("patch-add", addChanges, "completed"),
+            }),
+            frame("item/started", {
+              startedAtMs: 1782622446002,
+              item: makePatch("patch-del", deleteChanges, "inProgress"),
+            }),
+            frame("item/completed", {
+              completedAtMs: 1782622446003,
+              item: makePatch("patch-del", deleteChanges, "completed"),
+            }),
+            frame("item/started", {
+              startedAtMs: 1782622446004,
+              item: makePatch("patch-move", moveChanges, "inProgress"),
+            }),
+            frame("item/completed", {
+              completedAtMs: 1782622446005,
+              item: makePatch("patch-move", moveChanges, "completed"),
+            }),
+            {
+              type: "emit_inbound",
+              label: "turn/completed",
+              frame: {
+                method: "turn/completed",
+                params: {
+                  threadId: nativeThreadId,
+                  turn: makeCodexReplayTurn({ id: nativeTurnId, status: "completed" }),
+                },
+              },
+            },
+          ],
+        });
+        const harness = yield* makeCodexReplayHarness(transcript);
+        yield* harness.runtime.startTurn(
+          makeCodexTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make(`attempt-${scenario}`),
+            text: "Refactor.",
+          }),
+        );
+        yield* harness.awaitTerminal(1);
+
+        const completedFileChanges = harness.events.flatMap((event) =>
+          event.type === "turn_item.updated" &&
+          event.turnItem.type === "file_change" &&
+          event.turnItem.status === "completed"
+            ? [event.turnItem]
+            : [],
+        );
+        assert.lengthOf(completedFileChanges, 3);
+        assert.include(completedFileChanges[0]!.diffStr, "new file mode 100644\n--- /dev/null\n");
+        assert.include(
+          completedFileChanges[1]!.diffStr,
+          'deleted file mode 100644\n--- "a//w/old.ts"\n+++ /dev/null\n',
+        );
+        assert.strictEqual(
+          completedFileChanges[2]!.diffStr,
+          [
+            'diff --git "a//w/c.ts" "b//w/d.ts"',
+            "similarity index 0%",
+            "rename from /w/c.ts",
+            "rename to /w/d.ts",
+            '--- "a//w/c.ts"',
+            '+++ "b//w/d.ts"',
+            "@@ -1 +1 @@",
+            "-old",
+            "+new",
+            "",
+          ].join("\n"),
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
   it.effect("fails a stalled 429 provider retry as a usage limit and stops the Codex turn", () =>
     Effect.gen(function* () {
       const scenario = "codex-provider-retry-stall";

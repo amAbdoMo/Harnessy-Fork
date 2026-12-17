@@ -16,6 +16,7 @@ import {
   formatShortcutLabel,
   isRichTextBoldShortcut,
   isSidebarToggleShortcut,
+  isTerminalFindShortcut,
   isTerminalNewShortcut,
   isTerminalSplitShortcut,
   resolveChatShortcutCommand,
@@ -1155,6 +1156,24 @@ describe("Usage shortcuts", () => {
       resolveShortcutCommand(shortcut, DEFAULT_RESOLVED_KEYBINDINGS, {
         platform: "Linux",
       }),
+    );
+  });
+
+  it("matches Ctrl+Shift+F and Cmd+F terminal find on non-Latin keyboard layouts via event.code", () => {
+    assert.isTrue(
+      isTerminalFindShortcut(
+        event({ key: "ب", code: "KeyF", ctrlKey: true, shiftKey: true }),
+        "Win32",
+      ),
+    );
+    assert.isTrue(
+      isTerminalFindShortcut(event({ key: "ب", code: "KeyF", metaKey: true }), "MacIntel"),
+    );
+    assert.isFalse(
+      isTerminalFindShortcut(
+        event({ key: "ب", code: "KeyF", ctrlKey: true, shiftKey: true, altKey: true }),
+        "Win32",
+      ),
     );
   });
 });

@@ -269,6 +269,59 @@ describe("timelineVisibleTurnItemsAtom", () => {
     expect(registry.get(timelineAtom)[0]?.item).toMatchObject({ text: "Hello", streaming: false });
     registry.dispose();
   });
+
+  it("holds isolatedTimelineVisibleTurnItemsAtom steady across streamed reasoning while reasoningTextAtom updates", () => {
+    const reasoning: OrchestrationV2TurnItem = {
+      ...assistant,
+      id: TurnItemId.make("reasoning-stream"),
+      type: "reasoning",
+      text: "",
+      streaming: true,
+    };
+    const stateAtom = Atom.make(
+      AsyncResult.success({
+        ...EMPTY_ENVIRONMENT_THREAD_STATE,
+        data: Option.some<OrchestrationV2ThreadProjection>(withItem(reasoning)),
+      }),
+    );
+    const details = createEnvironmentThreadDetailAtoms(() => stateAtom);
+    const timelineAtom = details.timelineVisibleTurnItemsAtom(ref);
+    const isolatedAtom = details.isolatedTimelineVisibleTurnItemsAtom(ref);
+    const reasoningAtom = details.reasoningTextAtom(ref, reasoning.id);
+    const registry = AtomRegistry.make();
+    registry.mount(timelineAtom);
+    registry.mount(isolatedAtom);
+    registry.mount(reasoningAtom);
+    const push = (item: OrchestrationV2TurnItem) =>
+      registry.set(
+        stateAtom,
+        AsyncResult.success({
+          ...EMPTY_ENVIRONMENT_THREAD_STATE,
+          data: Option.some(withItem(item, later)),
+        }),
+      );
+
+    const blankIsolated = registry.get(isolatedAtom);
+    push({ ...reasoning, text: "Checking ", updatedAt: later });
+    const firstIsolated = registry.get(isolatedAtom);
+    const firstTimeline = registry.get(timelineAtom);
+    expect(firstIsolated).not.toBe(blankIsolated);
+    expect(registry.get(reasoningAtom)).toBe("Checking ");
+
+    push({ ...reasoning, text: "Checking files", updatedAt: later });
+    expect(registry.get(isolatedAtom)).toBe(firstIsolated);
+    expect(registry.get(timelineAtom)).not.toBe(firstTimeline);
+    expect(registry.get(reasoningAtom)).toBe("Checking files");
+
+    push({ ...reasoning, text: "Checking files.", streaming: false, status: "completed" });
+    expect(registry.get(isolatedAtom)).not.toBe(firstIsolated);
+    expect(registry.get(isolatedAtom)[0]?.item).toMatchObject({
+      text: "Checking files.",
+      streaming: false,
+      status: "completed",
+    });
+    registry.dispose();
+  });
 });
 
 it("only compares replaced entries in a streamed reducer delta", () => {
