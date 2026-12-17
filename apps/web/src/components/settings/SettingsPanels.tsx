@@ -535,8 +535,15 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.notificationMode !== DEFAULT_UNIFIED_SETTINGS.notificationMode
       ? [gt("Thread notifications")]
       : []),
+    ...(settings.notificationOnlyWhenNeeded !== DEFAULT_UNIFIED_SETTINGS.notificationOnlyWhenNeeded
+      ? [gt("Only when a thread needs you")]
+      : []),
     ...(settings.inAppNotificationsEnabled !== DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled
       ? [gt("In-app notifications")]
+      : []),
+    ...(settings.muteMobileNotificationsWhileDesktopActive !==
+    DEFAULT_UNIFIED_SETTINGS.muteMobileNotificationsWhileDesktopActive
+      ? [gt("Mute mobile alerts while desktop is active")]
       : []),
     ...(settings.sidebarProjectGroupingMode !== DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode
       ? [gt("Project Grouping")]
@@ -718,7 +725,10 @@ export function useSettingsRestore(onRestored?: () => void) {
       language: DEFAULT_UNIFIED_SETTINGS.language,
       timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,
       notificationMode: DEFAULT_UNIFIED_SETTINGS.notificationMode,
+      notificationOnlyWhenNeeded: DEFAULT_UNIFIED_SETTINGS.notificationOnlyWhenNeeded,
       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
+      muteMobileNotificationsWhileDesktopActive:
+        DEFAULT_UNIFIED_SETTINGS.muteMobileNotificationsWhileDesktopActive,
       wordWrap: DEFAULT_UNIFIED_SETTINGS.wordWrap,
       persistComposerContextStrip: DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip,
       diffFilesCollapsed: DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed,
@@ -861,6 +871,17 @@ export function GeneralSettingsPanel() {
       <SettingsSection id="notifications" title={gt("Notifications")}>
         <NotificationSettings />
         <SettingsRow
+          {...setting("notification-only-when-needed")}
+          description={<T>Approvals, questions, and failures. Finished turns stay quiet.</T>}
+          control={
+            <Switch
+              checked={settings.notificationOnlyWhenNeeded}
+              onCheckedChange={(checked) => updateSettings({ notificationOnlyWhenNeeded: checked })}
+              aria-label={gt("Only when a thread needs you")}
+            />
+          }
+        />
+        <SettingsRow
           {...setting("in-app-notifications")}
           description={
             <T>
@@ -873,6 +894,19 @@ export function GeneralSettingsPanel() {
               checked={settings.inAppNotificationsEnabled}
               onCheckedChange={(checked) => updateSettings({ inAppNotificationsEnabled: checked })}
               aria-label={gt("In-app notifications")}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("mute-mobile-while-desktop-active")}
+          description={<T>Skip mobile push alerts while Harnessy is focused on this desktop.</T>}
+          control={
+            <Switch
+              checked={settings.muteMobileNotificationsWhileDesktopActive}
+              onCheckedChange={(checked) =>
+                updateSettings({ muteMobileNotificationsWhileDesktopActive: checked })
+              }
+              aria-label={gt("Mute mobile alerts while desktop is active")}
             />
           }
         />

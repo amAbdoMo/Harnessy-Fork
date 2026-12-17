@@ -7,6 +7,7 @@ import { AsyncResult, type AtomRegistry } from "effect/reactivity";
 import { getClientSettings } from "~/hooks/useSettings";
 import { observedPullRequestTitle, pullRequestEnvironment } from "~/state/pullRequests";
 import {
+  DESKTOP_NOTIFICATION_AUTO_DISMISS_MS,
   hasDesktopNotifications,
   hasNotificationSound,
   playNotificationSound,
@@ -148,7 +149,12 @@ function watchGuideRun(
       return;
     try {
       const notification = new Notification(title, { body, tag: `guide:${runKey}`, silent: true });
+      const dismissTimer = setTimeout(() => {
+        notification.close();
+      }, DESKTOP_NOTIFICATION_AUTO_DISMISS_MS);
+      notification.addEventListener("close", () => clearTimeout(dismissTimer));
       notification.addEventListener("click", () => {
+        clearTimeout(dismissTimer);
         notification.close();
         window.focus();
         open();

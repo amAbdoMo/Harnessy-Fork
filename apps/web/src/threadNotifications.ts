@@ -5,11 +5,13 @@ import { msg } from "gt-react";
 import completionUrl from "./assets/notification-completion.mp3";
 import inputUrl from "./assets/notification-input.mp3";
 
+export const DESKTOP_NOTIFICATION_AUTO_DISMISS_MS = 7_000;
+
 type NotificationMode = ClientSettings["notificationMode"];
 export const NOTIFICATION_MODE_LABELS = {
   off: msg("Off", { $context: "notification setting, no notifications or sound" }),
   notifications: msg("Notifications only"),
-  sound: msg("Sound only"),
+  sound: msg("Sound & badge only"),
   "notifications-and-sound": msg("Notifications with sound"),
 } satisfies Record<NotificationMode, string>;
 
@@ -19,6 +21,10 @@ export function hasNotificationSound(mode: NotificationMode) {
 
 export function hasDesktopNotifications(mode: NotificationMode) {
   return mode === "notifications" || mode === "notifications-and-sound";
+}
+
+export function hasNotificationBadge(mode: NotificationMode) {
+  return mode !== "off";
 }
 
 const TAG_HASH_OFFSET_BASIS = 0xcbf29ce484222325n;
@@ -38,8 +44,10 @@ export function threadNotificationTag(environmentId: EnvironmentId, threadId: Th
 
 let originalFavicon: HTMLLinkElement | undefined;
 let badgeFavicon: HTMLLinkElement | undefined;
+let activeBadgeCount = 0;
+let badgePreviewTimer: ReturnType<typeof setTimeout> | undefined;
 
-export function setNotificationBadge(count: number) {
+function renderNotificationBadge(count: number) {
   const bridge = window.desktopBridge;
   let image: string | null = null;
   if (count > 0 && (!bridge || bridge.getClientPlatform() === "win32")) {
@@ -79,6 +87,26 @@ export function setNotificationBadge(count: number) {
     }
   }
   void bridge?.setNotificationBadge({ count, image }).catch(() => undefined);
+}
+
+export function setNotificationBadge(count: number) {
+  activeBadgeCount = count;
+  if (badgePreviewTimer !== undefined) {
+    clearTimeout(badgePreviewTimer);
+    badgePreviewTimer = undefined;
+  }
+  renderNotificationBadge(count);
+}
+
+export function previewNotificationBadge(durationMs = 3_000) {
+  if (badgePreviewTimer !== undefined) {
+    clearTimeout(badgePreviewTimer);
+  }
+  renderNotificationBadge(Math.max(activeBadgeCount, 1));
+  badgePreviewTimer = setTimeout(() => {
+    badgePreviewTimer = undefined;
+    renderNotificationBadge(activeBadgeCount);
+  }, durationMs);
 }
 
 let audioContext: AudioContext | undefined;

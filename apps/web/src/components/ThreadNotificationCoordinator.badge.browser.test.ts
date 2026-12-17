@@ -6,11 +6,14 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { fakeTimers, stubGlobal } from "../../test/render";
+import { DESKTOP_NOTIFICATION_AUTO_DISMISS_MS } from "../threadNotifications";
 import { RELEASED_COMPLETION_GRACE_MS } from "./ThreadNotificationCoordinator.logic";
 
 const state = vi.hoisted(() => ({
   mode: "notifications",
   inApp: false,
+  onlyWhenNeeded: false,
+  muteMobile: true,
   toast: vi.fn(),
   closeToast: vi.fn(),
   shells: null as unknown as { set: (id: string, value: unknown) => void },
@@ -67,6 +70,10 @@ vi.mock(import("../state/threads"), async (original) => {
     },
   };
 });
+vi.mock(import("../state/session"), async (original) => ({
+  ...(await original()),
+  readPreparedConnection: () => null,
+}));
 vi.mock(import("../hooks/useSettings"), async (original) => ({
   ...(await original()),
   subscribeClientSettings: ((listener: () => void) => {
@@ -76,6 +83,8 @@ vi.mock(import("../hooks/useSettings"), async (original) => ({
   getClientSettings: (() => ({
     notificationMode: state.mode,
     inAppNotificationsEnabled: state.inApp,
+    notificationOnlyWhenNeeded: state.onlyWhenNeeded,
+    muteMobileNotificationsWhileDesktopActive: state.muteMobile,
   })) as never,
 }));
 vi.mock(import("../threadNotifications"), async (original) => ({
@@ -199,6 +208,8 @@ function setup() {
   stack.defer(() => testRegistry.dispose());
   state.mode = "notifications";
   state.inApp = false;
+  state.onlyWhenNeeded = false;
+  state.muteMobile = true;
   state.settingsListeners.clear();
   registry.set(environmentIdsAtom, ["one", "two"]);
   state.shells.set("one", shell());
@@ -254,10 +265,14 @@ it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
       to: "/$environmentId/$threadId",
       params: { environmentId: EnvironmentId.make("one"), threadId: "thread" },
     });
-    state.mode = "sound";
+    expect(state.badge).toHaveBeenLastCalledWith(0);
+    state.shells.set("one", shell({ [flag]: true, pendingRequestId: "request-2" }));
+    expect(state.badge).toHaveBeenLastCalledWith(1);
+    const second = TestNotification.sent[1]!;
+    state.mode = "off";
     app.changeSettings();
     expect(state.badge).toHaveBeenLastCalledWith(0);
-    expect(notification.close).toHaveBeenCalled();
+    expect(second.close).toHaveBeenCalled();
   },
 );
 
@@ -485,4 +500,97 @@ it("gives each Windows notification for a thread its own tag and closes the prev
     to: "/$environmentId/$threadId",
     params: { environmentId: EnvironmentId.make("one"), threadId: "thread" },
   });
+});
+
+it("auto-dismisses desktop notifications after 7s without clearing the unread badge or pinning on Windows", async () => {
+  await using app = setup();
+  using _timers = fakeTimers();
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+  app.start();
+  state.shells.set(
+    "one",
+    shell({
+      latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" },
+    }),
+  );
+  const notification = TestNotification.sent[0]!;
+  expect(notification.options.requireInteraction).toBeUndefined();
+  expect(state.badge).toHaveBeenLastCalledWith(1);
+
+  vi.advanceTimersByTime(DESKTOP_NOTIFICATION_AUTO_DISMISS_MS);
+  expect(notification.close).toHaveBeenCalledTimes(1);
+  expect(state.badge).toHaveBeenLastCalledWith(1);
+});
+
+it("plays sound and tracks unread badge count without desktop pop-ups in sound mode", async () => {
+  await using app = setup();
+  state.mode = "sound";
+  state.shells.set("one", shell({ id: "first" }, { id: "second" }));
+  app.start();
+  state.shells.set(
+    "one",
+    shell(
+      {
+        id: "first",
+        latestTurn: {
+          turnId: "turn-1",
+          state: "completed",
+          completedAt: "2026-09-13T07:00:01.000Z",
+        },
+      },
+      {
+        id: "second",
+        latestTurn: {
+          turnId: "turn-2",
+          state: "completed",
+          completedAt: "2026-09-13T07:00:02.000Z",
+        },
+      },
+    ),
+  );
+  expect(TestNotification.sent).toHaveLength(0);
+  expect(state.sound).toHaveBeenCalledWith("completion", expect.any(Function));
+  expect(state.badge).toHaveBeenLastCalledWith(2);
+
+  // Focusing the window does not wipe unread threads that haven't been opened yet.
+  focused = true;
+  window.dispatchEvent(new Event("focus"));
+  expect(state.badge).toHaveBeenLastCalledWith(2);
+
+  // Opening each thread decrements the unread badge one by one.
+  app.openThread("one", "first");
+  expect(state.badge).toHaveBeenLastCalledWith(1);
+  app.openThread("one", "second");
+  expect(state.badge).toHaveBeenLastCalledWith(0);
+});
+
+it("skips completed turns when notificationOnlyWhenNeeded is enabled and includes project names", async () => {
+  await using app = setup();
+  state.mode = "notifications-and-sound";
+  state.onlyWhenNeeded = true;
+  app.start();
+
+  const withProject = (override: Partial<typeof thread>) => ({
+    status: "live",
+    snapshot: Option.some({
+      projects: [{ id: "project", title: "T3-Workbench" }],
+      threads: [toV2ThreadShell({ ...thread, ...override })],
+    }),
+  });
+
+  state.shells.set(
+    "one",
+    withProject({
+      latestTurn: { turnId: "turn-1", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" },
+    }),
+  );
+  expect(TestNotification.sent).toHaveLength(0);
+  expect(state.sound).not.toHaveBeenCalled();
+
+  state.shells.set("one", withProject({ hasPendingApprovals: true }));
+  expect(TestNotification.sent.map((sent) => sent.title)).toEqual([
+    "Approval needed · T3-Workbench",
+  ]);
+  expect(TestNotification.sent[0]?.options.body).toBe("Test thread");
+  expect(state.sound).toHaveBeenCalledWith("input", expect.any(Function));
 });

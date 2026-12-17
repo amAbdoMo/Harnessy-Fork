@@ -787,13 +787,25 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "thread-notifications",
     title: msg("Thread notifications"),
     to: "/settings/general",
-    searchTerms: [msg("notification sound alert completion input approval desktop")],
+    searchTerms: [msg("notification sound alert badge completion input approval desktop popup")],
+  },
+  {
+    id: "notification-only-when-needed",
+    title: msg("Only when a thread needs you"),
+    to: "/settings/general",
+    searchTerms: [msg("notification filter approval input failure quiet completion")],
   },
   {
     id: "in-app-notifications",
     title: msg("In-app notifications"),
     to: "/settings/general",
     searchTerms: [msg("notification toast popup completion input approval failure")],
+  },
+  {
+    id: "mute-mobile-while-desktop-active",
+    title: msg("Mute mobile alerts while desktop is active"),
+    to: "/settings/general",
+    searchTerms: [msg("notification mobile phone push android mute desktop focused active")],
   },
   {
     id: "language",

@@ -349,6 +349,7 @@ describe("AgentAwarenessRelay", () => {
           active: Effect.succeed(true),
           status: () => ({ available: true, enabled: true }),
           set: unused,
+          setDesktopPresence: () => Effect.void,
           deliver: (state) =>
             Effect.sync(() => {
               const alert = forkAndroidAlert(state);
@@ -373,8 +374,8 @@ describe("AgentAwarenessRelay", () => {
       yield* relay.publishThread(THREAD_ID);
       assert.deepStrictEqual(alerts, [
         {
-          title: "Harnessy",
-          body: "Approval needed",
+          title: "Approval needed · Project",
+          body: "Private task title",
           deepLink: "/threads/relay-environment/relay-thread",
           threadId: THREAD_ID,
         },

@@ -5,7 +5,9 @@ import {
   AuthOrchestrationReadScope,
   EnvironmentHttpApi,
   FORK_ANDROID_NOTIFICATIONS_PATH,
+  FORK_ANDROID_NOTIFICATIONS_PRESENCE_PATH,
   FORK_ANDROID_UPDATE_PATH,
+  ForkAndroidDesktopPresenceUpdate,
   ForkAndroidNotificationUpdate,
 } from "@t3tools/contracts";
 import { isDevProxiedPath } from "@t3tools/shared/devProxy";
@@ -458,6 +460,23 @@ export const layerForkAndroidNotificationRoutes = Layer.mergeAll(
         .set(session.sessionId, body.value)
         .pipe(Effect.catch(() => failEnvironmentInternal("internal_error")));
       return notificationStatusResponse(notifications.status(session.sessionId));
+    }),
+  ),
+  HttpRouter.add(
+    "POST",
+    FORK_ANDROID_NOTIFICATIONS_PRESENCE_PATH,
+    Effect.gen(function* () {
+      yield* authenticateRawRouteWithScope(AuthOrchestrationReadScope);
+      const notifications = yield* ForkAndroidNotifications;
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const body = yield* request.json.pipe(
+        Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(1024)),
+        Effect.flatMap(Schema.decodeUnknownEffect(ForkAndroidDesktopPresenceUpdate)),
+        Effect.option,
+      );
+      if (Option.isNone(body)) return HttpServerResponse.empty({ status: 400 });
+      yield* notifications.setDesktopPresence(body.value);
+      return HttpServerResponse.empty({ status: 204 });
     }),
   ),
 );

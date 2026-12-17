@@ -8,7 +8,12 @@ import {
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
-import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from "@t3tools/contracts";
+import {
+  FORK_ANDROID_NOTIFICATIONS_PRESENCE_PATH,
+  type EnvironmentId,
+  type OrchestrationV2ThreadShell,
+  type ThreadId,
+} from "@t3tools/contracts";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
@@ -23,10 +28,13 @@ import {
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { isWindowsPlatform } from "../lib/utils";
 import { environmentSummaries } from "../state/presentation";
+import { readPreparedConnection } from "../state/session";
 import { environmentShell } from "../state/shell";
 import { environmentThreadShells } from "../state/threads";
 import {
+  DESKTOP_NOTIFICATION_AUTO_DISMISS_MS,
   hasDesktopNotifications,
+  hasNotificationBadge,
   hasNotificationSound,
   playNotificationSound,
   setNotificationBadge,
@@ -42,6 +50,8 @@ import {
   type ThreadNotificationObservation,
 } from "./ThreadNotificationCoordinator.logic";
 import { toastManager } from "./ui/toast";
+
+const DESKTOP_PRESENCE_HEARTBEAT_MS = 60_000;
 
 interface NotificationState extends ThreadNotificationObservation {
   readonly raw: OrchestrationV2ThreadShell;
@@ -67,22 +77,77 @@ export function startThreadNotifications(
   registry: AtomRegistry.AtomRegistry,
   router: AnyRouter,
 ): () => void {
-  const pending = new Map<
+  const openNotifications = new Map<
     string,
-    { environmentId: EnvironmentId; threadId: ThreadId; notification: Notification }
+    {
+      environmentId: EnvironmentId;
+      threadId: ThreadId;
+      notification: Notification;
+      dismissTimer: ReturnType<typeof setTimeout>;
+    }
   >();
+  const unreadThreads = new Map<string, { environmentId: EnvironmentId; threadId: ThreadId }>();
   const watched = new Map<EnvironmentId, WatchedEnvironment>();
   let notificationSequence = 0;
+
+  const syncBadge = () => {
+    setNotificationBadge(unreadThreads.size);
+  };
+
+  const closeOpenNotification = (key: string) => {
+    const entry = openNotifications.get(key);
+    if (!entry) return;
+    clearTimeout(entry.dismissTimer);
+    openNotifications.delete(key);
+    entry.notification.close();
+  };
+
+  const closeOpenNotifications = (shouldClose?: (key: string) => boolean) => {
+    for (const key of openNotifications.keys()) {
+      if (shouldClose && !shouldClose(key)) continue;
+      closeOpenNotification(key);
+    }
+  };
+
+  const markThreadUnread = (environmentId: EnvironmentId, threadId: ThreadId) => {
+    const key = threadKey({ environmentId, threadId });
+    if (unreadThreads.has(key)) return;
+    unreadThreads.set(key, { environmentId, threadId });
+    syncBadge();
+  };
+
+  const markThreadRead = (key: string) => {
+    if (!unreadThreads.delete(key)) return;
+    syncBadge();
+  };
+
+  const clearUnread = () => {
+    if (unreadThreads.size === 0) {
+      setNotificationBadge(0);
+      return;
+    }
+    unreadThreads.clear();
+    syncBadge();
+  };
 
   const trackNotification = (
     environmentId: EnvironmentId,
     threadId: ThreadId,
     notification: Notification,
   ) => {
-    const tag = threadNotificationTag(environmentId, threadId);
-    pending.get(tag)?.notification.close();
-    pending.set(tag, { environmentId, threadId, notification });
-    setNotificationBadge(pending.size);
+    const key = threadKey({ environmentId, threadId });
+    closeOpenNotification(key);
+    const dismissTimer = setTimeout(() => {
+      if (openNotifications.get(key)?.notification !== notification) return;
+      closeOpenNotification(key);
+    }, DESKTOP_NOTIFICATION_AUTO_DISMISS_MS);
+    openNotifications.set(key, { environmentId, threadId, notification, dismissTimer });
+    notification.addEventListener("close", () => {
+      const current = openNotifications.get(key);
+      if (current?.notification !== notification) return;
+      clearTimeout(current.dismissTimer);
+      openNotifications.delete(key);
+    });
   };
   // Toast ids by thread key, so hiding or opening a thread, or removing its environment, closes them.
   const openToasts = new Map<string, Array<ToastId>>();
@@ -103,11 +168,17 @@ export function startThreadNotifications(
       environmentId?: EnvironmentId;
       threadId?: ThreadId;
     };
-  const closeOpenedThreadToasts = () => {
+  const clearOpenedThread = () => {
     const { environmentId, threadId } = activeThread();
     if (environmentId === undefined || threadId === undefined) return;
     const opened = threadKey({ environmentId, threadId });
     closeToasts((key) => key === opened);
+    closeOpenNotification(opened);
+    markThreadRead(opened);
+  };
+  const handleWindowFocus = () => {
+    closeOpenNotifications();
+    clearOpenedThread();
   };
   // A notification shown before the tag filter turned on must not stay on screen. While hiding,
   // one whose thread left the live list (archived) cannot be judged, so it closes too.
@@ -118,18 +189,24 @@ export function startThreadNotifications(
       : null;
     const shouldClose = (key: string) => hidden.has(key) || (live !== null && !live.has(key));
     closeToasts(shouldClose);
-    const count = pending.size;
-    for (const [tag, entry] of pending) {
-      if (!shouldClose(threadKey(entry))) continue;
-      entry.notification.close();
-      pending.delete(tag);
+    closeOpenNotifications(shouldClose);
+    const count = unreadThreads.size;
+    for (const key of unreadThreads.keys()) {
+      if (shouldClose(key)) unreadThreads.delete(key);
     }
-    if (count !== pending.size) setNotificationBadge(pending.size);
+    if (count !== unreadThreads.size) syncBadge();
   };
-  const clearPending = () => {
-    for (const { notification } of pending.values()) notification.close();
-    pending.clear();
-    setNotificationBadge(0);
+
+  const projectTitleForThread = (
+    environmentId: EnvironmentId,
+    projectId: string,
+  ): string | null => {
+    const shell = registry.get(environmentShell.stateValueAtom(environmentId));
+    if (shell?.status !== "live" || Option.isNone(shell.snapshot)) return null;
+    const projects = shell.snapshot.value.projects;
+    if (!Array.isArray(projects)) return null;
+    const title = projects.find((project) => project.id === projectId)?.title?.trim();
+    return title ? title : null;
   };
 
   const present = (
@@ -138,15 +215,19 @@ export function startThreadNotifications(
     kind: ThreadNotificationKind,
   ) => {
     const { thread, status } = state;
-    if (
-      registry
-        .get(environmentThreadShells.hiddenThreadKeysAtom)
-        .has(threadKey({ environmentId, threadId: thread.id }))
-    )
-      return;
-    const { notificationMode: mode, inAppNotificationsEnabled } = getClientSettings();
+    const key = threadKey({ environmentId, threadId: thread.id });
+    if (registry.get(environmentThreadShells.hiddenThreadKeysAtom).has(key)) return;
+    const {
+      notificationMode: mode,
+      inAppNotificationsEnabled,
+      notificationOnlyWhenNeeded,
+    } = getClientSettings();
+    if (notificationOnlyWhenNeeded && kind === "completion") return;
     const active = activeThread();
-    const title =
+    const isFocused = document.visibilityState === "visible" && document.hasFocus();
+    const isViewingThread =
+      isFocused && active.environmentId === environmentId && active.threadId === thread.id;
+    const baseTitle =
       kind === "completion"
         ? m(msg("Thread completed"))
         : status === "approval"
@@ -158,20 +239,19 @@ export function startThreadNotifications(
               : status === "request"
                 ? m(msg("Guest request"))
                 : m(msg("Input needed"));
+    const projectTitle = projectTitleForThread(environmentId, thread.projectId);
+    const title = projectTitle ? `${baseTitle} · ${projectTitle}` : baseTitle;
     if (hasNotificationSound(mode)) {
       void playNotificationSound(kind, () =>
         hasNotificationSound(getClientSettings().notificationMode),
       );
     }
-    if (
-      inAppNotificationsEnabled &&
-      document.visibilityState === "visible" &&
-      document.hasFocus() &&
-      (active.environmentId !== environmentId || active.threadId !== thread.id)
-    ) {
-      const toastKey = threadKey({ environmentId, threadId: thread.id });
+    if (hasNotificationBadge(mode) && !isViewingThread) {
+      markThreadUnread(environmentId, thread.id);
+    }
+    if (inAppNotificationsEnabled && isFocused && !isViewingThread) {
       const toastId: ToastId = toastManager.add({
-        onRemove: (): void => forgetToast(toastKey, toastId),
+        onRemove: (): void => forgetToast(key, toastId),
         type: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
         title,
         description: thread.title,
@@ -194,6 +274,7 @@ export function startThreadNotifications(
           children: m(msg("Open thread")),
           onClick: () => {
             toastManager.close(toastId);
+            markThreadRead(key);
             void router.navigate({
               to: "/$environmentId/$threadId",
               params: { environmentId, threadId: thread.id },
@@ -201,12 +282,12 @@ export function startThreadNotifications(
           },
         },
       });
-      openToasts.set(toastKey, [...(openToasts.get(toastKey) ?? []), toastId]);
+      openToasts.set(key, [...(openToasts.get(key) ?? []), toastId]);
       return;
     }
     if (
       !hasDesktopNotifications(mode) ||
-      (document.visibilityState === "visible" && document.hasFocus()) ||
+      isFocused ||
       typeof Notification === "undefined" ||
       Notification.permission !== "granted"
     )
@@ -220,12 +301,11 @@ export function startThreadNotifications(
         // trackNotification closes the thread's previous one instead.
         tag: windows ? `${tag}-${(notificationSequence += 1)}` : tag,
         silent: true,
-        // Windows drops clicks after a toast moves into Notification Center.
-        requireInteraction: kind === "completion" && windows,
       });
       trackNotification(environmentId, thread.id, notification);
       notification.addEventListener("click", () => {
-        notification.close();
+        closeOpenNotification(key);
+        markThreadRead(key);
         window.focus();
         void window.desktopBridge?.revealWindow().catch(() => undefined);
         void router.navigate({
@@ -305,6 +385,11 @@ export function startThreadNotifications(
       };
       next.set(thread.id, state);
       changed.push([prior, state]);
+      if (thread.archivedAt !== null || rawThread.settledOverride === "settled") {
+        const key = threadKey({ environmentId, threadId: thread.id });
+        closeOpenNotification(key);
+        markThreadRead(key);
+      }
     }
     entry.reconnecting = false;
     entry.previous = next;
@@ -384,15 +469,61 @@ export function startThreadNotifications(
 
   const pruneRemovedEnvironments = () => {
     const activeIds = new Set(registry.get(environmentSummaries.environmentIdsAtom));
-    closeToasts((key) => !activeIds.has(parseThreadKey(key).environmentId));
-    const count = pending.size;
-    for (const [tag, entry] of pending) {
-      if (activeIds.has(entry.environmentId)) continue;
-      entry.notification.close();
-      pending.delete(tag);
+    const isRemoved = (key: string) => !activeIds.has(parseThreadKey(key).environmentId);
+    closeToasts(isRemoved);
+    closeOpenNotifications(isRemoved);
+    const count = unreadThreads.size;
+    for (const key of unreadThreads.keys()) {
+      if (isRemoved(key)) unreadThreads.delete(key);
     }
-    if (count !== pending.size) setNotificationBadge(pending.size);
+    if (count !== unreadThreads.size) syncBadge();
   };
+
+  let disposed = false;
+  const reportDesktopPresence = (activeOverride?: boolean) => {
+    if (disposed || typeof fetch !== "function") return;
+    const active =
+      activeOverride ?? (document.visibilityState === "visible" && document.hasFocus());
+    const muteMobileWhenActive =
+      getClientSettings().muteMobileNotificationsWhileDesktopActive !== false;
+    const body = JSON.stringify({ active, muteMobileWhenActive });
+    for (const environmentId of registry.get(environmentSummaries.environmentIdsAtom)) {
+      const connection = readPreparedConnection(environmentId);
+      if (!connection?.httpBaseUrl || connection.httpAuthorization?._tag === "Dpop") continue;
+      let url: string;
+      try {
+        url = new URL(FORK_ANDROID_NOTIFICATIONS_PRESENCE_PATH, connection.httpBaseUrl).href;
+      } catch {
+        continue;
+      }
+      const bearer =
+        connection.httpAuthorization?._tag === "Bearer" ? connection.httpAuthorization.token : null;
+      void fetch(url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
+        },
+        ...(bearer ? {} : { credentials: "include" }),
+        body,
+        keepalive: true,
+      }).catch(() => undefined);
+    }
+  };
+
+  const onPresenceFocus = () => reportDesktopPresence(true);
+  const onPresenceBlur = () => reportDesktopPresence(false);
+  const onPresenceVisibility = () => reportDesktopPresence();
+  const onPresenceUnload = () => reportDesktopPresence(false);
+  const presenceHeartbeat = setInterval(() => {
+    if (document.visibilityState === "visible" && document.hasFocus()) {
+      reportDesktopPresence(true);
+    }
+  }, DESKTOP_PRESENCE_HEARTBEAT_MS);
+  window.addEventListener("focus", onPresenceFocus);
+  window.addEventListener("blur", onPresenceBlur);
+  window.addEventListener("beforeunload", onPresenceUnload);
+  document.addEventListener("visibilitychange", onPresenceVisibility);
 
   // Listeners that only exist for some notification modes, rebuilt when the mode changes.
   let appliedMode: ClientSettings["notificationMode"] | null = null;
@@ -402,15 +533,15 @@ export function startThreadNotifications(
     if (nextMode === appliedMode) return;
     appliedMode = nextMode;
     stopModeListeners();
-    clearPending();
+    if (!hasDesktopNotifications(nextMode)) closeOpenNotifications();
+    if (!hasNotificationBadge(nextMode)) clearUnread();
     const stops: Array<() => void> = [];
-    if (hasDesktopNotifications(nextMode)) {
-      const unsubscribeBadgeClear = window.desktopBridge?.onNotificationBadgeClear(clearPending);
-      window.addEventListener("focus", clearPending);
+    if (hasNotificationBadge(nextMode)) {
+      const unsubscribeBadgeClear = window.desktopBridge?.onNotificationBadgeClear?.(clearUnread);
+      window.addEventListener("focus", handleWindowFocus);
       stops.push(() => {
         unsubscribeBadgeClear?.();
-        window.removeEventListener("focus", clearPending);
-        clearPending();
+        window.removeEventListener("focus", handleWindowFocus);
       });
     }
     if (hasNotificationSound(nextMode)) {
@@ -431,6 +562,7 @@ export function startThreadNotifications(
   const onSettings = () => {
     applyMode();
     syncEnvironments();
+    reportDesktopPresence();
   };
   const unsubscribeSettings = subscribeClientSettings(onSettings);
   const unsubscribeEnvironmentIds = registry.subscribe(
@@ -438,6 +570,7 @@ export function startThreadNotifications(
     () => {
       pruneRemovedEnvironments();
       syncEnvironments();
+      reportDesktopPresence();
     },
   );
   const unsubscribeHidden = [
@@ -445,10 +578,17 @@ export function startThreadNotifications(
     registry.subscribe(environmentThreadShells.anyEnvironmentHidingAtom, closeHiddenPending),
     registry.subscribe(environmentThreadShells.threadRefsAtom, closeHiddenPending),
   ];
-  const unsubscribeRoute = router.subscribe("onResolved", closeOpenedThreadToasts);
+  const unsubscribeRoute = router.subscribe("onResolved", clearOpenedThread);
   onSettings();
 
   return () => {
+    reportDesktopPresence(false);
+    disposed = true;
+    clearInterval(presenceHeartbeat);
+    window.removeEventListener("focus", onPresenceFocus);
+    window.removeEventListener("blur", onPresenceBlur);
+    window.removeEventListener("beforeunload", onPresenceUnload);
+    document.removeEventListener("visibilitychange", onPresenceVisibility);
     unsubscribeSettings();
     unsubscribeEnvironmentIds();
     for (const unsubscribe of unsubscribeHidden) unsubscribe();
@@ -456,6 +596,8 @@ export function startThreadNotifications(
     for (const entry of watched.values()) entry.unsubscribe();
     watched.clear();
     stopModeListeners();
+    closeOpenNotifications();
+    clearUnread();
     closeToasts(() => true);
   };
 }

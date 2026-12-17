@@ -60,6 +60,30 @@ function base64Url(bytes: Uint8Array) {
     .replace(/=+$/, "");
 }
 
+const MAX_NOTIFICATION_TITLE_LENGTH = 120;
+const MAX_NOTIFICATION_BODY_LENGTH = 200;
+export const DESKTOP_PRESENCE_TTL_MS = 120_000;
+
+export interface DesktopNotificationPresence {
+  readonly active: boolean;
+  readonly muteMobileWhenActive: boolean;
+  readonly updatedAtMs: number;
+}
+
+function truncateNotificationText(text: string, maxLength: number): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= maxLength) return trimmed;
+  return `${trimmed.slice(0, maxLength - 1).trimEnd()}…`;
+}
+
+export function isDesktopMutingMobileAlerts(
+  presence: DesktopNotificationPresence | null,
+  nowMs: number,
+): boolean {
+  if (presence === null || !presence.active || !presence.muteMobileWhenActive) return false;
+  return nowMs >= presence.updatedAtMs && nowMs - presence.updatedAtMs < DESKTOP_PRESENCE_TTL_MS;
+}
+
 export function forkAndroidAlert(
   state: RelayAgentActivityState | null,
   options?: { readonly notifyOnCompletion?: boolean | undefined },
@@ -68,20 +92,24 @@ export function forkAndroidAlert(
     case "waiting_for_approval":
     case "waiting_for_input":
     case "failed":
+    case "completed": {
+      if (state.phase === "completed" && options?.notifyOnCompletion === false) return null;
+      const projectTitle = state.projectTitle.trim();
+      const title = truncateNotificationText(
+        projectTitle ? `${state.headline} · ${projectTitle}` : state.headline,
+        MAX_NOTIFICATION_TITLE_LENGTH,
+      );
+      const body = truncateNotificationText(
+        state.threadTitle.trim() || state.headline,
+        MAX_NOTIFICATION_BODY_LENGTH,
+      );
       return {
-        title: "Harnessy",
-        body: state.headline,
+        title,
+        body,
         deepLink: state.deepLink,
         threadId: state.threadId,
       };
-    case "completed":
-      if (options?.notifyOnCompletion === false) return null;
-      return {
-        title: "Harnessy",
-        body: state.headline,
-        deepLink: state.deepLink,
-        threadId: state.threadId,
-      };
+    }
     default:
       return null;
   }
@@ -111,6 +139,10 @@ export class ForkAndroidNotifications extends Context.Service<
         readonly notifyOnCompletion?: boolean | undefined;
       },
     ) => Effect.Effect<void, ForkAndroidNotificationError>;
+    readonly setDesktopPresence: (update: {
+      readonly active: boolean;
+      readonly muteMobileWhenActive: boolean;
+    }) => Effect.Effect<void>;
     readonly deliver: (state: RelayAgentActivityState | null) => Effect.Effect<void>;
   }
 >()("t3/relay/ForkAndroidNotifications") {}
@@ -127,6 +159,7 @@ const make = Effect.gen(function* () {
   let registrations = Option.flatMap(stored, (bytes) =>
     decodeRegistrations(decode.decode(bytes)),
   ).pipe(Option.getOrElse(() => []));
+  let desktopPresence: DesktopNotificationPresence | null = null;
   const lock = yield* Semaphore.make(1);
   const allowedSessions = (current: AuthSessionId) =>
     auth
@@ -243,11 +276,24 @@ const make = Effect.gen(function* () {
   });
   const [accessToken, invalidate] = yield* Effect.cachedInvalidateWithTTL(authorize, "50 minutes");
 
+  const setDesktopPresence = Effect.fn("ForkAndroidNotifications.setDesktopPresence")(
+    function* (update: { readonly active: boolean; readonly muteMobileWhenActive: boolean }) {
+      const nowMs = (yield* DateTime.now).epochMilliseconds;
+      desktopPresence = {
+        active: update.active,
+        muteMobileWhenActive: update.muteMobileWhenActive,
+        updatedAtMs: nowMs,
+      };
+    },
+  );
+
   const deliver = Effect.fn("ForkAndroidNotifications.deliver")(
     function* (state: RelayAgentActivityState | null) {
       const alert = forkAndroidAlert(state);
       const first = registrations[0];
       if (!alert || Option.isNone(account) || !first) return;
+      const nowMs = (yield* DateTime.now).epochMilliseconds;
+      if (isDesktopMutingMobileAlerts(desktopPresence, nowMs)) return;
       const url = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(account.value.project_id)}/messages:send`;
       const allowed = yield* allowedSessions(first.sessionId);
       const tokens = new Set(
@@ -323,6 +369,7 @@ const make = Effect.gen(function* () {
       };
     },
     set,
+    setDesktopPresence,
     deliver,
   });
 });

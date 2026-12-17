@@ -42,58 +42,57 @@ beforeEach(() => {
   native.listeners.clear();
 });
 
-it.effect("validates IPC and clears on native focus, quit, and disposal", () =>
-  Effect.gen(function* () {
-    const handlers = new Map<string, DesktopIpc.DesktopIpcHandleListener>();
-    yield* Effect.scoped(
-      Effect.gen(function* () {
-        yield* installNotificationBadge();
-        const handler = handlers.get("desktop:set-notification-badge")!;
-        const event = { sender: { id: 1 } };
-        for (const invalid of [
-          { ...badge, count: -1 },
-          { ...badge, count: 0.5 },
-          { ...badge, count: Infinity },
-          { ...badge, image: "https://example.com/icon.png" },
-          { ...badge, image: `data:image/png;base64,${"a".repeat(16_384)}` },
-        ]) {
-          yield* Effect.promise(() => expect(handler(event, invalid)).rejects.toBeDefined());
-        }
-        expect(native.setBadgeCount).not.toHaveBeenCalled();
-        yield* Effect.promise(() => Promise.resolve(handler(event, badge)));
-        expect(native.setBadgeCount).toHaveBeenLastCalledWith(2);
-        native.listeners.get("browser-window-focus")!();
-        expect(native.setBadgeCount).toHaveBeenLastCalledWith(0);
-        expect(native.webContents.send).toHaveBeenCalledWith("desktop:set-notification-badge");
-        native.getFocusedWindow.mockReturnValue({});
-        yield* Effect.promise(() => Promise.resolve(handler(event, badge)));
-        expect(native.setBadgeCount).toHaveBeenLastCalledWith(0);
-        expect(native.webContents.send).toHaveBeenCalledTimes(2);
-        yield* Effect.promise(() => Promise.resolve(handler(event, { count: 0, image: null })));
-        expect(native.webContents.send).toHaveBeenCalledTimes(2);
-        native.getFocusedWindow.mockReturnValue(null);
-        yield* Effect.promise(() => Promise.resolve(handler(event, badge)));
-        native.listeners.get("before-quit")!();
-        expect(native.setBadgeCount).toHaveBeenLastCalledWith(0);
-      }),
-    ).pipe(
-      Effect.provideService(HostProcess.Platform, "linux"),
-      Effect.provide([
-        ElectronApp.layer,
-        DesktopIpc.layerTest({
-          handle: (channel, handler) => {
-            handlers.set(channel, handler);
-          },
-          removeHandler: (channel) => {
-            handlers.delete(channel);
-          },
-          on: vi.fn(),
-          removeAllListeners: vi.fn(),
+it.effect(
+  "validates IPC, preserves unread count across focus, and clears on quit and disposal",
+  () =>
+    Effect.gen(function* () {
+      const handlers = new Map<string, DesktopIpc.DesktopIpcHandleListener>();
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* installNotificationBadge();
+          const handler = handlers.get("desktop:set-notification-badge")!;
+          const event = { sender: { id: 1 } };
+          for (const invalid of [
+            { ...badge, count: -1 },
+            { ...badge, count: 0.5 },
+            { ...badge, count: Infinity },
+            { ...badge, image: "https://example.com/icon.png" },
+            { ...badge, image: `data:image/png;base64,${"a".repeat(16_384)}` },
+          ]) {
+            yield* Effect.promise(() => expect(handler(event, invalid)).rejects.toBeDefined());
+          }
+          expect(native.setBadgeCount).not.toHaveBeenCalled();
+          yield* Effect.promise(() => Promise.resolve(handler(event, badge)));
+          expect(native.setBadgeCount).toHaveBeenLastCalledWith(2);
+          native.getFocusedWindow.mockReturnValue({});
+          yield* Effect.promise(() => Promise.resolve(handler(event, badge)));
+          expect(native.setBadgeCount).toHaveBeenLastCalledWith(2);
+          yield* Effect.promise(() => Promise.resolve(handler(event, { count: 0, image: null })));
+          expect(native.setBadgeCount).toHaveBeenLastCalledWith(0);
+          native.getFocusedWindow.mockReturnValue(null);
+          yield* Effect.promise(() => Promise.resolve(handler(event, badge)));
+          expect(native.setBadgeCount).toHaveBeenLastCalledWith(2);
+          native.listeners.get("before-quit")!();
+          expect(native.setBadgeCount).toHaveBeenLastCalledWith(0);
         }),
-      ]),
-    );
-    expect(native.setBadgeCount).toHaveBeenLastCalledWith(0);
-    expect(native.listeners.size).toBe(0);
-    expect(handlers.size).toBe(0);
-  }),
+      ).pipe(
+        Effect.provideService(HostProcess.Platform, "linux"),
+        Effect.provide([
+          ElectronApp.layer,
+          DesktopIpc.layerTest({
+            handle: (channel, handler) => {
+              handlers.set(channel, handler);
+            },
+            removeHandler: (channel) => {
+              handlers.delete(channel);
+            },
+            on: vi.fn(),
+            removeAllListeners: vi.fn(),
+          }),
+        ]),
+      );
+      expect(native.setBadgeCount).toHaveBeenLastCalledWith(0);
+      expect(native.listeners.size).toBe(0);
+      expect(handlers.size).toBe(0);
+    }),
 );
