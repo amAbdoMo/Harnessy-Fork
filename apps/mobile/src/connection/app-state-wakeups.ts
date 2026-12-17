@@ -1,6 +1,8 @@
 import type { Wakeups } from "@t3tools/client-runtime/connection";
 
-const MOBILE_LONG_BACKGROUND_AFTER_MS = 10_000;
+// Keep normal app switches on the gentle probe path; the server sends heartbeats every 20 s
+// and reverse proxies hold idle sockets open for ~60 s.
+const MOBILE_LONG_BACKGROUND_AFTER_MS = 60_000;
 
 export type MobileApplicationActiveWakeup = Extract<
   Wakeups.ConnectionWakeup,

@@ -22,8 +22,11 @@ export function resetsRetryBackoff(reason: ConnectionWakeup): boolean {
   return isApplicationActiveWakeup(reason) || reason === "network-changed";
 }
 
+// A brief mobile app switch probes the live socket instead of tearing down and re-syncing
+// healthy shell and thread subscriptions; a dead socket is replaced by the supervisor, which
+// resubscribes automatically on the new session.
 export function shouldResubscribeAfterWakeup(reason: ConnectionWakeup): boolean {
-  return isApplicationActiveWakeup(reason);
+  return reason === "application-active" || reason === "application-active-long";
 }
 
 // A brief app switch (the mobile probe) does not justify listing the whole account again.

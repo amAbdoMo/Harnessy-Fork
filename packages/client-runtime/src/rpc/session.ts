@@ -77,6 +77,7 @@ export interface RpcSessionOptions {
   readonly providerCatalogDigests?: boolean;
   readonly providerStatusDeltas?: boolean;
   readonly pingInterval?: Duration.Input;
+  readonly pingTimeout?: Duration.Input;
 }
 
 export class RpcSessionFactory extends Context.Service<
@@ -146,7 +147,6 @@ function serverConfigReplayEvents(
 }
 
 const isSocketErrorReason = Schema.is(Socket.SocketErrorReason);
-const PING_TIMEOUT_SECONDS = Duration.toSeconds(PING_TIMEOUT);
 
 function mapSessionRpcError(
   error: InitialConfigError | ProbeError | ServerConfigSubscriptionError | ConnectionAttemptError,
@@ -193,6 +193,8 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
   options: RpcSessionOptions = {},
 ) {
   const webSocketConstructor = yield* Socket.WebSocketConstructor;
+  const pingTimeout = options.pingTimeout ?? PING_TIMEOUT;
+  const pingTimeoutSeconds = Math.max(1, Math.round(Duration.toSeconds(pingTimeout)));
   const serverConfigInput: ServerConfigSubscriptionInput = {
     ...(options.environmentThemes === true ? { environmentThemes: true } : {}),
     ...(options.usageLimitSources === true ? { usageLimitSources: true } : {}),
@@ -234,7 +236,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
             ? translatableDetail(
                 msg("{host} stopped responding for {seconds}s.", {
                   host: connection.label,
-                  seconds: String(PING_TIMEOUT_SECONDS),
+                  seconds: String(pingTimeoutSeconds),
                 }),
                 UNRESPONSIVE_HOST_HINT,
               )
@@ -278,7 +280,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
       RpcClient.Protocol,
       RpcClient.makeProtocolSocket({
         pingInterval: options.pingInterval,
-        pingTimeout: PING_TIMEOUT,
+        pingTimeout,
         retryTransientErrors: false,
         retryPolicy: Schedule.recurs(0),
         // RpcClient runs this before it fails the open requests.
