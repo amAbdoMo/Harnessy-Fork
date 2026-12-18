@@ -8,6 +8,7 @@ import {
   type Project,
   ProjectId,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   WorktreeMcpHandoffInput,
 } from "@t3tools/contracts";
@@ -124,17 +125,36 @@ interface HarnessOptions {
 const makeHarness = (options: HarnessOptions = {}) => {
   const thread = options.thread === undefined ? {} : options.thread;
   const scope = makeScope(options.capabilities ?? new Set(["preview", "worktree"]));
-  const dispatch = vi.fn((_: unknown) =>
+  const dispatch = vi.fn((command: unknown) =>
     (options.dispatchGate ?? Effect.void).pipe(
-      Effect.andThen(
-        options.dispatchInterrupts
-          ? (Effect.failCause(Cause.interrupt()) as never)
-          : options.dispatchDies
-            ? Effect.die(new Error("dispatch defect"))
-            : options.dispatchFails
-              ? (Effect.fail("simulated dispatch failure") as never)
-              : Effect.succeed({ sequence: 1, storedEvents: [] }),
-      ),
+      Effect.andThen(() => {
+        if (options.dispatchInterrupts) return Effect.failCause(Cause.interrupt()) as never;
+        if (options.dispatchDies) return Effect.die(new Error("dispatch defect"));
+        if (options.dispatchFails) return Effect.fail("simulated dispatch failure") as never;
+        const continuation =
+          typeof command === "object" &&
+          command !== null &&
+          "continuation" in command &&
+          typeof command.continuation === "object" &&
+          command.continuation !== null &&
+          "messageId" in command.continuation
+            ? (command.continuation as { readonly messageId: string })
+            : undefined;
+        return Effect.succeed({
+          sequence: 1,
+          storedEvents:
+            continuation === undefined
+              ? []
+              : [
+                  {
+                    event: {
+                      type: "run.created",
+                      payload: { userMessageId: continuation.messageId, status: "queued" },
+                    },
+                  },
+                ],
+        } as never);
+      }),
     ),
   );
   const listLocalBranchNames = vi.fn((_: string) =>
@@ -371,10 +391,11 @@ const resolveService = (harness: ReturnType<typeof makeHarness>) =>
 const runHandoff = (
   harness: ReturnType<typeof makeHarness>,
   input: Parameters<WorktreeMcpService.WorktreeMcpService["Service"]["handoff"]>[1],
+  activeRunId: RunId | null = null,
 ) =>
   Effect.gen(function* () {
     const service = yield* WorktreeMcpService.WorktreeMcpService;
-    return yield* service.handoff(harness.scope, input);
+    return yield* service.handoff(harness.scope, input, activeRunId);
   }).pipe(Effect.provide(harness.layer));
 
 const runStatus = (harness: ReturnType<typeof makeHarness>) =>
@@ -401,6 +422,22 @@ describe("t3_worktree_handoff", () => {
           type: "thread.metadata.update",
           worktreePath: "/worktrees/project/feature/continue",
           continuation: expect.objectContaining({ text: "Keep going." }),
+        }),
+      );
+    });
+  });
+
+  it.effect("resumes the active run automatically when continuationPrompt is omitted", () => {
+    const harness = makeHarness();
+    const activeRunId = RunId.make("run:active");
+    return Effect.gen(function* () {
+      const result = yield* runHandoff(harness, { branch: "feature/auto-resume" }, activeRunId);
+      expect(result.continuation).toEqual({ status: "scheduled", delivery: "queued" });
+      expect(harness.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "thread.metadata.update",
+          worktreePath: "/worktrees/project/feature/auto-resume",
+          continuation: expect.objectContaining({ resumeRunId: activeRunId }),
         }),
       );
     });
@@ -643,11 +680,11 @@ describe("t3_worktree_handoff", () => {
       const service = yield* resolveService(harness);
 
       const first = yield* Effect.exit(
-        service.handoff(harness.scope, { branch: "feature/guard-1" }),
+        service.handoff(harness.scope, { branch: "feature/guard-1" }, null),
       );
       expectTypedFailure(first, { _tag: "WorktreeMcpFailure", code: "already_in_worktree" });
       const second = yield* Effect.exit(
-        service.handoff(harness.scope, { branch: "feature/guard-2" }),
+        service.handoff(harness.scope, { branch: "feature/guard-2" }, null),
       );
       expectTypedFailure(second, { _tag: "WorktreeMcpFailure", code: "already_in_worktree" });
     });
@@ -661,12 +698,12 @@ describe("t3_worktree_handoff", () => {
       const service = yield* resolveService(harness);
 
       const first = yield* Effect.forkChild(
-        Effect.exit(service.handoff(harness.scope, { branch: "feature/race-1" })),
+        Effect.exit(service.handoff(harness.scope, { branch: "feature/race-1" }, null)),
       );
       yield* Effect.yieldNow;
 
       const second = yield* Effect.exit(
-        service.handoff(harness.scope, { branch: "feature/race-2" }),
+        service.handoff(harness.scope, { branch: "feature/race-2" }, null),
       );
       expectTypedFailure(second, { _tag: "WorktreeMcpFailure", code: "handoff_in_progress" });
 
