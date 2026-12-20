@@ -744,6 +744,14 @@ export interface ProjectionStoreV2Shape {
     > & { readonly hasConversation: boolean },
     ProjectionStoreV2Error
   >;
+  readonly getNodeErrorItems: (
+    threadId: ThreadId,
+    runId: RunId,
+    nodeId: NodeId | null,
+  ) => Effect.Effect<
+    ReadonlyArray<Extract<OrchestrationV2TurnItem, { readonly type: "error" }>>,
+    ProjectionStoreV2Error
+  >;
   readonly getTurnStartHistory: (
     threadId: ThreadId,
     runIds?: ReadonlyArray<RunId>,
@@ -5718,6 +5726,24 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ),
         );
 
+    const getNodeErrorItems: ProjectionStoreV2Shape["getNodeErrorItems"] = Effect.fn(
+      "ProjectionStore.getNodeErrorItems",
+    )(
+      function* (threadId, runId, nodeId) {
+        const rows = yield* sql<PayloadRow>`
+          SELECT payload_json FROM orchestration_v2_projection_turn_items
+            INDEXED BY orchestration_v2_projection_turn_items_thread_run_idx
+          WHERE thread_id = ${threadId} AND type = 'error'
+            AND run_id = ${runId} AND node_id IS ${nodeId}
+          ORDER BY ordinal ASC, turn_item_id ASC
+        `;
+        const items = yield* decodeRows(decodeTurnItemPayload, threadId)(rows);
+        return items.filter((item) => item.type === "error");
+      },
+      (effect, threadId, _runId, _nodeId) =>
+        effect.pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause }))),
+    );
+
     const getTurnStartHistory: ProjectionStoreV2Shape["getTurnStartHistory"] = Effect.fn(
       "ProjectionStore.getTurnStartHistory",
     )(
@@ -10194,6 +10220,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getOpenRemoteDelegatedTasks: getOpenRemoteDelegatedTasks.pipe(NodeSqliteClient.readOnly),
       getThreadProjection: readOnReader(getThreadProjection),
       getTurnStartContext: readOnReader(getTurnStartContext),
+      getNodeErrorItems: readOnReader(getNodeErrorItems),
       getTurnStartHistory: readOnReader(getTurnStartHistory),
       getRuntimeRecoveryProjection: readOnReader(getRuntimeRecoveryProjection),
       getRunningTurnContext: readOnReader(getRunningTurnContext),

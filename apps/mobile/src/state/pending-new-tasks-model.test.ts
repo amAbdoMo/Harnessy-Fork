@@ -159,13 +159,18 @@ describe("buildPendingNewTasks", () => {
       text,
       attachments,
     });
+    const saved = { ...draft(), text: "", attachments: [file("saved")] };
+    const other = {
+      ...draft(),
+      project: { ...draft().project!, projectId: ProjectId.make("project-2") },
+    };
     const tasks = buildPendingNewTasks({
       queuedMessages: [
         offline("one", "", [file("a")]),
         offline("two", "", [file("a"), file("b")]),
         offline("text", "Fix the build", [file("a"), file("b")]),
       ],
-      drafts: {},
+      drafts: { "new-task:saved": saved, "new-task:other": other },
       sendGate: {
         connectedEnvironmentIds: new Set(),
         operableEnvironmentIds: new Set(),
@@ -174,7 +179,15 @@ describe("buildPendingNewTasks", () => {
       },
     });
 
-    expect(new Map(tasks.map((task) => [task.key, task.title]))).toEqual(
+    expect(tasks.find((task) => task.key === "draft-task:new-task:saved")).toMatchObject({
+      draftKey: "new-task:saved",
+      projectId: "project-1",
+      environmentId: "env-1",
+      draft: saved,
+    });
+    expect(
+      new Map(tasks.filter((task) => task.kind !== "draft").map((task) => [task.key, task.title])),
+    ).toEqual(
       new Map([
         ["pending-task:one", "1 attachment"],
         ["pending-task:two", "2 attachments"],

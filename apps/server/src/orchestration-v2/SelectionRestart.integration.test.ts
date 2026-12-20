@@ -445,8 +445,8 @@ it.live("retries a failed selection restart session open before completing", () 
 );
 
 // regression: #22971 an exclusive session closes on detach; that failed the run and held the queue
-it.live.each(["pooled", "exclusive"] as const)(
-  "a workspace handoff on a %s session completes its run and starts the queued continuation",
+it.live.each(["pooled", "exclusive", "automatic", "stopped"] as const)(
+  "a workspace handoff respects the continuation and Stop state (%s)",
   (mode) =>
     Effect.gen(function* () {
       const cwd = yield* checkpointWorkspace(`workspace-handoff-${mode}`);
@@ -461,13 +461,13 @@ it.live.each(["pooled", "exclusive"] as const)(
       });
       const base = makeRestartAdapter(
         state,
-        mode === "pooled" ? pooledCapabilities : exclusiveCapabilities,
+        mode !== "exclusive" ? pooledCapabilities : exclusiveCapabilities,
       );
       const handoffToolId = TurnItemId.make(`turn-item:workspace-handoff:${mode}:tool`);
       // A session that closes on detach is never asked to interrupt: Claude's cannot answer.
       // Its turn is inside the handoff's own tool call, which the closed session never ends.
       const adapter: ProviderAdapter.ProviderAdapterV2["Service"] =
-        mode === "pooled"
+        mode !== "exclusive"
           ? base
           : {
               ...base,
@@ -597,6 +597,16 @@ it.live.each(["pooled", "exclusive"] as const)(
             Stream.runDrain,
             Effect.forkScoped,
           );
+        const runId = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!.id;
+        if (mode === "stopped") {
+          yield* orchestrator.dispatch({
+            type: "run.interrupt",
+            commandId: CommandId.make("command:workspace-handoff:stop"),
+            threadId,
+            runId,
+          });
+          yield* worker.drain();
+        }
         // What t3_worktree_handoff dispatches while the calling turn is still running.
         const bound = yield* orchestrator.dispatch({
           type: "thread.metadata.update",
@@ -606,9 +616,16 @@ it.live.each(["pooled", "exclusive"] as const)(
           worktreePath: handoffCwd,
           continuation: {
             messageId: MessageId.make("message:workspace-handoff:continuation"),
-            text: "continue in the worktree",
+            ...(mode === "automatic" || mode === "stopped"
+              ? { resumeRunId: runId }
+              : { text: "continue in the worktree" }),
           },
         });
+        if (mode === "stopped") {
+          assert.isFalse(bound.storedEvents.some(({ event }) => event.type === "run.created"));
+          yield* worker.drain();
+          return yield* orchestrator.getThreadProjection(threadId);
+        }
         // The detach can settle the run at once, so its follow-up must exist in the same commit.
         assert.deepEqual(
           bound.storedEvents.flatMap(({ event }) =>
@@ -630,6 +647,11 @@ it.live.each(["pooled", "exclusive"] as const)(
       );
 
       assert.equal(projection.thread.worktreePath, handoffCwd);
+      if (mode === "stopped") {
+        assert.lengthOf(projection.runs, 1);
+        assert.lengthOf((yield* Ref.get(state)).started, 1);
+        return;
+      }
       assert.equal(projection.runs[0]?.status, "completed");
       assert.isNotNull(projection.runs[0]?.checkpointId ?? null);
       assert.isFalse(

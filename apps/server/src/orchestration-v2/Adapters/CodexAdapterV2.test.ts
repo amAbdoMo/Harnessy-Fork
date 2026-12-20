@@ -1915,6 +1915,54 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       };
     });
 
+  it.effect("sends the restart continuation prompt to Codex without an active goal", () =>
+    Effect.gen(function* () {
+      const prompt = "Continue where you left off.";
+      const nativeThreadId = "restart-thread";
+      const nativeTurnId = "restart-turn";
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario: "restart-continuation",
+          entries: [
+            ...codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt }),
+            {
+              type: "emit_inbound",
+              label: "turn/completed",
+              frame: {
+                method: "turn/completed",
+                params: {
+                  threadId: nativeThreadId,
+                  turn: makeCodexReplayTurn({ id: nativeTurnId, status: "completed" }),
+                },
+              },
+            },
+          ],
+        }),
+      );
+      yield* harness.runtime.startTurn({
+        ...makeCodexTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("restart-attempt"),
+          text: prompt,
+        }),
+        restartContinuationOfRunId: RunId.make("before-restart"),
+      });
+      yield* harness.firstTerminal;
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   it.effect.each([
     { serverName: "t3-code", asked: true, expected: { own: true } },
     { serverName: "t3-code-direct", asked: true, expected: { own: true } },

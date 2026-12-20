@@ -21,6 +21,7 @@ import {
   renderBootServiceUnit,
 } from "./cloud/bootService.ts";
 import {
+  backupDatabaseOnce,
   databaseBackupBlocker,
   Launcher,
   main,
@@ -2108,6 +2109,57 @@ setInterval(() => {}, 1_000);
       assert.isUndefined(blocker);
       assert.isFalse(yield* fs.exists(orphan));
       assert.isTrue(yield* fs.exists(path.join(completed, "database")));
+    }),
+  );
+
+  it.effect("keeps WAL commits in the pre-update backup across a checkpoint", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-service-backup-bystander-" });
+      const dbPath = path.join(root, "userdata", "state.sqlite");
+      yield* fs.makeDirectory(path.dirname(dbPath), { recursive: true });
+
+      // A server stopped with its latest commits only in the WAL.
+      const server = new NodeSqlite.DatabaseSync(dbPath);
+      server.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;");
+      server.exec(
+        "CREATE TABLE events (payload TEXT); INSERT INTO events VALUES ('checkpointed');",
+      );
+      server.exec("PRAGMA wal_checkpoint(TRUNCATE); INSERT INTO events VALUES ('only in WAL');");
+      for (const suffix of ["", "-wal", "-shm"]) {
+        yield* fs.copyFile(`${dbPath}${suffix}`, `${dbPath}${suffix}.left`);
+      }
+      server.close();
+      for (const suffix of ["", "-wal", "-shm"]) {
+        yield* fs.rename(`${dbPath}${suffix}.left`, `${dbPath}${suffix}`);
+      }
+
+      const destination = path.join(root, "runtime", "db-backup", "trial", "database");
+      const original = NodeFSP.copyFile;
+      const copy = vi.spyOn(NodeFSP, "copyFile").mockImplementation(async (src, dest, mode) => {
+        await original(src, dest, mode);
+        if (String(dest).endsWith("database")) {
+          using bystander = new NodeSqlite.DatabaseSync(dbPath);
+          bystander.prepare("PRAGMA wal_checkpoint(PASSIVE)").get();
+        }
+      });
+      try {
+        yield* Effect.promise(() =>
+          backupDatabaseOnce(root, { id: "trial", dbPath }, new AbortController().signal),
+        );
+      } finally {
+        copy.mockRestore();
+      }
+      assert.isFalse(yield* fs.exists(destination + "-shm"));
+      using restored = new NodeSqlite.DatabaseSync(destination);
+      assert.deepEqual(
+        restored
+          .prepare("SELECT payload FROM events ORDER BY rowid")
+          .all()
+          .map((row) => row.payload),
+        ["checkpointed", "only in WAL"],
+      );
     }),
   );
 
