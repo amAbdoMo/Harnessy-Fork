@@ -43,17 +43,21 @@ import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Input } from "../ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { SecretSourceSelect } from "../settings/SecretSourceInput";
+import { ComposerBanner } from "./ComposerBanner";
 import { WorkLogRow } from "./WorkLog";
 
 export function SecretRequestCard(props: {
   readonly environmentId: EnvironmentId;
   readonly item: SecretRequestItem;
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
+  readonly docked?: boolean;
 }) {
   const { item } = props;
+  const gt = useGT();
   const messages = useMessages();
   const display = secretRequestDisplay(item, props.visibility, messages);
   if (display.kind === "answered" || display.kind === "pending-elsewhere") {
@@ -75,7 +79,63 @@ export function SecretRequestCard(props: {
       />
     );
   }
+  if (props.docked) {
+    return (
+      <WorkLogRow
+        data-v2-item-type={item.type}
+        icon={<LockIcon className="size-3.5 text-warning" aria-hidden />}
+        label={
+          <>
+            {item.label} · {gt("Waiting for input")}
+          </>
+        }
+      />
+    );
+  }
   return <PendingSecretRequestForm environmentId={props.environmentId} item={item} />;
+}
+
+export function ComposerPendingSecretRequestPanel(props: {
+  readonly environmentId: EnvironmentId;
+  readonly item: SecretRequestItem;
+}) {
+  const gt = useGT();
+  const [collapsedId, setCollapsedId] = useState<string | null>(null);
+  const isCollapsed = collapsedId === props.item.id;
+  return (
+    <Collapsible
+      open={!isCollapsed}
+      onOpenChange={(open) => setCollapsedId(open ? null : props.item.id)}
+      data-pending-secret-dock="true"
+    >
+      <CollapsiblePanel>
+        <ComposerBanner.Scroll>
+          <ComposerBanner.Body className="px-3.5 pt-2.5 pb-2">
+            <PendingSecretRequestForm
+              key={props.item.id}
+              environmentId={props.environmentId}
+              item={props.item}
+              presentation="dock"
+            />
+          </ComposerBanner.Body>
+        </ComposerBanner.Scroll>
+      </CollapsiblePanel>
+      <CollapsibleTrigger
+        render={<ComposerBanner.Row render={<button type="button" />} />}
+        title={isCollapsed ? gt("Show secret request") : gt("Hide secret request")}
+        data-pending-secret-toggle={isCollapsed ? "collapsed" : "expanded"}
+        className="border-t border-border/40 px-3.5 py-1.5"
+      >
+        <ComposerBanner.Content>
+          <LockIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
+          <span className="min-w-0 truncate font-medium text-foreground">{props.item.label}</span>
+        </ComposerBanner.Content>
+        <ComposerBanner.Actions className="gap-0">
+          <ComposerBanner.ToggleIcon expanded={!isCollapsed} />
+        </ComposerBanner.Actions>
+      </CollapsibleTrigger>
+    </Collapsible>
+  );
 }
 
 const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
@@ -93,6 +153,7 @@ function useSecretRequestSources(environmentId: EnvironmentId) {
 function PendingSecretRequestForm(props: {
   readonly environmentId: EnvironmentId;
   readonly item: SecretRequestItem;
+  readonly presentation?: "inline" | "dock";
 }) {
   const { item } = props;
   const messages = useMessages();
@@ -188,7 +249,11 @@ function PendingSecretRequestForm(props: {
   return (
     <form
       data-v2-item-type={item.type}
-      className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4"
+      className={
+        props.presentation === "dock"
+          ? "flex min-w-0 flex-col gap-2.5"
+          : "flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4"
+      }
       onSubmit={onSubmit}
       autoComplete="off"
       // On click, not pointerdown: the mousedown that follows a pointerdown

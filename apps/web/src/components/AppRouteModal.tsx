@@ -3,6 +3,8 @@ import { T, useGT } from "gt-react";
 import { XIcon } from "lucide-react";
 import { useRouter } from "@tanstack/react-router";
 import {
+  createContext,
+  use,
   useEffect,
   useRef,
   useState,
@@ -21,18 +23,22 @@ import { DialogBackdrop } from "./ui/dialog";
 import { closeOpenPopups } from "./ui/open-popups";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
+const InlineAppRouteCloseContext = createContext<(() => void) | null>(null);
+
 /**
- * Large modal for the Settings and Usage routes. Esc, the close button, or a press on the
- * backdrop returns to the page that opened it. Keyboard guards that skip dialogs exempt
+ * Modal or inline workspace surface for Settings and Usage routes. Esc or the close button
+ * returns to the page that opened it. Keyboard guards that skip dialogs exempt
  * `[data-app-modal]`, because these pages own their shortcuts.
  */
 export function AppRouteModal({
   label,
   actionsRef,
+  presentation = "modal",
   children,
 }: {
   label: string;
   actionsRef?: RefObject<DialogPrimitive.Root.Actions | null>;
+  presentation?: "modal" | "inline";
   children: ReactNode;
 }) {
   const closeAppModal = useCloseAppModal();
@@ -71,6 +77,54 @@ export function AppRouteModal({
       }),
     [router],
   );
+
+  const closeInline = () => {
+    blurFocusedWithin(popupRef.current);
+    void closeAppModal();
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- handles Esc to leave inline Settings when no nested popup or dialog owns the key
+  useEffect(() => {
+    if (presentation !== "inline") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.repeat || event.defaultPrevented) return;
+      if (document.querySelector("[data-slot='dialog-popup'], [role='menu'], [role='listbox']")) {
+        return;
+      }
+      event.preventDefault();
+      blurFocusedWithin(popupRef.current);
+      void closeAppModal();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [presentation, closeAppModal]);
+
+  if (presentation === "inline") {
+    return (
+      <InlineAppRouteCloseContext value={closeInline}>
+        <div
+          ref={popupRef}
+          tabIndex={-1}
+          aria-label={label}
+          data-app-modal=""
+          data-app-route-inline=""
+          style={
+            {
+              "--app-modal-titlebar-height": `${nativeTitlebarHeight}px`,
+              "--app-modal-top-inset": `max(env(safe-area-inset-top), ${nativeTitlebarHeight}px)`,
+            } as CSSProperties
+          }
+          className="relative flex size-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background max-sm:pt-(--app-modal-top-inset) max-sm:pb-safe text-foreground outline-none [-webkit-app-region:no-drag]"
+        >
+          <div
+            aria-hidden
+            className="absolute inset-x-0 top-0 hidden h-(--app-modal-titlebar-height) [-webkit-app-region:drag] max-sm:block"
+          />
+          {children}
+          <GlobalVoiceInputIndicator />
+        </div>
+      </InlineAppRouteCloseContext>
+    );
+  }
 
   return (
     <DialogPrimitive.Root
@@ -170,13 +224,18 @@ function blurFocusedWithin(container: HTMLElement | null) {
 
 export function AppRouteModalClose() {
   const gt = useGT();
+  const inlineClose = use(InlineAppRouteCloseContext);
   return (
     <SharedTooltipTrigger
       render={
-        <DialogPrimitive.Close
-          aria-label={gt("Close")}
-          render={<Button size="icon-sm" variant="ghost" />}
-        />
+        inlineClose !== null ? (
+          <Button aria-label={gt("Close")} size="icon-sm" variant="ghost" onClick={inlineClose} />
+        ) : (
+          <DialogPrimitive.Close
+            aria-label={gt("Close")}
+            render={<Button size="icon-sm" variant="ghost" />}
+          />
+        )
       }
       label={
         <>

@@ -1,3 +1,4 @@
+import { CHATGPT_USAGE_LIMIT_CODE } from "@t3tools/shared/usageLimits";
 import { rewindToMessage } from "./chat/chatViewSend";
 import * as session from "../state/session";
 import {
@@ -28,6 +29,7 @@ import {
   recallCheckoutIsRepo,
   rememberCheckoutIsRepo,
   resolveThreadErrorBanner,
+  shouldSuppressDuplicateTimelineErrorBanner,
 } from "./ChatView.logic";
 import { ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
 import { deriveProviderInstanceEntries } from "../providerInstances";
@@ -1834,5 +1836,59 @@ describe("resolveThreadErrorBanner", () => {
     },
   ])("$name", ({ input, expected }) => {
     expect(resolveThreadErrorBanner(input)).toEqual(expected);
+  });
+});
+
+describe("shouldSuppressDuplicateTimelineErrorBanner", () => {
+  const errorItem = {
+    visibility: "local" as const,
+    item: {
+      id: "item-err-1",
+      type: "error" as const,
+      failure: { message: "stream disconnected before completion" },
+    },
+  } as unknown as Parameters<
+    typeof shouldSuppressDuplicateTimelineErrorBanner
+  >[0]["visibleTurnItems"][number];
+
+  it("suppresses the top banner when the same server runtime error is already rendered inline", () => {
+    expect(
+      shouldSuppressDuplicateTimelineErrorBanner({
+        visibleThreadError: "stream disconnected before completion",
+        isServerRuntimeError: true,
+        errorCode: null,
+        visibleTurnItems: [errorItem],
+      }),
+    ).toBe(true);
+  });
+
+  it("keeps the top banner for local errors or errors not rendered inline", () => {
+    expect(
+      shouldSuppressDuplicateTimelineErrorBanner({
+        visibleThreadError: "stream disconnected before completion",
+        isServerRuntimeError: false,
+        errorCode: null,
+        visibleTurnItems: [errorItem],
+      }),
+    ).toBe(false);
+    expect(
+      shouldSuppressDuplicateTimelineErrorBanner({
+        visibleThreadError: "Different error",
+        isServerRuntimeError: true,
+        errorCode: null,
+        visibleTurnItems: [errorItem],
+      }),
+    ).toBe(false);
+  });
+
+  it("keeps actionable ChatGPT usage limit banners", () => {
+    expect(
+      shouldSuppressDuplicateTimelineErrorBanner({
+        visibleThreadError: "stream disconnected before completion",
+        isServerRuntimeError: true,
+        errorCode: CHATGPT_USAGE_LIMIT_CODE,
+        visibleTurnItems: [errorItem],
+      }),
+    ).toBe(false);
   });
 });

@@ -3,6 +3,10 @@ import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
+import {
+  CHATGPT_USAGE_LIMIT_CODE,
+  CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
+} from "@t3tools/shared/usageLimits";
 import { type OrchestrationV2ProviderTurn, type RunAttemptId } from "@t3tools/contracts";
 import {
   deriveLatestThreadRun,
@@ -20,7 +24,11 @@ import type { SetStateAction } from "react";
 import { applyClaudePromptEffortPrefix, resolvePromptInjectedEffort } from "@t3tools/shared/model";
 import { getProviderModelCapabilities } from "../providerModels";
 import { sanitizeThreadErrorMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import type { EnvironmentThread, ThreadStructure } from "@t3tools/client-runtime/state/shell";
+import type {
+  EnvironmentThread,
+  ThreadStructure,
+  ThreadStructureVisibleTurnItem,
+} from "@t3tools/client-runtime/state/shell";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -1300,6 +1308,30 @@ export function resolveThreadErrorBanner(input: {
       source: input.runtimeErrorSource,
     },
   };
+}
+
+export function shouldSuppressDuplicateTimelineErrorBanner(input: {
+  readonly visibleThreadError: string | null;
+  readonly isServerRuntimeError: boolean;
+  readonly errorCode: string | null;
+  readonly visibleTurnItems: ReadonlyArray<ThreadStructureVisibleTurnItem>;
+  readonly hiddenUsageLimitItemIds?: ReadonlySet<string> | null;
+}): boolean {
+  if (input.visibleThreadError === null || !input.isServerRuntimeError) {
+    return false;
+  }
+  if (
+    input.errorCode === CHATGPT_USAGE_LIMIT_CODE ||
+    input.errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE
+  ) {
+    return false;
+  }
+  return input.visibleTurnItems.some(
+    ({ item }) =>
+      item.type === "error" &&
+      item.failure.message === input.visibleThreadError &&
+      !(input.hiddenUsageLimitItemIds?.has(item.id) ?? false),
+  );
 }
 
 export function releaseChatTimelineAnchor<T extends { readonly messageId: MessageId | null }>(

@@ -1,8 +1,8 @@
-import { Outlet, createFileRoute, redirect } from "@tanstack/react-router";
+import { Outlet, createFileRoute, redirect, useLocation } from "@tanstack/react-router";
 
 import { ThreadRouteView } from "../components/ThreadRouteView";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
-import { isAppModalPage } from "../components/sidebar/mainAppLocation";
+import { isAppModalPage, isSettingsPage } from "../components/sidebar/mainAppLocation";
 import { SidebarInset } from "../components/ui/sidebar";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { retainThreadFindForRoute } from "../components/chat/threadFindStore";
@@ -12,19 +12,37 @@ import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 function ChatRouteLayout() {
   // Render both routes here so draft promotion keeps the same ChatView mounted.
   const { shownTarget, modalOpen } = useShownThreadRouteTarget();
+  const isSettingsRoute = useLocation({
+    select: (location) => isSettingsPage(location.pathname),
+  });
   return (
     <>
       {shownTarget?.kind === "server" && !modalOpen ? (
         <ThreadLinkPrompt threadRef={shownTarget.threadRef} />
       ) : null}
-      {shownTarget ? (
-        <ThreadRouteView target={shownTarget} background={modalOpen} />
-      ) : modalOpen ? (
-        <SidebarInset className="h-dvh" />
+      {isSettingsRoute ? (
+        <>
+          {shownTarget ? (
+            <div className="hidden" aria-hidden inert>
+              <ThreadRouteView target={shownTarget} background />
+            </div>
+          ) : null}
+          <SidebarInset className="flex h-dvh min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            <Outlet />
+          </SidebarInset>
+        </>
       ) : (
-        <Outlet />
+        <>
+          {shownTarget ? (
+            <ThreadRouteView target={shownTarget} background={modalOpen} />
+          ) : modalOpen ? (
+            <SidebarInset className="h-dvh" />
+          ) : (
+            <Outlet />
+          )}
+          {modalOpen ? <Outlet /> : null}
+        </>
       )}
-      {modalOpen ? <Outlet /> : null}
       <GlobalVoiceInputIndicator hidden={modalOpen} />
     </>
   );

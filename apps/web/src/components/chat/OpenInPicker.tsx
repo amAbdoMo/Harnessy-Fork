@@ -24,6 +24,7 @@ import {
 import { useEnvironment } from "../../state/environments";
 import { ChevronDownIcon, SquareArrowOutUpRightIcon } from "lucide-react";
 
+import { Button } from "../ui/button";
 import { Group, GroupSeparator } from "../ui/group";
 import {
   Menu,
@@ -92,13 +93,14 @@ export const OpenInPicker = memo(function OpenInPicker({
   presentation?: "toolbar" | "menu";
   compact?: boolean;
   enableShortcut?: boolean;
-  displayMode?: "toolbar" | "panel";
+  displayMode?: "toolbar" | "panel" | "header";
   fileManagerAction?: FileManagerAction;
 }) {
   const gt = useGT();
   const messages = useMessages();
   const isPanel = displayMode === "panel";
-  const ActionGroup = isPanel ? "div" : Group;
+  const isHeader = displayMode === "header";
+  const ActionGroup = isPanel || isHeader ? "div" : Group;
   const panelAnchorRef = useRef<HTMLDivElement | null>(null);
   const openInEditorMutation = useAtomCommand(shellEnvironment.openInEditor, "open in editor");
   const remote = useRemoteOpenState(environmentId);
@@ -157,11 +159,12 @@ export const OpenInPicker = memo(function OpenInPicker({
   const backgroundThread = use(BackgroundThreadContext);
   const options = resolveOpenInOptions(navigator.platform, effectiveEditors, messages);
   const primaryOption = options.find(({ value }) => value === preferredEditor) ?? null;
-  const primaryLabel = isPanel
-    ? primaryOption
-      ? gt("Open in {editor}", { editor: primaryOption.label })
-      : gt("Open in editor")
-    : gt("Open", { $context: "verb, opens the project in the preferred editor" });
+  const primaryLabel =
+    isPanel || isHeader
+      ? primaryOption
+        ? gt("Open in {editor}", { editor: primaryOption.label })
+        : gt("Open in editor")
+      : gt("Open", { $context: "verb, opens the project in the preferred editor" });
 
   const unavailableReason =
     remote.mode === "remote-unavailable"
@@ -254,6 +257,73 @@ export const OpenInPicker = memo(function OpenInPicker({
           <MenuSubPopup>{editorItems}</MenuSubPopup>
         </MenuSub>
       </>
+    );
+  }
+
+  if (isHeader) {
+    const headerPrimaryButton = (
+      <Button
+        aria-label={primaryLabel}
+        data-toolbar-control=""
+        size="icon-xs"
+        variant="ghost"
+        disabled={
+          !preferredEditor || !openInCwd || !canOpenEditor || isEditorUnavailable(preferredEditor)
+        }
+        {...(enableShortcut && !backgroundThread ? { [OPEN_FAVORITE_EDITOR_ATTRIBUTE]: "" } : {})}
+        onClick={() => {
+          if (!preferredEditor) return;
+          const label = editorLabelForPlatform(preferredEditor, navigator.platform);
+          void openInEditor(preferredEditor).then((opened) => {
+            if (opened) announce(gt("Opened in {editor}", { editor: label }));
+          });
+        }}
+      >
+        {primaryOption?.Icon ? (
+          <primaryOption.Icon
+            aria-hidden="true"
+            className={cn("size-4", getOpenInIconClass(primaryOption.kind))}
+          />
+        ) : (
+          <SquareArrowOutUpRightIcon aria-hidden="true" className="size-4" />
+        )}
+      </Button>
+    );
+
+    return (
+      <div
+        aria-label={gt("Open in editor")}
+        role="group"
+        className="flex shrink-0 items-center"
+        data-open-in-header="true"
+      >
+        <SharedTooltipTrigger render={headerPrimaryButton} label={primaryLabel} />
+        <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+          <SharedTooltipTrigger
+            render={
+              <MenuTrigger
+                disabled={isHostEditorDenied}
+                render={
+                  <Button
+                    aria-label={gt("Choose editor")}
+                    data-toolbar-control=""
+                    size="icon-xs"
+                    variant="ghost"
+                  />
+                }
+              />
+            }
+            label={
+              <>
+                <T>Choose editor</T>
+              </>
+            }
+          >
+            <ChevronDownIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+          </SharedTooltipTrigger>
+          <MenuPopup align="end">{editorItems}</MenuPopup>
+        </Menu>
+      </div>
     );
   }
 

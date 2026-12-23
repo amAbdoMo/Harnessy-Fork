@@ -203,32 +203,48 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           // Also for a project that tracks nothing: a thread can change a submodule.
           repositories: offersGit && density !== "essential" && visible.gitActions,
         };
+        const openInHeader = show.environment && show.openIn;
         const blocks: Record<ThreadDetailsBlockId, ReactNode> = {
           environment: show.environment ? (
-            <BranchToolbar
-              layout="panel"
-              panelSection="workspace"
-              availableEnvironments={props.availableEnvironments}
-              {...(props.onEnvironmentChange
-                ? { onEnvironmentChange: props.onEnvironmentChange }
-                : {})}
-              autoEnvironmentLabel={props.autoEnvironmentLabel}
-              onAutoEnvironment={props.onAutoEnvironment}
-              {...branchToolbarProps}
-              // Workspace modes follow the composer's rule, not this folder's own status.
-              showGitControls={props.offersWorkspaceModes}
-            />
+            <div className="flex min-w-0 items-center gap-1">
+              <div className="min-w-0 flex-1">
+                <BranchToolbar
+                  layout="panel"
+                  panelSection="workspace"
+                  availableEnvironments={props.availableEnvironments}
+                  {...(props.onEnvironmentChange
+                    ? { onEnvironmentChange: props.onEnvironmentChange }
+                    : {})}
+                  autoEnvironmentLabel={props.autoEnvironmentLabel}
+                  onAutoEnvironment={props.onAutoEnvironment}
+                  {...branchToolbarProps}
+                  // Workspace modes follow the composer's rule, not this folder's own status.
+                  showGitControls={props.offersWorkspaceModes}
+                />
+              </div>
+              {openInHeader ? (
+                <OpenInPicker
+                  keybindings={props.keybindings}
+                  environmentId={props.environmentId}
+                  availableEditors={props.availableEditors}
+                  openInCwd={props.gitCwd}
+                  enableShortcut={props.openInShortcutEnabled}
+                  displayMode="header"
+                />
+              ) : null}
+            </div>
           ) : null,
-          openIn: show.openIn ? (
-            <OpenInPicker
-              keybindings={props.keybindings}
-              environmentId={props.environmentId}
-              availableEditors={props.availableEditors}
-              openInCwd={props.gitCwd}
-              enableShortcut={props.openInShortcutEnabled}
-              displayMode="panel"
-            />
-          ) : null,
+          openIn:
+            show.openIn && !openInHeader ? (
+              <OpenInPicker
+                keybindings={props.keybindings}
+                environmentId={props.environmentId}
+                availableEditors={props.availableEditors}
+                openInCwd={props.gitCwd}
+                enableShortcut={props.openInShortcutEnabled}
+                displayMode="panel"
+              />
+            ) : null,
           scripts:
             show.scripts && props.activeProjectScripts ? (
               <ProjectScriptsControl

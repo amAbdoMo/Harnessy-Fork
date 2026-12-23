@@ -35,7 +35,14 @@ describe("thread row lines", () => {
   it("folds a line with only agents and spacers, and moves its agents to the title's line", () => {
     const lines = resolve(false);
     expect(lines.bottom).toBeNull();
-    expect(ids(lines.middle)).toEqual(["title", "agents"]);
+    expect(ids(lines.middle)).toEqual([
+      "title",
+      "terminals",
+      "subagents",
+      "pullRequest",
+      "issues",
+      "agents",
+    ]);
     expect(ids(resolve(true).bottom)?.slice(0, 3)).toEqual(["branch", "spacer", "agents"]);
   });
 
@@ -159,7 +166,9 @@ describe("item forms", () => {
     const layout = resolveSidebarRowLayout({});
     expect(storedSidebarRowLayout(layout)).toEqual({});
     const stored = storedSidebarRowLayout(setSidebarRowTokenForm(layout, "environment", "compact"));
-    expect(stored.bottom?.[0]).toBe("environment:compact");
-    expect(resolveSidebarRowLayout(stored).bottom[0]?.form).toBe("compact");
+    expect(stored.hidden).toContain("environment:compact");
+    expect(
+      resolveSidebarRowLayout(stored).hidden.find((token) => token.id === "environment")?.form,
+    ).toBe("compact");
   });
 });

@@ -1445,10 +1445,43 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         {runningSubagents}
       </SharedTooltipTrigger>
     ) : null;
+  const pendingRequestDetail =
+    (status === "approval" || status === "input") && thread.pendingRequestDetail?.trim()
+      ? thread.pendingRequestDetail.trim()
+      : null;
+  const rowStatusDot =
+    variant !== "card" ? null : status === "approval" ||
+      status === "input" ||
+      status === "limited" ? (
+      <span
+        aria-hidden
+        className="size-1.5 shrink-0 rounded-full bg-warning"
+        data-sidebar-status-dot={status}
+      />
+    ) : status === "failed" ? (
+      <span
+        aria-hidden
+        className="size-1.5 shrink-0 rounded-full bg-destructive"
+        data-sidebar-status-dot="failed"
+      />
+    ) : status === "working" || status === "preparing" ? (
+      <CircleDashedIcon
+        aria-hidden
+        className="size-3 shrink-0 text-muted-foreground"
+        data-sidebar-status-dot={status}
+      />
+    ) : isUnread && status === "ready" ? (
+      <span
+        aria-hidden
+        className="size-1.5 shrink-0 rounded-full bg-foreground/85"
+        data-sidebar-status-dot="unread"
+      />
+    ) : null;
   // The status takes the time's place, wherever the layout puts the time.
+  // When a waiting detail already names the pending approval/question inline, let the corner stay compact with the relative time.
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
-  ) : topStatus ? (
+  ) : topStatus && pendingRequestDetail === null ? (
     isWokeStatus ? (
       <SharedTooltipTrigger
         holdPositionOnExit
@@ -1501,17 +1534,23 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     switch (token.id) {
       case "projectIcon":
         return projectFavicon;
-      case "projectName":
-        return props.projectDisplayName ? (
+      case "projectName": {
+        const subtitleText = pendingRequestDetail ?? props.projectDisplayName;
+        if (!subtitleText) return null;
+        return (
           <span
+            data-sidebar-pending-detail={pendingRequestDetail ? "true" : undefined}
             className={cn(
               "truncate font-normal text-secondary-label text-xs",
+              pendingRequestDetail && status === "approval" && "font-mono text-foreground/75",
+              pendingRequestDetail && status === "input" && "text-foreground/75",
               sidebarRowItemFlexClassName(token, titleStretches),
             )}
           >
-            {props.projectDisplayName}
+            {subtitleText}
           </span>
-        ) : null;
+        );
+      }
       case "environment":
         if (props.environmentLabel === null) return null;
         return token.form === "compact" ? (
@@ -1568,6 +1607,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "title":
         return (
           <>
+            {rowStatusDot}
             {title}
             {isRegeneratingTitle ? (
               <span role="status" className="sr-only">

@@ -74,13 +74,12 @@ type DefaultStoredLayout = Readonly<Record<SidebarRowLine, ReadonlyArray<string>
 };
 
 // Stored as "id" or "id:form". Spacers may repeat; every other item appears once.
-// The card as it looked before rows could be arranged, so nobody's sidebar changes until they edit
-// it. Running subagents is new; it only shows while a thread runs some.
+// Compact two-line layout: title + time/status on top, project icon + project/waiting summary + indicators below.
 const DEFAULT_STORED_LAYOUT: DefaultStoredLayout = {
-  top: ["projectIcon", "projectName", "spacer", "time"],
-  middle: ["title"],
-  bottom: [
-    "environment:wide",
+  top: ["title", "spacer", "time"],
+  middle: [
+    "projectIcon",
+    "projectName",
     "spacer",
     "terminals",
     "subagents",
@@ -88,7 +87,8 @@ const DEFAULT_STORED_LAYOUT: DefaultStoredLayout = {
     "issues",
     "agents",
   ],
-  hidden: ["branch:wide"],
+  bottom: [],
+  hidden: ["environment:wide", "branch:wide"],
 };
 
 const ITEM_IDS = new Set<string>(SIDEBAR_ROW_ITEMS.map((item) => item.id));

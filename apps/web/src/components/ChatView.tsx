@@ -49,7 +49,9 @@ import {
   isThreadEnvironmentLocked,
   resolveDraftHeroState,
   resolveThreadErrorBanner,
+  shouldSuppressDuplicateTimelineErrorBanner,
 } from "./ChatView.logic";
+import type { SecretRequestItem } from "@t3tools/client-runtime/secret-request";
 import { useQueuedRunEdit } from "./chat/useQueuedRunEdit";
 import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
@@ -336,7 +338,6 @@ import {
   PanelLayoutControls,
   type PanelLayoutControlsProps,
   RightPanelMaximizeControl,
-  ThreadPanelHeaderControl,
   WorkspaceTitlebarControls,
 } from "./chat/PanelLayoutControls";
 import type { ExpandedImagePreview } from "./chat/ExpandedImagePreview";
@@ -1151,8 +1152,26 @@ export default function ChatView(props: ChatViewProps) {
     serverRuntime?.status === "failed" && serverRuntime.lastErrorClass === "usage_limit"
       ? (serverLatestRun?.runId ?? null)
       : null;
+  const activePendingSecretRequest =
+    serverVisibleTurnItems.findLast(
+      (
+        row,
+      ): row is (typeof serverVisibleTurnItems)[number] & {
+        readonly item: SecretRequestItem;
+      } =>
+        row.item.type === "secret_request" &&
+        row.visibility === "local" &&
+        row.item.secretStatus === "pending",
+    )?.item ?? null;
+  const hideDuplicateTimelineError = shouldSuppressDuplicateTimelineErrorBanner({
+    visibleThreadError,
+    isServerRuntimeError: threadErrorIsServerRuntimeError,
+    errorCode: threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorCode ?? null) : null,
+    visibleTurnItems: serverVisibleTurnItems,
+  });
   const timelineThreadError =
-    limitRecoveryRun !== null && visibleThreadError === serverRuntime?.lastError
+    (limitRecoveryRun !== null && visibleThreadError === serverRuntime?.lastError) ||
+    hideDuplicateTimelineError
       ? null
       : visibleThreadError;
 
@@ -3578,13 +3597,7 @@ export default function ChatView(props: ChatViewProps) {
     keybindings,
     "rightPanel.toggleMaximized",
   );
-  const panelToggleControls = (
-    <PanelLayoutControls
-      {...panelToggleControlProps}
-      showThreadPanelControl={!inlineRightPanelOwnsTitleBar}
-    />
-  );
-  const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
+  const panelToggleControls = <PanelLayoutControls {...panelToggleControlProps} />;
   const panelLayoutControls = (
     <WorkspaceTitlebarControls
       showMaximizeControl={!shouldUsePlanSidebarSheet}
@@ -3655,7 +3668,6 @@ export default function ChatView(props: ChatViewProps) {
               />
             ) : null}
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
-            {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
             <ChatHeader
               activeThreadEnvironmentId={activeThread.environmentId}
               activeThreadId={activeThread.id}
@@ -3724,6 +3736,7 @@ export default function ChatView(props: ChatViewProps) {
                   heldApprovalRequestIds={heldApprovalRequestIds}
                   respondingRequestIds={respondingRequestIds}
                   onRespondToApproval={onRespondToApprovalStable}
+                  dockedSecretRequestId={activePendingSecretRequest?.id ?? null}
                   canOperateThread={canOperateThread}
                   threadDetailRef={routeThreadDetailRef}
                   entriesInput={timelineEntriesInput}
@@ -4001,6 +4014,8 @@ export default function ChatView(props: ChatViewProps) {
                                 environmentUnavailable={activeEnvironmentUnavailableState}
                                 activePendingApproval={activePendingApproval}
                                 pendingApprovals={pendingApprovals}
+                                onRespondToApproval={onRespondToApprovalStable}
+                                activePendingSecretRequest={activePendingSecretRequest}
                                 onHeldRequestIdsChange={onHeldRequestIdsChange}
                                 pendingUserInputs={pendingUserInputs}
                                 activePendingIsResponding={activePendingIsResponding}

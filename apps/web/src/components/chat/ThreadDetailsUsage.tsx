@@ -71,6 +71,7 @@ export function ThreadDetailsUsage({
   const gt = useGT();
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
+  if (!providers || !sources) return null;
   const resolved = resolveThreadDetailsLimits(providerInstanceId, model, providers, sources, now);
   const quotas = resolveThreadHttpQuotas(providerInstanceId, sources);
   if (!resolved && quotas.length === 0) return null;
@@ -282,7 +283,7 @@ function LimitRow({
       fill={left}
       tone={limitTone(left)}
       tick={timeLeft}
-      value={`${left}%`}
+      value={gt("{left}% left", { left })}
       ariaValue={gt("{left}% left", { left })}
       opensUsage
       tooltip={
@@ -333,7 +334,7 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
       fill={left}
       tone={limitTone(left)}
       tick={window.paceRemainingPercent}
-      value={`${left}%`}
+      value={gt("{left}% left", { left })}
       ariaValue={gt("{left}% left", { left })}
       opensUsage
       tooltip={

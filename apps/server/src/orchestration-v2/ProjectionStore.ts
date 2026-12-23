@@ -1308,6 +1308,7 @@ type ShellThreadRow = {
   readonly blocking_run_background_wake: number;
   readonly blocking_failure_payload_json: string | null;
   readonly pending_request_payload_json: string | null;
+  readonly pending_request_item_payload_json: string | null;
   readonly pending_secret_request_payload_json: string | null;
   readonly pending_link_request_payload_json: string | null;
   readonly latest_user_message_at: string | null;
@@ -1845,15 +1846,46 @@ function buildVisibleTurnItems(input: {
   );
 }
 
+const PENDING_REQUEST_DETAIL_MAX_LENGTH = 140;
+
+function compactPendingRequestDetail(text: string | null | undefined): string | null {
+  if (!text) return null;
+  const normalized = text.replace(/\s+/gu, " ").trim();
+  if (normalized.length === 0) return null;
+  return normalized.length <= PENDING_REQUEST_DETAIL_MAX_LENGTH
+    ? normalized
+    : `${normalized.slice(0, PENDING_REQUEST_DETAIL_MAX_LENGTH - 1)}…`;
+}
+
+function summarizePendingRequestItem(
+  item: OrchestrationV2TurnItem | null | undefined,
+): string | null {
+  if (!item) return null;
+  if (item.type === "approval_request") {
+    return compactPendingRequestDetail(item.prompt || item.reason);
+  }
+  if (item.type === "user_input_request") {
+    const firstQuestion = item.questions[0];
+    return compactPendingRequestDetail(firstQuestion?.question || firstQuestion?.header);
+  }
+  if (item.type === "secret_request" || item.type === "link_request") {
+    return compactPendingRequestDetail(item.label);
+  }
+  return null;
+}
+
 function pendingRuntimeRequestSummary(
   request: OrchestrationV2ThreadProjection["runtimeRequests"][number] | null,
+  item: OrchestrationV2TurnItem | null = null,
 ): OrchestrationV2PendingRuntimeRequestSummary | null {
   if (request === null) return null;
+  const detail = summarizePendingRequestItem(item);
   return {
     id: request.id,
     kind: request.kind,
     createdAt: request.createdAt,
     blocking: request.responseCapability.type !== "message",
+    ...(detail !== null ? { detail } : {}),
   };
 }
 
@@ -1862,12 +1894,14 @@ function secretRequestAsPendingInput(
 ): OrchestrationV2PendingRuntimeRequestSummary | null {
   if ((item?.type !== "secret_request" && item?.type !== "link_request") || item.nodeId === null)
     return null;
+  const detail = summarizePendingRequestItem(item);
   return {
     id: RuntimeRequestId.make(item.id),
     kind: "user_input",
     createdAt: item.startedAt ?? item.updatedAt,
     blocking: true,
     userOnly: true,
+    ...(detail !== null ? { detail } : {}),
   };
 }
 
@@ -1918,14 +1952,25 @@ export function threadShellFromProjection(
     runs.filter(isActivityRunForShell).toSorted((left, right) => right.ordinal - left.ordinal)[0] ??
     null;
   const liveRunIds = new Set(runs.filter(isActivityRunForShell).map((run) => run.id));
-  let pendingRuntimeRequest = pendingRuntimeRequestSummary(
+  const selectedPendingRequest =
     projection.runtimeRequests
       .filter((request) => request.status === "pending")
       .toSorted(
         (left, right) =>
           Number(left.kind === "user_input") - Number(right.kind === "user_input") ||
           DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt),
-      )[0] ?? null,
+      )[0] ?? null;
+  const selectedPendingRequestItem =
+    selectedPendingRequest === null
+      ? null
+      : (projection.turnItems.findLast(
+          (item) =>
+            (item.type === "approval_request" || item.type === "user_input_request") &&
+            item.requestId === selectedPendingRequest.id,
+        ) ?? null);
+  let pendingRuntimeRequest = pendingRuntimeRequestSummary(
+    selectedPendingRequest,
+    selectedPendingRequestItem,
   );
 
   const userMessages = projection.messages
@@ -8689,6 +8734,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 LIMIT 1
               ) AS pending_request_payload_json,
               (
+                SELECT item.payload_json
+                FROM orchestration_v2_projection_runtime_requests request
+                JOIN orchestration_v2_projection_turn_items item
+                  ON item.node_id = request.node_id
+                  AND item.type IN ('approval_request', 'user_input_request')
+                WHERE request.thread_id = t.thread_id
+                  AND request.status = 'pending'
+                ORDER BY (request.kind = 'user_input') ASC,
+                  request.created_at DESC, request.runtime_request_id DESC,
+                  item.ordinal DESC, item.turn_item_id DESC
+                LIMIT 1
+              ) AS pending_request_item_payload_json,
+              (
                 SELECT secret.payload_json
                 -- Keep runs outermost so completed history is never scanned for a pending secret.
                 FROM orchestration_v2_projection_runs r
@@ -9401,6 +9459,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           row.pending_request_payload_json !== null
             ? pendingRuntimeRequestSummary(
                 yield* decodeRuntimeRequestPayload(row.pending_request_payload_json),
+                row.pending_request_item_payload_json === null
+                  ? null
+                  : yield* decodeTurnItemPayload(row.pending_request_item_payload_json),
               )
             : null;
         if (

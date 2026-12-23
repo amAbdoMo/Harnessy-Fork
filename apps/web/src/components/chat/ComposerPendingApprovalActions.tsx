@@ -12,7 +12,7 @@ import { composerFloatingLayerProps } from "./composerEventScope";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ComposerPendingApprovalActionsProps {
-  presentation?: "composer" | "inline";
+  presentation?: "composer" | "inline" | "dock";
   requestId: RuntimeRequestId;
   isResponding: boolean;
   canRespond: boolean;
@@ -60,96 +60,131 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
     (option) => option.decision !== "decline" && option.decision !== "accept",
   );
 
+  const isDock = presentation === "dock";
+  const primaryButtons = primaryOptions.map((option) => {
+    const buttonProps = {
+      disabled: disabled || isResponding || !canRespond,
+      "aria-description": option.warning,
+      onClick: () => {
+        if (!disabled && !isResponding && canRespond) {
+          void onRespondToApproval(requestId, option.decision);
+        }
+      },
+    };
+    const content = (
+      <>
+        {option.warning ? <TriangleAlertIcon className="size-3 shrink-0" /> : null}
+        <span
+          className={
+            presentation === "inline"
+              ? "whitespace-normal"
+              : isDock
+                ? "truncate"
+                : "max-w-40 truncate"
+          }
+        >
+          {optionLabel(option.label)}
+        </span>
+      </>
+    );
+    const button =
+      presentation === "inline" ? (
+        <InlineButton
+          key={option.decision}
+          {...buttonProps}
+          tone={option.decision === "accept" ? "default" : "muted"}
+        >
+          {content}
+        </InlineButton>
+      ) : (
+        <Button
+          key={option.decision}
+          {...buttonProps}
+          size={isDock ? "sm" : "xs"}
+          variant={option.decision === "accept" ? "default" : "outline"}
+        >
+          {content}
+        </Button>
+      );
+    return option.warning ? (
+      <SharedTooltipTrigger key={option.decision} render={button} label={option.warning} />
+    ) : (
+      button
+    );
+  });
+
+  const moreMenu =
+    moreOptions.length > 0 ? (
+      <Menu>
+        <MenuTrigger
+          disabled={disabled || isResponding || !canRespond}
+          render={
+            presentation === "inline" ? (
+              <InlineButton tone="muted" aria-label={gt("More approval options")} />
+            ) : (
+              <Button
+                size={isDock ? "icon-sm" : "icon-xs"}
+                variant="outline"
+                aria-label={gt("More approval options")}
+              />
+            )
+          }
+        >
+          {presentation === "inline" ? (
+            gt("More", { $context: "button that opens more approval options" })
+          ) : (
+            <EllipsisIcon />
+          )}
+        </MenuTrigger>
+        <MenuPopup {...composerFloatingLayerProps} side="top" align="end" width="content">
+          {moreOptions.map((option) => {
+            const item = (
+              <MenuItem
+                key={option.decision}
+                disabled={disabled || isResponding || !canRespond}
+                aria-description={option.warning}
+                onClick={() => {
+                  if (!disabled && !isResponding && canRespond)
+                    void onRespondToApproval(requestId, option.decision);
+                }}
+              >
+                {option.warning ? <TriangleAlertIcon className="size-3 text-warning" /> : null}
+                <span className="min-w-0 whitespace-normal wrap-break-word">
+                  {optionLabel(option.label)}
+                </span>
+              </MenuItem>
+            );
+            return option.warning ? (
+              <SharedTooltipTrigger key={option.decision} render={item} label={option.warning} />
+            ) : (
+              item
+            );
+          })}
+        </MenuPopup>
+      </Menu>
+    ) : null;
+
+  if (isDock) {
+    return (
+      <div className="flex min-w-0 items-center gap-1.5">
+        <div
+          className={
+            primaryButtons.length > 1
+              ? "grid min-w-0 flex-1 grid-cols-2 gap-1.5 [&>*]:w-full"
+              : "flex min-w-0 flex-1 [&>*]:w-full"
+          }
+        >
+          {primaryButtons}
+        </div>
+        {moreMenu}
+      </div>
+    );
+  }
+
   return (
     <>
-      {primaryOptions.map((option) => {
-        const buttonProps = {
-          disabled: disabled || isResponding || !canRespond,
-          "aria-description": option.warning,
-          onClick: () => {
-            if (!disabled && !isResponding && canRespond) {
-              void onRespondToApproval(requestId, option.decision);
-            }
-          },
-        };
-        const content = (
-          <>
-            {option.warning ? <TriangleAlertIcon className="size-3 shrink-0" /> : null}
-            <span className={presentation === "inline" ? "whitespace-normal" : "max-w-40 truncate"}>
-              {optionLabel(option.label)}
-            </span>
-          </>
-        );
-        const button =
-          presentation === "inline" ? (
-            <InlineButton
-              key={option.decision}
-              {...buttonProps}
-              tone={option.decision === "accept" ? "default" : "muted"}
-            >
-              {content}
-            </InlineButton>
-          ) : (
-            <Button
-              key={option.decision}
-              {...buttonProps}
-              size="xs"
-              variant={option.decision === "accept" ? "default" : "outline"}
-            >
-              {content}
-            </Button>
-          );
-        return option.warning ? (
-          <SharedTooltipTrigger key={option.decision} render={button} label={option.warning} />
-        ) : (
-          button
-        );
-      })}
-      {moreOptions.length > 0 ? (
-        <Menu>
-          <MenuTrigger
-            disabled={disabled || isResponding || !canRespond}
-            render={
-              presentation === "inline" ? (
-                <InlineButton tone="muted" aria-label={gt("More approval options")} />
-              ) : (
-                <Button size="icon-xs" variant="outline" aria-label={gt("More approval options")} />
-              )
-            }
-          >
-            {presentation === "inline" ? (
-              gt("More", { $context: "button that opens more approval options" })
-            ) : (
-              <EllipsisIcon />
-            )}
-          </MenuTrigger>
-          <MenuPopup {...composerFloatingLayerProps} side="top" align="end" width="content">
-            {moreOptions.map((option) => {
-              const item = (
-                <MenuItem
-                  key={option.decision}
-                  disabled={disabled || isResponding || !canRespond}
-                  aria-description={option.warning}
-                  onClick={() => {
-                    if (!disabled && !isResponding && canRespond)
-                      void onRespondToApproval(requestId, option.decision);
-                  }}
-                >
-                  {option.warning ? <TriangleAlertIcon className="size-3 text-warning" /> : null}
-                  <span className="min-w-0 whitespace-normal wrap-break-word">
-                    {optionLabel(option.label)}
-                  </span>
-                </MenuItem>
-              );
-              return option.warning ? (
-                <SharedTooltipTrigger key={option.decision} render={item} label={option.warning} />
-              ) : (
-                item
-              );
-            })}
-          </MenuPopup>
-        </Menu>
-      ) : null}
+      {primaryButtons}
+      {moreMenu}
     </>
   );
 });
