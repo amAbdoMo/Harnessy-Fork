@@ -36,6 +36,7 @@ import {
   ChevronDownIcon,
   CloudDownloadIcon,
   CloudUploadIcon,
+  EllipsisIcon,
   FileDiffIcon,
   GitBranchPlusIcon,
   GitCommitIcon,
@@ -155,6 +156,7 @@ export interface GitActionsBranchFollower {
 
 interface GitActionsViewProps {
   compact?: boolean;
+  actionsPresentation?: "row" | "inline";
   showActions?: boolean;
   showChanges?: boolean;
   onOpenChanges?: () => void;
@@ -1002,6 +1004,7 @@ function CheckoutGitActionsControl({
   quietUntilWork = false,
   changesBaseRef = null,
   compact = false,
+  actionsPresentation = "row",
   showActions = true,
   showChanges = true,
   onOpenChanges,
@@ -1105,11 +1108,10 @@ function CheckoutGitActionsControl({
   );
   const changesTotals = resolvedChangesTotals ?? { insertions: 0, deletions: 0 };
   const changesBreakdown = resolvedChangesTotals?.breakdown ?? null;
-  const changesBaseLabel = resolvedChangesTotals
-    ? resolvedChangesTotals.baseRef === null
-      ? gt("Uncommitted")
-      : gt("vs {ref}", { ref: resolvedChangesTotals.baseRef })
-    : null;
+  const changesBaseLabel =
+    resolvedChangesTotals && resolvedChangesTotals.baseRef !== null
+      ? gt("vs {ref}", { ref: resolvedChangesTotals.baseRef })
+      : null;
 
   const [selectionBranch, setSelectionBranch] = useState(gitStatusForActions?.refName ?? null);
   // Status can announce the checkout before the commit action reports its outcome.
@@ -1572,20 +1574,113 @@ function CheckoutGitActionsControl({
   return (
     <>
       {!showActions ? null : !isRepo ? (
-        <ThreadDetailsControl
-          size="xs"
-          variant="ghost"
-          part="row"
-          panel
-          disabled={!canWriteSourceControl || initAction.isPending}
-          onClick={initializeGit}
+        actionsPresentation === "inline" ? null : (
+          <ThreadDetailsControl
+            size="xs"
+            variant="ghost"
+            part="row"
+            panel
+            disabled={!canWriteSourceControl || initAction.isPending}
+            onClick={initializeGit}
+          >
+            <GitBranchPlusIcon className="size-3.5" aria-hidden />
+            <span className={cn("ml-0.5", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+              {initAction.isPending ? <T>Initializing...</T> : <T>Initialize Git</T>}
+            </span>
+          </ThreadDetailsControl>
+        )
+      ) : quietEmptyDraft ||
+        (compact && !gitActionProgress && !visibleInlineSuccess) ? null : actionsPresentation ===
+          "inline" &&
+        !gitActionProgress &&
+        !visibleInlineSuccess ? (
+        <div
+          role="group"
+          aria-label={
+            target ? gt("Git actions for {name}", { name: target.name }) : gt("Git actions")
+          }
+          onPointerEnter={hasGitMenuContent ? undefined : refreshStatusForEmptyMenu}
+          onFocus={hasGitMenuContent ? undefined : refreshStatusForEmptyMenu}
+          className="flex shrink-0 items-center"
+          data-git-actions-inline="true"
         >
-          <GitBranchPlusIcon className="size-3.5" aria-hidden />
-          <span className={cn("ml-0.5", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-            {initAction.isPending ? <T>Initializing...</T> : <T>Initialize Git</T>}
-          </span>
-        </ThreadDetailsControl>
-      ) : quietEmptyDraft || (compact && !gitActionProgress && !visibleInlineSuccess) ? null : (
+          {quickActionDisabledReason ? (
+            <Popover>
+              <PopoverTrigger
+                openOnHover
+                render={
+                  <Button
+                    aria-label={quickAction.label}
+                    aria-disabled="true"
+                    size="icon-xs"
+                    variant="ghost"
+                  />
+                }
+              >
+                <GitQuickActionIcon
+                  quickAction={quickAction}
+                  SourceControlIcon={SourceControlIcon}
+                  className="size-3.5 text-muted-foreground opacity-50"
+                />
+              </PopoverTrigger>
+              <PopoverPopup tooltipStyle side="bottom" align="end">
+                {quickActionDisabledReason}
+              </PopoverPopup>
+            </Popover>
+          ) : (
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  aria-label={quickAction.label}
+                  data-toolbar-control=""
+                  size="icon-xs"
+                  variant="ghost"
+                  disabled={!canWriteSourceControl || isGitActionRunning || quickAction.disabled}
+                  onClick={runQuickAction}
+                />
+              }
+              label={quickAction.label}
+            >
+              <GitQuickActionIcon
+                quickAction={quickAction}
+                SourceControlIcon={SourceControlIcon}
+                className="size-3.5 text-muted-foreground"
+              />
+            </SharedTooltipTrigger>
+          )}
+          <Menu
+            onOpenChange={(open) => {
+              if (open) {
+                requestVcsStatusRefresh(refreshVcsStatus, activeEnvironmentId, gitCwd);
+              }
+            }}
+          >
+            <SharedTooltipTrigger
+              render={
+                <MenuTrigger
+                  render={
+                    <Button
+                      aria-label={gt("Git action options")}
+                      data-toolbar-control=""
+                      size="icon-xs"
+                      variant="ghost"
+                    />
+                  }
+                  disabled={isGitActionRunning || !hasGitMenuContent}
+                />
+              }
+              label={
+                <>
+                  <T>Git action options</T>
+                </>
+              }
+            >
+              <EllipsisIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+            </SharedTooltipTrigger>
+            <MenuPopup align="end">{gitItems}</MenuPopup>
+          </Menu>
+        </div>
+      ) : (
         <div
           role="group"
           aria-label={

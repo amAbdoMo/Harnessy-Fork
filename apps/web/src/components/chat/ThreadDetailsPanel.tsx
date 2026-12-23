@@ -97,6 +97,9 @@ interface ThreadDetailsPanelProps extends Pick<
   onUpdateProjectScript: ComponentProps<typeof ProjectScriptsControl>["onUpdateScript"];
   onDeleteProjectScript: (scriptId: string) => Promise<ProjectScriptActionResult>;
   usage: ThreadDetailsUsageInput;
+  onCompactContext?: (() => void) | undefined;
+  compactDisabled?: boolean;
+  compactThreadUnavailable?: boolean;
   taskList: TaskListPlan | null;
 }
 
@@ -204,35 +207,35 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           repositories: offersGit && density !== "essential" && visible.gitActions,
         };
         const openInHeader = show.environment && show.openIn;
+        const inlineGitActions =
+          show.branch && show.git && visible.gitActions && props.gitCwd !== null && folderIsRepo;
         const blocks: Record<ThreadDetailsBlockId, ReactNode> = {
           environment: show.environment ? (
-            <div className="flex min-w-0 items-center gap-1">
-              <div className="min-w-0 flex-1">
-                <BranchToolbar
-                  layout="panel"
-                  panelSection="workspace"
-                  availableEnvironments={props.availableEnvironments}
-                  {...(props.onEnvironmentChange
-                    ? { onEnvironmentChange: props.onEnvironmentChange }
-                    : {})}
-                  autoEnvironmentLabel={props.autoEnvironmentLabel}
-                  onAutoEnvironment={props.onAutoEnvironment}
-                  {...branchToolbarProps}
-                  // Workspace modes follow the composer's rule, not this folder's own status.
-                  showGitControls={props.offersWorkspaceModes}
-                />
-              </div>
-              {openInHeader ? (
-                <OpenInPicker
-                  keybindings={props.keybindings}
-                  environmentId={props.environmentId}
-                  availableEditors={props.availableEditors}
-                  openInCwd={props.gitCwd}
-                  enableShortcut={props.openInShortcutEnabled}
-                  displayMode="header"
-                />
-              ) : null}
-            </div>
+            <BranchToolbar
+              layout="panel"
+              panelSection="workspace"
+              availableEnvironments={props.availableEnvironments}
+              {...(props.onEnvironmentChange
+                ? { onEnvironmentChange: props.onEnvironmentChange }
+                : {})}
+              autoEnvironmentLabel={props.autoEnvironmentLabel}
+              onAutoEnvironment={props.onAutoEnvironment}
+              headerAccessory={
+                openInHeader ? (
+                  <OpenInPicker
+                    keybindings={props.keybindings}
+                    environmentId={props.environmentId}
+                    availableEditors={props.availableEditors}
+                    openInCwd={props.gitCwd}
+                    enableShortcut={props.openInShortcutEnabled}
+                    displayMode="header"
+                  />
+                ) : null
+              }
+              {...branchToolbarProps}
+              // Workspace modes follow the composer's rule, not this folder's own status.
+              showGitControls={props.offersWorkspaceModes}
+            />
           ) : null,
           openIn:
             show.openIn && !openInHeader ? (
@@ -264,7 +267,24 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             show.branch || show.pullRequests ? (
               <>
                 {show.branch ? (
-                  <BranchToolbar layout="panel" panelSection="branch" {...branchToolbarProps} />
+                  <div className="flex min-w-0 items-center gap-1">
+                    <div className="min-w-0 flex-1">
+                      <BranchToolbar layout="panel" panelSection="branch" {...branchToolbarProps} />
+                    </div>
+                    {inlineGitActions && props.gitCwd ? (
+                      <GitActionsControl
+                        compact={density !== "full"}
+                        actionsPresentation="inline"
+                        showActions
+                        showChanges={false}
+                        gitCwd={props.gitCwd}
+                        name={props.activeProjectName ?? ""}
+                        workspaceMutationId={props.workspaceMutationId}
+                        activeThreadRef={activeThreadRef}
+                        {...(props.draftId ? { draftId: props.draftId } : {})}
+                      />
+                    ) : null}
+                  </div>
                 ) : null}
                 {show.pullRequests ? (
                   <ThreadDetailsThreadPrRows
@@ -276,10 +296,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               </>
             ) : null,
           git:
-            show.git && props.gitCwd ? (
+            show.git && props.gitCwd && (!inlineGitActions || (visible.changes && folderIsRepo)) ? (
               <GitActionsControl
                 compact={density !== "full"}
-                showActions={visible.gitActions}
+                showActions={visible.gitActions && !inlineGitActions}
                 showChanges={visible.changes}
                 gitCwd={props.gitCwd}
                 name={props.activeProjectName ?? ""}
@@ -332,7 +352,12 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           ) : null,
           context:
             visible.context && props.usage.contextWindow ? (
-              <ThreadDetailsContext usage={props.usage.contextWindow} />
+              <ThreadDetailsContext
+                usage={props.usage.contextWindow}
+                onCompact={props.onCompactContext}
+                compactDisabled={props.compactDisabled ?? false}
+                compactUnavailable={props.compactThreadUnavailable ?? false}
+              />
             ) : null,
           machineLoad: visible.machineLoad ? (
             <ThreadDetailsMachineLoad environmentId={props.environmentId} />

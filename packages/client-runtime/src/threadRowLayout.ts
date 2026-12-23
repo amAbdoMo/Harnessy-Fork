@@ -85,10 +85,9 @@ const DEFAULT_STORED_LAYOUT: DefaultStoredLayout = {
     "subagents",
     "pullRequest",
     "issues",
-    "agents",
   ],
   bottom: [],
-  hidden: ["environment:wide", "branch:wide"],
+  hidden: ["environment:wide", "branch:wide", "agents"],
 };
 
 const ITEM_IDS = new Set<string>(SIDEBAR_ROW_ITEMS.map((item) => item.id));

@@ -17,6 +17,7 @@ import {
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
 import { msg, useGT, useLocale, useMessages } from "gt-react";
+import { CalendarIcon, ClockIcon, GaugeIcon, Minimize2Icon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
@@ -178,8 +179,26 @@ function UsageAccessRow({
   );
 }
 
+function usageWindowIcon(label: string) {
+  const normalized = label.toLowerCase();
+  if (normalized.includes("week") || normalized.includes("7d") || normalized.includes("day")) {
+    return <CalendarIcon className="size-3.5 shrink-0 text-icon-muted" aria-hidden />;
+  }
+  return <ClockIcon className="size-3.5 shrink-0 text-icon-muted" aria-hidden />;
+}
+
 /** The thread's context window. The bar fills as context is used; the tick marks auto-compaction. */
-export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowSnapshot }) {
+export function ThreadDetailsContext({
+  usage,
+  onCompact,
+  compactDisabled = false,
+  compactUnavailable = false,
+}: {
+  readonly usage: ContextWindowSnapshot;
+  readonly onCompact?: (() => void) | undefined;
+  readonly compactDisabled?: boolean;
+  readonly compactUnavailable?: boolean;
+}) {
   const maxTokens = usage.maxTokens != null && usage.maxTokens > 0 ? usage.maxTokens : null;
   const used =
     maxTokens !== null && usage.usedPercentage !== null
@@ -195,67 +214,90 @@ export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowS
   const m = useMessages();
   const locale = useLocale();
   const usedTokens = formatContextWindowTokens(usage.usedTokens);
+  const showCompactButton = onCompact !== undefined && !compactUnavailable;
   return (
     <ThreadDetailsSection
       headingId="thread-details-context-heading"
       title={gt("Context window")}
       showHeading={false}
     >
-      <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
-        <UsageRow
-          label={gt("Context", { $context: "context window row label" })}
-          fill={used}
-          tone={used === null ? null : used >= 90 ? "error" : used >= 80 ? "warning" : null}
-          tick={tick}
-          muted
-          value={
-            maxTokens !== null
-              ? `${usedTokens} / ${formatContextWindowTokens(maxTokens)}`
-              : usedTokens
-          }
-          ariaValue={
-            used !== null
-              ? gt("{used}% used", { used })
-              : gt("{usedTokens} tokens used", { usedTokens })
-          }
-          tooltip={
-            <>
-              <span className="text-foreground">
-                {used !== null
-                  ? gt("Context: {used}% used", { used })
-                  : gt("Context: {usedTokens} tokens used", { usedTokens })}
-              </span>
-              {maxTokens !== null ? (
-                <span className="text-muted-foreground">
-                  {gt("{used} of {max} tokens", {
-                    used: usage.usedTokens.toLocaleString(locale),
-                    max: maxTokens.toLocaleString(locale),
-                  })}
+      <div className="flex min-w-0 items-center gap-1">
+        <div className="grid min-w-0 flex-1 grid-cols-[auto_minmax(2.5rem,1fr)_auto] gap-x-2.5 text-xs">
+          <UsageRow
+            icon={<GaugeIcon className="size-3.5 shrink-0 text-icon-muted" aria-hidden />}
+            label={gt("Context", { $context: "context window row label" })}
+            fill={used}
+            tone={used === null ? null : used >= 90 ? "error" : used >= 80 ? "warning" : null}
+            tick={tick}
+            muted
+            value={used !== null ? `${used}%` : usedTokens}
+            ariaValue={
+              used !== null
+                ? gt("{used}% used", { used })
+                : gt("{usedTokens} tokens used", { usedTokens })
+            }
+            tooltip={
+              <>
+                <span className="text-foreground">
+                  {used !== null
+                    ? gt("Context: {used}% used", { used })
+                    : gt("Context: {usedTokens} tokens used", { usedTokens })}
                 </span>
-              ) : null}
-              {inputTokens !== null ? (
-                <span className="text-muted-foreground">
-                  {cachedInputTokens !== null && cachedInputTokens > 0
-                    ? gt("Input: {tokens}, {cached} cached", {
-                        tokens: inputTokens.toLocaleString(locale),
-                        cached: cachedInputTokens.toLocaleString(locale),
-                      })
-                    : gt("Input: {tokens}", { tokens: inputTokens.toLocaleString(locale) })}
+                {maxTokens !== null ? (
+                  <span className="text-muted-foreground">
+                    {gt("{used} of {max} tokens", {
+                      used: usage.usedTokens.toLocaleString(locale),
+                      max: maxTokens.toLocaleString(locale),
+                    })}
+                  </span>
+                ) : null}
+                {inputTokens !== null ? (
+                  <span className="text-muted-foreground">
+                    {cachedInputTokens !== null && cachedInputTokens > 0
+                      ? gt("Input: {tokens}, {cached} cached", {
+                          tokens: inputTokens.toLocaleString(locale),
+                          cached: cachedInputTokens.toLocaleString(locale),
+                        })
+                      : gt("Input: {tokens}", { tokens: inputTokens.toLocaleString(locale) })}
+                  </span>
+                ) : null}
+                {outputTokens !== null ? (
+                  <span className="text-muted-foreground">
+                    {gt("Output: {tokens}", { tokens: outputTokens.toLocaleString(locale) })}
+                  </span>
+                ) : null}
+                {threshold !== null && threshold > 0 ? (
+                  <span className="text-muted-foreground">
+                    {formatContextWindowCompactionMessage(threshold, m, locale)}
+                  </span>
+                ) : null}
+              </>
+            }
+          />
+        </div>
+        {showCompactButton ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <span className="inline-flex shrink-0 pr-1">
+                  <Button
+                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label={gt("Compact context")}
+                    disabled={compactDisabled}
+                    onClick={onCompact}
+                  >
+                    <Minimize2Icon className="size-3.5 text-muted-foreground" aria-hidden />
+                  </Button>
                 </span>
-              ) : null}
-              {outputTokens !== null ? (
-                <span className="text-muted-foreground">
-                  {gt("Output: {tokens}", { tokens: outputTokens.toLocaleString(locale) })}
-                </span>
-              ) : null}
-              {threshold !== null && threshold > 0 ? (
-                <span className="text-muted-foreground">
-                  {formatContextWindowCompactionMessage(threshold, m, locale)}
-                </span>
-              ) : null}
-            </>
-          }
-        />
+              }
+            />
+            <TooltipPopup side="left" sideOffset={8}>
+              {gt("Compact context")}
+            </TooltipPopup>
+          </Tooltip>
+        ) : null}
       </div>
     </ThreadDetailsSection>
   );
@@ -279,10 +321,11 @@ function LimitRow({
   const resetsAt = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
   return (
     <UsageRow
+      icon={usageWindowIcon(window.label)}
       label={window.label}
-      fill={left}
+      fill={null}
       tone={limitTone(left)}
-      tick={timeLeft}
+      tick={null}
       value={gt("{left}% left", { left })}
       ariaValue={gt("{left}% left", { left })}
       opensUsage
@@ -330,10 +373,11 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
       : null;
   return (
     <UsageRow
+      icon={usageWindowIcon(window.label)}
       label={window.label}
-      fill={left}
+      fill={null}
       tone={limitTone(left)}
-      tick={window.paceRemainingPercent}
+      tick={null}
       value={gt("{left}% left", { left })}
       ariaValue={gt("{left}% left", { left })}
       opensUsage
@@ -374,6 +418,7 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
 
 /** One label, hairline, and value row; the whole row opens the details tooltip. With `opensUsage` it links to the usage page. */
 export function UsageRow({
+  icon,
   label,
   fill,
   tone,
@@ -384,6 +429,7 @@ export function UsageRow({
   muted = false,
   opensUsage = false,
 }: {
+  readonly icon?: ReactNode;
   readonly label: string;
   /** Bar fill from 0 to 100. Null hides the bar. */
   readonly fill: number | null;
@@ -413,8 +459,9 @@ export function UsageRow({
           opensUsage ? <Link to="/usage" {...rowProps} /> : <div tabIndex={0} {...rowProps} />
         }
       >
-        <span className="max-w-28 truncate text-muted-foreground group-hover:text-foreground">
-          {label}
+        <span className="flex max-w-32 items-center gap-2 truncate text-muted-foreground group-hover:text-foreground">
+          {icon}
+          <span className="truncate">{label}</span>
         </span>
         {fill !== null ? (
           <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20">

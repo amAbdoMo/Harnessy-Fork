@@ -353,7 +353,7 @@ const REVEAL_ROW_CLASS_NAME =
   "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default";
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
-const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
+const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded:v2";
 
 const inboxReturns = createInboxReturnTracker();
 
@@ -3774,6 +3774,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           );
                           break;
                         case "active-placeholder":
+                          if (
+                            workingShelfEnabled &&
+                            projectFolders === null &&
+                            activeThreads.length > 0
+                          ) {
+                            items.push(
+                              <li
+                                key="needs-you-header"
+                                data-testid="sidebar-needs-you-header"
+                                className="flex h-7 list-none items-center gap-1.5 px-2.5 pt-1 text-xs font-medium text-muted-foreground"
+                              >
+                                <span>{gt("Needs you")}</span>
+                                <span className="font-normal tabular-nums text-muted-foreground/75">
+                                  {activeThreads.length}
+                                </span>
+                              </li>,
+                            );
+                          }
                           items.push(
                             <SidebarSectionPlaceholder
                               key="active-placeholder"
@@ -3796,7 +3814,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarSectionHeader
                               key="working-shelf-header"
                               marker="working-header"
-                              className="mt-auto"
+                              className="mt-2"
                               label={gt("Working", { $context: "sidebar section" })}
                               count={workingThreads.length}
                               toggle={{
@@ -3811,7 +3829,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarSectionHeader
                               key="snoozed-shelf-header"
                               marker="snoozed-header"
-                              className={cn(workingThreads.length === 0 && "mt-auto")}
+                              className="mt-auto"
                               label={gt("Snoozed", { $context: "sidebar section" })}
                               count={snoozedThreads.length}
                               toggle={{
@@ -3826,9 +3844,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarSectionHeader
                               key="settled-shelf-header"
                               marker="settled-header"
-                              className={cn(
-                                workingThreads.length + snoozedThreads.length === 0 && "mt-auto",
-                              )}
+                              className={cn(snoozedThreads.length === 0 && "mt-auto")}
                               label={gt("Settled", { $context: "sidebar section" })}
                               count={settledCount}
                               dragging={from !== null}

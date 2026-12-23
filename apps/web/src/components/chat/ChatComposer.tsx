@@ -242,6 +242,7 @@ import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import type { SecretRequestItem } from "@t3tools/client-runtime/secret-request";
 import { ComposerPendingApprovalPanel } from "./ComposerPendingApprovalPanel";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
+import { ComposerWorkingPill } from "./ComposerWorkingPill";
 import { ComposerPendingSecretRequestPanel } from "./SecretRequestCard";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
@@ -428,6 +429,7 @@ export interface ChatComposerProps {
   projectSelectionRequired: boolean;
 
   phase: SessionPhase;
+  activeWorkStartedAt?: string | null;
   canInterrupt: boolean;
   isSendBusy: boolean;
   canResume: boolean;
@@ -591,6 +593,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     forceExpandedOnMobile,
     projectSelectionRequired,
     phase,
+    activeWorkStartedAt = null,
     canInterrupt,
     isSendBusy,
     canResume,
@@ -3915,6 +3918,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       data-chat-composer-form="true"
       {...threadContextDropTargetProps()}
     >
+      {phase === "running" && !showComposerTopDrawer && activePendingApproval === null ? (
+        <ComposerWorkingPill
+          environmentId={routeThreadRef.environmentId}
+          startedAt={activeWorkStartedAt}
+        />
+      ) : null}
       <ComposerBanner.Dock>
         <ComposerBanner.Column>
           <ComposerBannerStack items={shelfItems} />

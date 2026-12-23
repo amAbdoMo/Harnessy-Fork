@@ -146,9 +146,11 @@ export const ComposerPendingApprovalPanel = memo(function ComposerPendingApprova
         data-pending-approval-toggle={isCollapsed ? "collapsed" : "expanded"}
         className="border-t border-border/40 px-3.5 py-1.5"
       >
-        <ComposerBanner.Content>
+        <ComposerBanner.Content className={isCollapsed ? undefined : "justify-center"}>
           <ShieldIcon aria-hidden className="size-3.5 shrink-0 text-warning" />
           <span className="shrink-0 font-medium text-foreground">{label}</span>
+          {pendingCount > 1 ? <ComposerBanner.Count>1/{pendingCount}</ComposerBanner.Count> : null}
+          {!isCollapsed ? <ComposerBanner.ToggleIcon expanded /> : null}
           {isCollapsed && collapsedSummary ? (
             <>
               <ComposerBanner.Separator />
@@ -158,10 +160,11 @@ export const ComposerPendingApprovalPanel = memo(function ComposerPendingApprova
             </>
           ) : null}
         </ComposerBanner.Content>
-        <ComposerBanner.Actions className="gap-0">
-          {pendingCount > 1 ? <ComposerBanner.Count>1/{pendingCount}</ComposerBanner.Count> : null}
-          <ComposerBanner.ToggleIcon expanded={!isCollapsed} />
-        </ComposerBanner.Actions>
+        {isCollapsed ? (
+          <ComposerBanner.Actions className="gap-0">
+            <ComposerBanner.ToggleIcon expanded={false} />
+          </ComposerBanner.Actions>
+        ) : null}
       </CollapsibleTrigger>
     </Collapsible>
   );

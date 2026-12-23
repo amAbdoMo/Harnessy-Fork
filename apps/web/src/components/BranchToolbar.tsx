@@ -117,6 +117,8 @@ interface BranchToolbarProps {
   onComposerFocusRequest?: () => void;
   /** Shown at the end of the composer strip, such as the new thread's permissions. */
   trailing?: ReactNode;
+  /** Shown on the right side of the panel environment header (e.g. Open in editor). */
+  headerAccessory?: ReactNode;
   availableEnvironments?: readonly EnvironmentOption[];
   onEnvironmentChange?: (environmentId: EnvironmentId) => void;
 }
@@ -179,6 +181,7 @@ interface RunContextSelectorProps {
   onUsePreviousWorktree: () => void;
   addTargets: readonly AddProjectTarget[];
   onAddToMachine: (environmentId: EnvironmentId) => void;
+  headerAccessory?: ReactNode;
 }
 
 const RunContextSelector = memo(function RunContextSelector({
@@ -203,6 +206,7 @@ const RunContextSelector = memo(function RunContextSelector({
   onUsePreviousWorktree,
   addTargets,
   onAddToMachine,
+  headerAccessory,
 }: RunContextSelectorProps) {
   const gt = useGT();
   const m = useMessages();
@@ -273,6 +277,7 @@ const RunContextSelector = memo(function RunContextSelector({
     </SharedTooltipTrigger>
   );
   const icon = showEnvironmentIndicator ? environmentIcon : workspaceIcon;
+  const splitPanelRows = isPanel && showEnvironmentIndicator;
   const triggerContent = (
     <>
       {icon}
@@ -281,12 +286,12 @@ const RunContextSelector = memo(function RunContextSelector({
           (showEnvironmentIndicator ? (activeEnvironment?.label ?? gt("Run on")) : workspaceLabel)}
       </ComposerContextLabel>
       {/* Trailing in the panel, so every row label starts on the same edge. */}
-      {isPanel && showEnvironmentIndicator ? workspaceIcon : null}
+      {isPanel && showEnvironmentIndicator && !splitPanelRows ? workspaceIcon : null}
     </>
   );
 
   if (isLocked) {
-    return (
+    const lockedPrimary = (
       <span
         className={cn(
           "inline-flex h-7 min-w-0 max-w-[48%] flex-initial items-center justify-start gap-1 rounded-md border border-transparent px-1.75 font-normal text-foreground/70 text-sm sm:h-6 sm:text-xs dark:text-muted-foreground",
@@ -308,9 +313,35 @@ const RunContextSelector = memo(function RunContextSelector({
         {triggerContent}
       </span>
     );
+    if (!isPanel) return lockedPrimary;
+    return (
+      <div className="flex min-w-0 flex-col">
+        <div
+          className={cn(
+            "flex min-w-0 items-center gap-1",
+            splitPanelRows && "mb-1 border-b border-border/50 pb-1.5",
+          )}
+        >
+          <div className="min-w-0 flex-1">{lockedPrimary}</div>
+          {headerAccessory}
+        </div>
+        {splitPanelRows ? (
+          <span
+            className={cn(
+              "inline-flex h-7 min-w-0 max-w-full items-center justify-start gap-1 rounded-md border border-transparent px-1.75 font-normal text-foreground/70 text-sm sm:h-6 sm:text-xs dark:text-muted-foreground",
+              THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS,
+            )}
+            onContextMenu={handleContextMenu}
+          >
+            {workspaceIcon}
+            <ComposerContextLabel displayMode="panel">{workspaceLabel}</ComposerContextLabel>
+          </span>
+        ) : null}
+      </div>
+    );
   }
 
-  return (
+  const menuBlock = (
     <Menu>
       <MenuTrigger
         render={isPanel ? <ThreadDetailsControl part="select" /> : <ComposerControl size="xs" />}
@@ -474,6 +505,32 @@ const RunContextSelector = memo(function RunContextSelector({
         ) : null}
       </MenuPopup>
     </Menu>
+  );
+  if (!isPanel) return menuBlock;
+  return (
+    <div className="flex min-w-0 flex-col">
+      <div
+        className={cn(
+          "flex min-w-0 items-center gap-1",
+          splitPanelRows && "mb-1 border-b border-border/50 pb-1.5",
+        )}
+      >
+        <div className="min-w-0 flex-1">{menuBlock}</div>
+        {headerAccessory}
+      </div>
+      {splitPanelRows ? (
+        <span
+          className={cn(
+            "inline-flex h-7 min-w-0 max-w-full items-center justify-start gap-1 rounded-md border border-transparent px-1.75 font-normal text-foreground/70 text-sm sm:h-6 sm:text-xs dark:text-muted-foreground",
+            THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS,
+          )}
+          onContextMenu={handleContextMenu}
+        >
+          {workspaceIcon}
+          <ComposerContextLabel displayMode="panel">{workspaceLabel}</ComposerContextLabel>
+        </span>
+      ) : null}
+    </div>
   );
 });
 
@@ -665,6 +722,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   availableEnvironments,
   onEnvironmentChange,
   trailing,
+  headerAccessory,
 }: BranchToolbarProps) {
   const m = useMessages();
   const branchSelectorRef = useRef<BranchToolbarBranchSelectorHandle>(null);
@@ -771,6 +829,7 @@ export const BranchToolbar = memo(function BranchToolbar({
             onUsePreviousWorktree={onUsePreviousWorktree}
             addTargets={addTargets}
             onAddToMachine={onAddToMachine}
+            headerAccessory={headerAccessory}
           />
         ) : null}
         {panelSection !== "workspace" ? (
@@ -823,6 +882,7 @@ export const BranchToolbar = memo(function BranchToolbar({
             onUsePreviousWorktree={onUsePreviousWorktree}
             addTargets={addTargets}
             onAddToMachine={onAddToMachine}
+            headerAccessory={headerAccessory}
           />
         </div>
       ) : null}
