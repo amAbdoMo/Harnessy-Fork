@@ -862,7 +862,7 @@ export const BranchToolbar = memo(function BranchToolbar({
       data-compact={!compactWorkspace && labelsOverflow ? "" : undefined}
       className={cn("gap-1 text-xs font-normal text-foreground/70 dark:text-muted-foreground")}
     >
-      {showGitControls ? (
+      {!compactWorkspace && showGitControls ? (
         <div className="contents @xl/composer-surface:hidden">
           <RunContextSelector
             forceNewWorktree={forceNewWorktree}
@@ -888,7 +888,7 @@ export const BranchToolbar = memo(function BranchToolbar({
           />
         </div>
       ) : null}
-      {showGitControls || showEnvironmentIndicator ? (
+      {!compactWorkspace && (showGitControls || showEnvironmentIndicator) ? (
         <div
           className={cn(
             "min-h-7 min-w-10 items-center gap-1 sm:min-h-6",
@@ -957,6 +957,32 @@ export const BranchToolbar = memo(function BranchToolbar({
         <BranchToolbarBranchSelector
           forceNewWorktree={forceNewWorktree}
           ref={branchSelectorRef}
+          workspaceDetails={
+            compactWorkspace ? (
+              <RunContextSelector
+                forceNewWorktree={forceNewWorktree}
+                offersWorkspaceModes={showGitControls}
+                autoEnvironmentLabel={autoEnvironmentLabel}
+                onAutoEnvironment={onAutoEnvironment}
+                envLocked={envLocked}
+                envModeLocked={envModeLocked}
+                environmentId={environmentId}
+                availableEnvironments={availableEnvironments}
+                showEnvironmentPicker={showEnvironmentPicker}
+                showEnvironmentIndicator={showEnvironmentIndicator}
+                onEnvironmentChange={onEnvironmentChange}
+                effectiveEnvMode={effectiveEnvMode}
+                activeWorktreePath={activeWorktreePath}
+                onEnvModeChange={onEnvModeChange}
+                previousWorktreeLabel={previousWorktreeLabel}
+                previousWorktreeBranch={previousWorktreeSeed?.branch ?? null}
+                onUsePreviousWorktree={onUsePreviousWorktree}
+                addTargets={addTargets}
+                onAddToMachine={onAddToMachine}
+                headerAccessory={headerAccessory}
+              />
+            ) : null
+          }
           className="min-w-0 flex-initial justify-end @xl/composer-surface:ml-auto"
           environmentId={environmentId}
           threadId={threadId}

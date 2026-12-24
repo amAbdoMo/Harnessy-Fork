@@ -25,6 +25,7 @@ import { tickTextContent } from "~/lib/tickTextContent";
 import { ActivitySpinner, measurePill } from "./ComposerActivityPillParts";
 import { approvalPanelTitle, ComposerPendingApprovalPanel } from "./ComposerPendingApprovalPanel";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
+import { type ComposerVoiceStep, ComposerVoiceStepFace } from "./ComposerSpeechButton";
 import { ComposerPendingSecretRequestPanel } from "./SecretRequestCard";
 import "./ComposerActivityPill.css";
 
@@ -67,6 +68,7 @@ export interface ComposerActivityPillProps {
     readonly environmentId: EnvironmentId;
     readonly item: SecretRequestItem;
   } | null;
+  readonly voice?: ComposerVoiceStep | null;
   readonly scroll?: {
     readonly summary: string | null;
     readonly onClick: () => void;
@@ -83,6 +85,7 @@ export const ComposerActivityPill = memo(function ComposerActivityPill({
   question,
   approval,
   secret,
+  voice = null,
   scroll = null,
   parked = false,
 }: ComposerActivityPillProps) {
@@ -93,8 +96,9 @@ export const ComposerActivityPill = memo(function ComposerActivityPill({
   const activeApproval = activeQuestion ? null : approval;
   const activeSecret = activeQuestion || activeApproval ? null : secret;
   const hasRequest = activeQuestion !== null || activeApproval !== null || activeSecret !== null;
+  const activeVoice = !parked && !hasRequest ? voice : null;
   const isBusy = working || compacting;
-  const shown = hasRequest || isBusy;
+  const shown = hasRequest || activeVoice !== null || isBusy;
 
   const questionRequest = activeQuestion?.pendingUserInputs[0];
   const questionKey =
@@ -156,7 +160,10 @@ export const ComposerActivityPill = memo(function ComposerActivityPill({
   return (
     <div
       data-activity="anchor"
-      data-composer-working-pill={isBusy && !hasRequest ? "true" : undefined}
+      data-composer-working-pill={
+        isBusy && !hasRequest && activeVoice === null ? "true" : undefined
+      }
+      data-chat-composer-dictation-pill={activeVoice !== null ? "true" : undefined}
       data-reserve-space={(!parked && shown) || undefined}
       style={parked ? { display: "none" } : undefined}
     >
@@ -187,7 +194,9 @@ export const ComposerActivityPill = memo(function ComposerActivityPill({
           ) : null}
           <div data-activity="summary" data-paired={shown && scroll !== null ? "" : undefined}>
             <PillFace leaving={!visible && !faded}>
-              {shown ? (
+              {activeVoice !== null ? (
+                <ComposerVoiceStepFace step={activeVoice} working={isBusy} />
+              ) : shown ? (
                 <button
                   type="button"
                   data-activity="main"

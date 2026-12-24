@@ -1,14 +1,23 @@
 import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import { speechModelDownloadPercent } from "@t3tools/shared/speech";
 import { msg, useGT, useMessages } from "gt-react";
-import { CheckIcon, MicIcon, XIcon } from "lucide-react";
-import { useEffect, useState, type PointerEvent, type ReactElement } from "react";
+import { CheckIcon, CircleAlertIcon, MicIcon, XIcon } from "lucide-react";
+import {
+  useEffect,
+  useEffectEvent,
+  useState,
+  type PointerEvent,
+  type ReactElement,
+  type ReactNode,
+} from "react";
+import { useNavigate } from "@tanstack/react-router";
 
-import { VoiceInputErrorPill } from "./VoiceInputErrorPill";
+import { ActivitySpinner } from "./ComposerActivityPillParts";
+import { VoiceInputErrorPill, VOICE_ERROR_LABELS } from "./VoiceInputErrorPill";
 import { VoiceInputPill, VoiceWaveform } from "./VoiceInputPill";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
-import { Button } from "../ui/button";
+import { Button, InlineButton } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -119,35 +128,266 @@ function ShortcutTooltip(props: {
   );
 }
 
+/** The recording-stop square, matching the composer's interrupt glyph. */
+function StopGlyph() {
+  return (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 12 12"
+      fill="currentColor"
+      aria-hidden="true"
+      className="size-3 text-destructive"
+    >
+      <rect x="2" y="2" width="8" height="8" rx="1.5" />
+    </svg>
+  );
+}
+
+/** Silence is not a failure: its note is quiet and clears itself after a moment. */
+export function useQuietNoSpeech(state: VoiceInputState, onDismiss: () => void): boolean {
+  const heardNothing = state.phase === "error" && state.errorCode === "no-speech";
+  const dismiss = useEffectEvent(onDismiss);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer clears the "no speech" note
+  useEffect(() => {
+    if (!heardNothing) return;
+    const timer = window.setTimeout(dismiss, 2_500);
+    return () => window.clearTimeout(timer);
+  }, [heardNothing]);
+  return heardNothing;
+}
+
+export interface ComposerVoiceStep {
+  readonly state: VoiceInputState;
+  readonly level: number;
+  readonly recordingStartedAt: number | null;
+  readonly disabled: boolean;
+  readonly finishShortcutLabel?: string | null;
+  onStart(): void;
+  onStop(): void;
+  onCancel(): void;
+  onSkipPostProcessing(): void;
+}
+
+export function composerVoiceStepShown(step: Pick<ComposerVoiceStep, "state">): boolean {
+  return step.state.phase !== "idle";
+}
+
+export function ComposerVoiceStepFace({
+  step,
+  working,
+}: {
+  readonly step: ComposerVoiceStep;
+  readonly working: boolean;
+}) {
+  const gt = useGT();
+  const resolve = useMessages();
+  const navigate = useNavigate();
+  const { state } = step;
+  const presentation = resolveSpeechPresentation(state, null, resolve);
+
+  let face: ReactNode;
+  let controls: ReactNode = null;
+
+  if (state.phase === "recording") {
+    face = (
+      <span
+        data-activity="dictation"
+        role="status"
+        aria-live="off"
+        aria-label={presentation.status ?? undefined}
+        className="flex min-w-0 items-center gap-2 px-3"
+      >
+        {working ? <ActivitySpinner /> : null}
+        <RecordingStatus
+          preparing={false}
+          level={step.level}
+          recordingStartedAt={step.recordingStartedAt}
+        />
+      </span>
+    );
+    controls = (
+      <>
+        <SharedTooltipTrigger
+          render={
+            <InlineButton
+              aria-label={gt("Cancel voice input")}
+              onPointerDown={keepFocus}
+              onClick={step.onCancel}
+            />
+          }
+          label={gt("Cancel voice input ({shortcut})", { shortcut: "Esc" })}
+        >
+          <XIcon aria-hidden />
+        </SharedTooltipTrigger>
+        <SharedTooltipTrigger
+          render={
+            <InlineButton
+              aria-label={gt("Finish voice input")}
+              onPointerDown={keepFocus}
+              onClick={step.onStop}
+            />
+          }
+          label={
+            step.finishShortcutLabel
+              ? gt("Finish voice input ({shortcut})", { shortcut: step.finishShortcutLabel })
+              : gt("Finish voice input")
+          }
+        >
+          <CheckIcon aria-hidden />
+        </SharedTooltipTrigger>
+      </>
+    );
+  } else if (state.phase === "error" && state.errorCode === "no-speech") {
+    face = (
+      <span data-activity="main" role="status" className="text-muted-foreground">
+        <span className="max-w-72 truncate">{gt("No speech heard")}</span>
+      </span>
+    );
+  } else if (state.phase === "error") {
+    const message = state.error ?? gt("Voice input failed");
+    const errorLabel = state.errorCode ? VOICE_ERROR_LABELS[state.errorCode] : undefined;
+    const openSettings = state.errorAction === "settings";
+    const actionText = openSettings
+      ? gt("Settings")
+      : state.errorCode === "transcription-failed"
+        ? gt("Retry", { $context: "verb, retries transcription" })
+        : gt("Record again");
+    const actionLabel = openSettings
+      ? gt("Open voice settings")
+      : state.errorCode === "transcription-failed"
+        ? gt("Retry transcription")
+        : gt("Record again");
+    face = (
+      <SharedTooltipTrigger
+        render={<span data-activity="main" tabIndex={0} role="status" aria-label={message} />}
+        label={message}
+      >
+        <CircleAlertIcon aria-hidden className="text-destructive" />
+        <span className="max-w-72 truncate">
+          {errorLabel ? resolve(errorLabel) : gt("Voice input failed")}
+        </span>
+      </SharedTooltipTrigger>
+    );
+    controls = (
+      <>
+        {state.errorAction ? (
+          <InlineButton
+            aria-label={actionLabel}
+            disabled={step.disabled && !openSettings}
+            onPointerDown={keepFocus}
+            onClick={() => {
+              if (openSettings) {
+                step.onCancel();
+                void navigate({ to: "/settings/voice" });
+              } else {
+                step.onStart();
+              }
+            }}
+          >
+            {actionText}
+          </InlineButton>
+        ) : null}
+        <SharedTooltipTrigger
+          render={
+            <InlineButton
+              aria-label={gt("Dismiss voice input error")}
+              onPointerDown={keepFocus}
+              onClick={step.onCancel}
+            />
+          }
+          label={gt("Dismiss ({shortcut})", { shortcut: "Esc" })}
+        >
+          <XIcon aria-hidden />
+        </SharedTooltipTrigger>
+      </>
+    );
+  } else {
+    face = (
+      <span data-activity="main" role="status">
+        <ActivitySpinner />
+        <span className="max-w-72 truncate">{presentation.status}</span>
+      </span>
+    );
+    if (state.phase === "post-processing") {
+      controls = (
+        <InlineButton onPointerDown={keepFocus} onClick={step.onSkipPostProcessing}>
+          {gt("Skip", { $context: "verb, skips cleaning up the transcript" })}
+        </InlineButton>
+      );
+    }
+  }
+
+  return (
+    <>
+      {face}
+      {controls ? <span data-activity="controls">{controls}</span> : null}
+    </>
+  );
+}
+
 export function ComposerSpeechButton(props: {
   state: VoiceInputState;
   shortcutLabel?: string | null;
   disabled?: boolean;
   /** Compact matches the `xs` buttons beside text-field editors. */
   size?: "default" | "compact";
+  /** Report active dictation states in ComposerActivityPill so this button keeps one size. */
+  floatingStatus?: boolean;
   onStart(): void;
+  onStop?: (() => void) | undefined;
 }) {
   const gt = useGT();
-  if (props.state.phase !== "idle") return null;
-  const label = gt("Start voice input");
+  const resolve = useMessages();
+  const { phase } = props.state;
+  if (!props.floatingStatus && phase !== "idle") return null;
+
+  const recording = phase === "recording";
+  const idle = phase === "idle" || phase === "error";
+  const label = idle
+    ? phase === "error" && props.state.errorCode === "transcription-failed"
+      ? gt("Retry transcription")
+      : gt("Start voice input")
+    : recording
+      ? gt("Stop voice input")
+      : (resolveSpeechPresentation(props.state, null, resolve).status ?? gt("Start voice input"));
+
+  const onClick = () => {
+    if (recording) {
+      props.onStop?.();
+    } else if (idle && !props.disabled) {
+      props.onStart();
+    }
+  };
 
   return (
-    <ShortcutTooltip label={label} shortcut={props.shortcutLabel}>
-      <Button
-        type="button"
-        size={props.size === "compact" ? "icon-xs" : "icon-sm"}
-        variant="ghost"
-        aria-label={label}
-        disabled={props.disabled}
-        onPointerDown={keepFocus}
-        onClick={() => {
-          if (!props.disabled) props.onStart();
-        }}
-        className="shrink-0"
-      >
-        <MicIcon />
-      </Button>
-    </ShortcutTooltip>
+    <SharedTooltipTrigger
+      render={
+        <Button
+          type="button"
+          size={props.size === "compact" ? "icon-xs" : "icon-sm"}
+          variant="ghost"
+          aria-label={label}
+          aria-busy={!idle && !recording ? true : undefined}
+          aria-disabled={!idle && !recording ? true : undefined}
+          disabled={idle && props.disabled}
+          onPointerDown={keepFocus}
+          onClick={onClick}
+          className="shrink-0"
+        />
+      }
+      label={
+        <>
+          <div>
+            {label}
+            {(idle || recording) && props.shortcutLabel ? ` (${props.shortcutLabel})` : ""}
+          </div>
+          {recording ? <div>{gt("Esc discards the recording")}</div> : null}
+        </>
+      }
+    >
+      {idle ? <MicIcon /> : recording ? <StopGlyph /> : <Spinner aria-hidden size="sm" />}
+    </SharedTooltipTrigger>
   );
 }
 

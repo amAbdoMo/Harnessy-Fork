@@ -96,4 +96,52 @@ describe("ComposerActivityPill", () => {
     await screen.getByRole("button", { name: "Approve" }).click();
     expect(onRespond).toHaveBeenCalledWith(RuntimeRequestId.make("req-1"), "accept");
   });
+
+  it("floats active voice recording cleanly above the composer surface", async () => {
+    const onStop = vi.fn();
+    const onCancel = vi.fn();
+    await using screen = await render(
+      <div className="p-24">
+        <div data-chat-composer-stack="true" className="relative mx-auto w-[640px]">
+          <ComposerActivityPill
+            environmentId={ENV_ID}
+            working={false}
+            startedAt={null}
+            question={null}
+            approval={null}
+            secret={null}
+            voice={{
+              state: { phase: "recording", error: null, errorAction: null },
+              level: 0.4,
+              recordingStartedAt: Date.parse(FIXED_TIMESTAMP),
+              disabled: false,
+              onStart: vi.fn(),
+              onStop,
+              onCancel,
+              onSkipPostProcessing: vi.fn(),
+            }}
+          />
+          <ComposerSurface.Shell>
+            <ComposerSurface.Host>
+              <ComposerSurface.Main>
+                <div data-testid="composer-box" className="h-24 w-full" />
+              </ComposerSurface.Main>
+            </ComposerSurface.Host>
+          </ComposerSurface.Shell>
+        </div>
+      </div>,
+    );
+
+    const pillFrame = screen.container.querySelector<HTMLElement>('[data-activity="frame"]');
+    const composerHost = screen.container.querySelector<HTMLElement>('[data-slot="composer-host"]');
+    expect(pillFrame).not.toBeNull();
+    expect(composerHost).not.toBeNull();
+    expect(pillFrame!.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      composerHost!.getBoundingClientRect().top - 4,
+    );
+    await screen.getByRole("button", { name: "Finish voice input" }).click();
+    expect(onStop).toHaveBeenCalledTimes(1);
+    await screen.getByRole("button", { name: "Cancel voice input" }).click();
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
 });

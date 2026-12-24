@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { observeResize } from "../../lib/observeResize";
 
 function measureComposerMultilinePrompt(body: HTMLElement): boolean | null {
@@ -12,6 +12,17 @@ function measureComposerMultilinePrompt(body: HTMLElement): boolean | null {
     Number.parseFloat(bodyStyle.paddingRight);
   const lineHeight = Number.parseFloat(getComputedStyle(editor).lineHeight);
   const range = document.createRange();
+  // A full-width paragraph includes empty space. Measure its inline content when
+  // the theme moves the actions below a wrapped prompt.
+  const inlineGutter = Number.parseFloat(bodyStyle.getPropertyValue("--composer-inline-gutter"));
+  const paragraph = editor.childElementCount === 1 ? editor.firstElementChild : null;
+  if (Number.isFinite(inlineGutter) && paragraph?.tagName === "P") {
+    range.selectNodeContents(paragraph);
+    const bounds = range.getBoundingClientRect();
+    const actions = body.parentElement?.querySelector<HTMLElement>("[data-chat-composer-actions]");
+    const compactWidth = body.clientWidth - inlineGutter - (actions?.offsetWidth ?? 0);
+    return bounds.height > lineHeight + 1 || bounds.width > compactWidth;
+  }
   range.selectNodeContents(editor);
   const bounds = range.getBoundingClientRect();
 
@@ -25,6 +36,7 @@ export function useComposerMultilinePrompt(): readonly [
   (body: HTMLElement | null) => (() => void) | undefined,
 ] {
   const [isMultiline, setIsMultiline] = useState(false);
+  const measuredMultiline = useRef(false);
   const observeBody = (body: HTMLElement | null) => {
     if (!body) return;
     // Measuring reads layout, so one measurement per frame runs after all of the frame's DOM
@@ -35,12 +47,18 @@ export function useComposerMultilinePrompt(): readonly [
       frame = requestAnimationFrame(() => {
         frame = null;
         const next = measureComposerMultilinePrompt(body);
-        if (next !== null) setIsMultiline(next);
+        if (next === null || next === measuredMultiline.current) return;
+        measuredMultiline.current = next;
+        setIsMultiline(next);
       });
     };
     measure();
     const editor = body.querySelector<HTMLElement>('[data-testid="composer-editor"]');
-    const stopObserving = observeResize(editor ? [body, editor] : body, measure);
+    const actions = body.parentElement?.querySelector<HTMLElement>("[data-chat-composer-actions]");
+    const observed = [body];
+    if (editor) observed.push(editor);
+    if (actions) observed.push(actions);
+    const stopObserving = observeResize(observed, measure);
     const mutationObserver = new MutationObserver(measure);
     mutationObserver.observe(body, { childList: true, characterData: true, subtree: true });
     return () => {

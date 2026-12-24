@@ -316,11 +316,50 @@
   line-height: 16px;
 }
 [data-activity="process"],
-[data-activity="command"] {
+[data-activity="command"],
+[data-activity="controls"] {
   display: flex;
   align-items: center;
   gap: 7px;
   min-width: 0;
+}
+[data-activity="controls"] {
+  margin-inline-start: auto;
+  gap: 3px;
+}
+[data-activity="anchor"] [data-activity="summary"] > [data-activity="controls"] {
+  padding-inline-end: 5px;
+}
+[data-activity="anchor"] [data-activity="summary"][data-paired] > [data-activity="controls"] {
+  padding-inline-end: 7px;
+}
+[data-activity="controls"] [data-slot="inline-button"] {
+  padding: 4px 8px;
+  border-radius: 9px;
+  font-size: 11px;
+  line-height: 15px;
+  text-decoration: none;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+[data-activity="controls"] [data-slot="inline-button"]:enabled:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: var(--foreground);
+}
+[data-activity="anchor"] [data-activity="controls"] [data-slot="inline-button"] svg {
+  width: 12px;
+  height: 12px;
+}
+[data-activity="dictation"] {
+  min-width: 180px;
+  height: 100%;
+}
+[data-activity="dictation"] [data-activity="spark"] {
+  opacity: 0.65;
+  margin-inline-end: 2px;
+}
+[data-activity="frame"] span[data-activity="main"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
 }
 [data-activity="process"] > svg,
 [data-activity="command"] > svg {

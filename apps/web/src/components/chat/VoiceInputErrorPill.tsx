@@ -7,7 +7,7 @@ import { Button } from "../ui/button";
 import { VoiceInputPill } from "./VoiceInputPill";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
-const VOICE_ERROR_LABELS: Readonly<Record<VoiceInputErrorCode, string>> = {
+export const VOICE_ERROR_LABELS: Readonly<Record<VoiceInputErrorCode, string>> = {
   "microphone-blocked": msg("Mic blocked"),
   "draft-unavailable": msg("Draft unavailable"),
   "already-recording": msg("Already recording"),
