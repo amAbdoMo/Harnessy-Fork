@@ -378,6 +378,10 @@
     }
   }
 }
+/* The thread under an inline Settings pane is inert; keep fixed titlebar toggles hidden. */
+:has([data-app-route-inline]) [inert] [data-workspace-titlebar-controls] {
+  visibility: hidden;
+}
 /* Keep the thread details card crisp and aligned like refurnish. */
 [data-slot="composer-shell"]
   [data-chat-composer-floating-layer]:is(

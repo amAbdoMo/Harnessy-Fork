@@ -161,9 +161,11 @@ function SettingsContentLayout() {
       <div className="relative flex min-h-0 flex-1">
         <SettingsSidebarNav pathname={navPathname} />
         <div {...contentArea} className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <header className="flex h-12 shrink-0 items-center gap-3 border-b ps-5 pe-2">
-            <SettingsBreadcrumb pathname={pathname} />
-            <div className="ms-auto flex shrink-0 items-center gap-1">
+          <header className="flex h-12 shrink-0 items-center gap-3 border-b ps-5 pe-(--workspace-controls-right) [-webkit-app-region:drag]">
+            <div className="min-w-0 [-webkit-app-region:no-drag]">
+              <SettingsBreadcrumb pathname={pathname} />
+            </div>
+            <div className="ms-auto flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
               {pathname === "/settings/general" ? (
                 <RestoreDeviceDefaultsButton
                   onRestored={() => setRestoreSignal((value) => value + 1)}
