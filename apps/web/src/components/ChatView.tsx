@@ -1981,13 +1981,14 @@ export default function ChatView(props: ChatViewProps) {
         );
   const showComposerContextStrip =
     !embedded &&
-    shouldShowComposerContextStrip({
+    (shouldShowComposerContextStrip({
       isDraftHeroState,
-      persistInActiveThreads: settings.persistComposerContextStrip,
+      persistInActiveThreads: true,
       hasActiveProject: activeProject !== null && !showProviderSubagentBar,
       isGitRepo,
       showEnvironmentIndicator: showComposerEnvironmentIndicator,
-    });
+    }) ||
+      (activeProject !== null && !showProviderSubagentBar));
   const terminalShortcutLabelOptions = {
     context: {
       terminalFocus: true,
@@ -3842,7 +3843,7 @@ export default function ChatView(props: ChatViewProps) {
                 />
               </WorkspaceMutationIdContext>
 
-              {showScrollToBottom && !isThreadFindActive && (
+              {!composerMounted && showScrollToBottom && !isThreadFindActive && (
                 <ScrollToEndButton
                   bottom={scrollToEndClearance + 4}
                   summary={scrollToEndSummary}
@@ -3875,9 +3876,9 @@ export default function ChatView(props: ChatViewProps) {
                   className="group/composer-stack pointer-events-auto relative z-10 mx-auto w-full max-w-(--chat-content-max-width)"
                 >
                   {isDraftHeroState ? (
-                    <div className="absolute inset-x-0 bottom-full">
+                    <div data-draft-headline="" className="absolute inset-x-0 bottom-full">
                       <div
-                        className="pb-4 group-has-data-[composer-shoulder-tab]/composer-stack:pb-0"
+                        className="pb-4 group-has-data-[composer-shoulder-tab]/composer-stack:pb-0 group-has-data-[reserve-space]/composer-stack:pb-14"
                         style={
                           forceExpandedMobileComposer
                             ? { viewTransitionName: MOBILE_DRAFT_HEADLINE_VIEW_TRANSITION_NAME }
@@ -3964,7 +3965,16 @@ export default function ChatView(props: ChatViewProps) {
                                   isLocalDraftThread && activeProject === null
                                 }
                                 phase={phase}
+                                isCompacting={isCompacting}
                                 activeWorkStartedAt={activeWorkStartedAt}
+                                scrollToEnd={
+                                  showScrollToBottom && !isThreadFindActive
+                                    ? {
+                                        summary: scrollToEndSummary,
+                                        onClick: () => scrollToEnd(true),
+                                      }
+                                    : null
+                                }
                                 canSteer={canSteer}
                                 canInterrupt={canInterruptRunningThread}
                                 isSendBusy={
@@ -4050,9 +4060,7 @@ export default function ChatView(props: ChatViewProps) {
                                   (activeThreadShell ?? activeThread)?.pullRequests
                                 }
                                 onComposerOverlayHeightChange={publishComposerOverlayHeightStable}
-                                permissionsShownInStrip={
-                                  showComposerContextStrip && !isServerThread
-                                }
+                                permissionsShownInStrip={showComposerContextStrip}
                                 promptRef={promptRef}
                                 composerImagesRef={composerImagesRef}
                                 composerFilesRef={composerFilesRef}
@@ -4153,27 +4161,23 @@ export default function ChatView(props: ChatViewProps) {
                                       : undefined
                                   }
                                   availableEnvironments={logicalProjectEnvironments}
-                                  {...(isServerThread
-                                    ? {}
-                                    : {
-                                        trailing: (
-                                          <ComposerContextPermissions
-                                            environmentId={environmentId}
-                                            runtimeMode={runtimeMode}
-                                            supportedRuntimeModes={draftSupportedRuntimeModes(
-                                              activeProviderStatus?.supportedRuntimeModes,
-                                              multipleModelSelections,
-                                              providerStatuses,
-                                            )}
-                                            instanceId={draftRuntimeModeLimitsInstance(
-                                              activeProviderStatus?.instanceId,
-                                              multipleModelSelections,
-                                            )}
-                                            cwd={gitCwd}
-                                            onRuntimeModeChange={handleRuntimeModeChangeStable}
-                                          />
-                                        ),
-                                      })}
+                                  trailing={
+                                    <ComposerContextPermissions
+                                      environmentId={environmentId}
+                                      runtimeMode={runtimeMode}
+                                      supportedRuntimeModes={draftSupportedRuntimeModes(
+                                        activeProviderStatus?.supportedRuntimeModes,
+                                        multipleModelSelections,
+                                        providerStatuses,
+                                      )}
+                                      instanceId={draftRuntimeModeLimitsInstance(
+                                        activeProviderStatus?.instanceId,
+                                        multipleModelSelections,
+                                      )}
+                                      cwd={gitCwd}
+                                      onRuntimeModeChange={handleRuntimeModeChangeStable}
+                                    />
+                                  }
                                 />
                               </div>
                             )}

@@ -40,12 +40,19 @@ const APPROVAL_PRESENTATION = {
   },
 } satisfies Record<PendingApproval["requestKind"], { label: string; detailLabel: string }>;
 
+export function approvalPanelTitle(approval: PendingApproval): string {
+  return approval.pushHooks
+    ? PUSH_HOOKS_APPROVAL_LABEL
+    : APPROVAL_PRESENTATION[approval.requestKind].label;
+}
+
 export const ComposerPendingApprovalPanel = memo(function ComposerPendingApprovalPanel({
   approval,
   pendingCount,
   disabled,
   isResponding,
   onRespondToApproval,
+  inPill = false,
 }: {
   approval: PendingApproval;
   pendingCount: number;
@@ -55,6 +62,7 @@ export const ComposerPendingApprovalPanel = memo(function ComposerPendingApprova
     requestId: RuntimeRequestId,
     decision: ProviderApprovalDecision,
   ) => Promise<unknown>;
+  inPill?: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -68,6 +76,115 @@ export const ComposerPendingApprovalPanel = memo(function ComposerPendingApprova
     ? m(PUSH_HOOKS_APPROVAL_QUESTION)
     : approval.detail?.trim() || null;
 
+  const body = (
+    <div
+      role="group"
+      aria-label={label}
+      data-v2-item-type="approval_request"
+      data-pending-approval-dock="true"
+      className={
+        inPill
+          ? "flex min-w-0 flex-col gap-2 px-1 pt-1 pb-0.5 text-xs"
+          : "flex flex-col gap-2.5 px-3.5 pt-2.5 pb-2"
+      }
+    >
+      {inPill && (approval.appName || approval.fullAccessOverride) ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1">
+          {approval.appName ? (
+            <span className="min-w-0 truncate text-muted-foreground">{approval.appName}</span>
+          ) : null}
+          {approval.fullAccessOverride ? (
+            <span className="ms-auto">
+              <Popover>
+                <PopoverTrigger openOnHover render={<InlineButton tone="muted" />}>
+                  {m(FULL_ACCESS_OVERRIDE_QUESTION)}
+                </PopoverTrigger>
+                <PopoverPopup
+                  aria-label={m(FULL_ACCESS_OVERRIDE_QUESTION)}
+                  tooltipStyle
+                  side="top"
+                  align="start"
+                >
+                  <p className="max-w-72 text-xs leading-relaxed text-foreground">
+                    {fullAccessOverrideExplanation(approval.fullAccessOverride, m)}
+                  </p>
+                </PopoverPopup>
+              </Popover>
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      <div className={inPill ? "flex min-w-0 flex-col gap-2 px-1 pt-0.5" : "contents"}>
+        {pushHooks ? (
+          <div className="flex flex-col gap-1.5">
+            <span className="block min-w-0 text-xs text-foreground select-text! wrap-anywhere">
+              {m(PUSH_HOOKS_APPROVAL_QUESTION)}
+            </span>
+            <PushHooksApprovalDetails pushHooks={pushHooks} />
+          </div>
+        ) : (
+          <ApprovalText
+            text={approval.detail || label}
+            label={m(presentation.detailLabel)}
+            className={
+              inPill
+                ? approval.requestKind === "command"
+                  ? "text-xs/5 text-foreground"
+                  : "font-sans text-xs/5 text-muted-foreground"
+                : "rounded-lg bg-background/55 px-2.5 py-2 text-xs/5 text-foreground"
+            }
+          />
+        )}
+        {!inPill && approval.appName ? (
+          <span className="text-xs text-muted-foreground wrap-anywhere">{approval.appName}</span>
+        ) : null}
+        {approval.reason ? (
+          <span className="text-xs text-muted-foreground select-text wrap-anywhere">
+            {approval.reason}
+          </span>
+        ) : null}
+      </div>
+      {canRespond ? (
+        <ComposerPendingApprovalActions
+          presentation={inPill ? "pill" : "dock"}
+          requestId={approval.requestId}
+          disabled={disabled}
+          isResponding={isResponding}
+          canRespond={canRespond}
+          options={approval.options}
+          onRespondToApproval={onRespondToApproval}
+        />
+      ) : (
+        <span className="text-xs text-warning">
+          <T>Provider process is gone. Interrupt or restart the run to respond.</T>
+        </span>
+      )}
+      {!inPill && approval.fullAccessOverride ? (
+        <div>
+          <Popover>
+            <PopoverTrigger openOnHover render={<InlineButton tone="muted" />}>
+              {m(FULL_ACCESS_OVERRIDE_QUESTION)}
+            </PopoverTrigger>
+            <PopoverPopup
+              aria-label={m(FULL_ACCESS_OVERRIDE_QUESTION)}
+              tooltipStyle
+              side="top"
+              align="start"
+            >
+              <p className="max-w-72 text-xs leading-relaxed text-foreground">
+                {fullAccessOverrideExplanation(approval.fullAccessOverride, m)}
+              </p>
+            </PopoverPopup>
+          </Popover>
+        </div>
+      ) : null}
+    </div>
+  );
+
+  if (inPill) {
+    return body;
+  }
+
   return (
     <Collapsible
       open={!isCollapsed}
@@ -78,66 +195,7 @@ export const ComposerPendingApprovalPanel = memo(function ComposerPendingApprova
     >
       <CollapsiblePanel>
         <ComposerBanner.Scroll>
-          <ComposerBanner.Body className="flex flex-col gap-2.5 px-3.5 pt-2.5 pb-2">
-            {pushHooks ? (
-              <div className="flex flex-col gap-1.5">
-                <span className="block min-w-0 text-xs text-foreground select-text! wrap-anywhere">
-                  {m(PUSH_HOOKS_APPROVAL_QUESTION)}
-                </span>
-                <PushHooksApprovalDetails pushHooks={pushHooks} />
-              </div>
-            ) : (
-              <ApprovalText
-                text={approval.detail || label}
-                label={m(presentation.detailLabel)}
-                className="rounded-lg bg-background/55 px-2.5 py-2 text-xs/5 text-foreground"
-              />
-            )}
-            {approval.appName ? (
-              <span className="text-xs text-muted-foreground wrap-anywhere">
-                {approval.appName}
-              </span>
-            ) : null}
-            {approval.reason ? (
-              <span className="text-xs text-muted-foreground select-text wrap-anywhere">
-                {approval.reason}
-              </span>
-            ) : null}
-            {canRespond ? (
-              <ComposerPendingApprovalActions
-                presentation="dock"
-                requestId={approval.requestId}
-                disabled={disabled}
-                isResponding={isResponding}
-                canRespond={canRespond}
-                options={approval.options}
-                onRespondToApproval={onRespondToApproval}
-              />
-            ) : (
-              <span className="text-xs text-warning">
-                <T>Provider process is gone. Interrupt or restart the run to respond.</T>
-              </span>
-            )}
-            {approval.fullAccessOverride ? (
-              <div>
-                <Popover>
-                  <PopoverTrigger openOnHover render={<InlineButton tone="muted" />}>
-                    {m(FULL_ACCESS_OVERRIDE_QUESTION)}
-                  </PopoverTrigger>
-                  <PopoverPopup
-                    aria-label={m(FULL_ACCESS_OVERRIDE_QUESTION)}
-                    tooltipStyle
-                    side="top"
-                    align="start"
-                  >
-                    <p className="max-w-72 text-xs leading-relaxed text-foreground">
-                      {fullAccessOverrideExplanation(approval.fullAccessOverride, m)}
-                    </p>
-                  </PopoverPopup>
-                </Popover>
-              </div>
-            ) : null}
-          </ComposerBanner.Body>
+          <ComposerBanner.Body className="p-0">{body}</ComposerBanner.Body>
         </ComposerBanner.Scroll>
       </CollapsiblePanel>
       <CollapsibleTrigger

@@ -1,0 +1,392 @@
+/* Muted rack and chip text sits on tinted surfaces. Keep it AA on light themes. */
+:root {
+  --classic-muted: var(--contrast-muted-foreground);
+}
+:root:not(.dark) {
+  --classic-muted: color-mix(
+    in oklab,
+    var(--contrast-muted-foreground) 85%,
+    var(--contrast-foreground)
+  );
+}
+/* Focus inside the composer is neutral like the activity pill; the accent reads as a primary
+   action. Utilities read --contrast-ring, so it is recomputed from this ring. */
+[data-slot="composer-shell"] {
+  --ring: color-mix(in srgb, var(--foreground) 45%, transparent);
+  --contrast-ring: color-mix(
+    in oklab,
+    color-mix(in oklab, var(--ring) var(--appearance-contrast-base), var(--background)),
+    var(--appearance-contrast-target) var(--appearance-contrast-border-boost)
+  );
+}
+/* Classic two-row composer tray matching refurnish. Keeps mobile collapsed & voice layouts intact. */
+[data-slot="composer-shell"]:has(
+    [data-chat-composer-mobile-collapsed="false"] [data-chat-composer-footer]
+  ):has(
+    [data-chat-composer-actions] > :is(button, span):last-child,
+    [data-chat-composer-actions] > div button[type="submit"]
+  ):not(
+    :has(
+      [data-chat-composer-actions]
+        > div:not(
+          [data-chat-composer-controls],
+          .absolute.bottom-full,
+          [data-composer-answer-actions]
+        ),
+      [data-chat-composer-mobile-pending-actions]
+    )
+  ) {
+  --tray-space: 35px;
+  /* One opaque backing across the workspace and model controls. */
+  &::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: calc(var(--tray-space) + 18px);
+    border-radius: 0 0 16px 16px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 4%, transparent);
+    z-index: -1;
+    background: color-mix(in srgb, var(--background) 95%, var(--foreground));
+    pointer-events: none;
+  }
+  [data-slot="composer-context-strip"] {
+    background: transparent !important;
+    backdrop-filter: none !important;
+  }
+  --model-space: 100%;
+  &[data-context-row] {
+    --model-space: clamp(142px, 32%, 310px);
+  }
+  &[data-context-row]:has(
+      [data-slot="composer-context-strip"]:not([data-workspace-summary]) > :only-child
+    ):has([data-composer-shortcut="composer.effort"][data-slot="menu-trigger"]) {
+    --model-space: min(60%, 310px);
+  }
+  &:has([data-workspace-summary], [data-composer-no-project]) {
+    --model-space: clamp(160px, 47%, 300px);
+  }
+  &::before,
+  [data-slot="composer-host"]::before,
+  [data-slot="composer-host"]::after {
+    bottom: var(--tray-space) !important;
+  }
+  [data-slot="composer-host"] {
+    box-shadow: none !important;
+  }
+  [data-chat-composer-main-surface] {
+    padding: 0 !important;
+  }
+  [data-chat-composer-surface] {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: minmax(48px, auto) var(--tray-space);
+    align-items: start;
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 var(--tray-space);
+      pointer-events: none;
+      border-radius: 16px;
+      box-shadow: var(--shadow-composer);
+    }
+    .dark &::before {
+      box-shadow: none;
+    }
+  }
+  [data-chat-composer-body] {
+    grid-area: 1/2;
+    min-width: 0;
+    padding: 14px 8px 14px 14px !important;
+  }
+  &:has([data-chat-composer-footer] > :not([data-chat-composer-actions]))
+    [data-chat-composer-body] {
+    padding-inline-start: 6px !important;
+  }
+  .composer-tiptap {
+    min-height: 28px !important;
+    line-height: 20px !important;
+  }
+  [data-chat-composer-body] div:has(> div > .composer-tiptap) > div:last-child:not(:first-child) {
+    line-height: 20px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  [data-chat-composer-footer] {
+    display: contents !important;
+    & > :not([data-chat-composer-actions]) {
+      grid-area: 1/1;
+      margin: 8px 0 0 4px !important;
+    }
+    & > :not([data-chat-composer-actions]) button {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+    }
+    & > :not([data-chat-composer-actions]) svg {
+      width: 18px;
+      height: 18px;
+      translate: none;
+    }
+  }
+  [data-chat-composer-actions] {
+    position: static !important;
+    grid-area: 1/3;
+    margin: 8px 14px 0 0;
+    gap: 0 !important;
+    background: color-mix(in srgb, var(--foreground) 7%, transparent);
+    border-radius: 12px;
+    & > button,
+    & > span > button {
+      width: 32px !important;
+      height: 32px !important;
+      border-radius: 12px !important;
+      background-clip: padding-box !important;
+      border: 2px solid transparent !important;
+      box-shadow: none !important;
+      scale: 1 !important;
+      & > svg.lucide {
+        width: 14px;
+        height: 14px;
+      }
+    }
+  }
+  [data-chat-composer-controls="footer"] {
+    position: absolute !important;
+    inset-inline-end: 8px;
+    bottom: 0;
+    width: calc(var(--model-space) - 10px);
+    height: var(--tray-space);
+    gap: 0;
+    & button {
+      font-size: 12px !important;
+      height: 24px;
+    }
+    button:is(
+      [data-chat-provider-model-picker],
+      [data-composer-shortcut="composer.effort"],
+      [data-composer-shortcut="composer.mode"]
+    ) {
+      padding-inline: 7px;
+      font-weight: 400;
+      line-height: 16px;
+      column-gap: 6px;
+      svg {
+        margin-inline: 0;
+      }
+    }
+    [data-chat-provider-model-picker] {
+      flex-shrink: 1;
+      min-width: 32px;
+      justify-content: start;
+    }
+  }
+  [data-slot="composer-host"] + :has([data-slot="composer-context-strip"]) {
+    position: absolute;
+    inset-inline-start: 0;
+    bottom: 0;
+    width: calc(100% - var(--model-space));
+    z-index: 12;
+  }
+  /* Give the prompt the card's full line once it wraps or has attachments. */
+  &:has([data-composer-attachments], [data-composer-multiline]) {
+    [data-chat-composer-body] {
+      display: flex;
+      flex-direction: column;
+      grid-area: 1/1/2/-1;
+      --composer-inline-gutter: 68px;
+      padding: 12px 0 44px !important;
+      gap: 6px;
+    }
+    [data-composer-prompt] {
+      margin-inline: 10px;
+      margin-bottom: 3px;
+    }
+    &:has([data-chat-composer-footer] > :not([data-chat-composer-actions])) [data-composer-prompt] {
+      margin-inline-start: 14px;
+    }
+    [data-chat-composer-footer] > :not([data-chat-composer-actions]) {
+      z-index: 1;
+      align-self: end;
+      margin: 0 0 8px 4px !important;
+    }
+    [data-chat-composer-actions] {
+      align-self: end;
+      z-index: 1;
+      margin: 0 14px 8px 0;
+    }
+  }
+  @container composer-surface (max-width:550px) {
+    [data-slot="composer-context-strip"] {
+      font-size: 12px;
+    }
+  }
+  @container composer-surface (max-width:330px) {
+    [data-chat-composer-controls="footer"],
+    [data-slot="composer-host"] + :has([data-slot="composer-context-strip"]) {
+      --model-space: 162px;
+    }
+  }
+  [data-slot="composer-context-strip"] {
+    height: var(--tray-space);
+    padding: 0 0 0 7px !important;
+    gap: 4px;
+    & > :only-child {
+      margin-inline-start: 0 !important;
+    }
+  }
+  &:has([data-slot="composer-context-strip"] [data-composer-shortcut="composer.mode"]) {
+    --model-space: 190px;
+    &:has(
+        [data-composer-shortcut="composer.effort"] > [data-composer-control-label]:only-of-type
+      ):has([data-composer-shortcut~="composer.workspace"]) {
+      --model-space: 162px;
+    }
+    --access-space: var(--tray-access-width, 97px);
+    [data-chat-composer-controls="footer"] {
+      inset-inline-end: calc(6px + var(--tray-access-width, 97px)) !important;
+    }
+    [data-slot="composer-host"] + :has([data-slot="composer-context-strip"]) {
+      width: calc(100% - var(--model-space) - var(--access-space));
+    }
+    [data-slot="composer-context-strip"] {
+      overflow: visible !important;
+      [data-composer-shortcut="composer.mode"] {
+        position: absolute !important;
+        inset-inline-end: calc(6px - var(--model-space) - var(--access-space));
+        width: max-content;
+        max-width: min(35cqi, 180px) !important;
+        font-size: 12px !important;
+        color: var(--foreground);
+        [data-composer-label] {
+          max-width: none !important;
+        }
+        [data-composer-label-motion] {
+          opacity: 1 !important;
+        }
+      }
+    }
+    @container composer-surface (max-width:504px) {
+      [data-slot="composer-context-strip"]
+        [data-composer-shortcut="composer.mode"]
+        [data-composer-label] {
+        display: none;
+      }
+    }
+  }
+}
+[data-chat-composer-form]
+  [data-chat-provider-model-picker-label]
+  + span:has([data-composer-control-label]) {
+  margin-inline-start: 6px;
+}
+[data-slot="composer-context-strip"]
+  :is(
+    [data-orientation="vertical"],
+    [data-slot="separator"],
+    [role="separator"]
+  )[data-composer-context-control] {
+  display: none !important;
+}
+[data-slot="composer-context-strip"] > * {
+  margin-inline-start: 0 !important;
+  flex-grow: 0 !important;
+  flex-basis: auto !important;
+}
+[data-slot="composer-shell"]
+  button:is(
+    [data-chat-provider-model-picker],
+    [data-composer-shortcut="composer.effort"],
+    [data-composer-shortcut="composer.mode"]
+  ):not(:hover, :active, :focus-visible, [data-popup-open], [aria-expanded="true"]) {
+  color: var(--classic-muted) !important;
+}
+[data-slot="composer-context-strip"]:has([data-composer-shortcut~="composer.workspace"]) {
+  [data-composer-shortcut~="composer.workspace"] [data-composer-label] {
+    display: none;
+  }
+  [data-composer-shortcut~="composer.workspace"] {
+    flex: none;
+    width: 26px;
+    min-width: 26px;
+    padding: 0;
+    justify-content: center;
+    gap: 0;
+    & > span:has(> svg) {
+      margin: 0 !important;
+    }
+    & svg {
+      margin: 0 !important;
+      width: 12px;
+      height: 12px;
+    }
+  }
+  > div:has([data-composer-shortcut~="composer.workspace"]) {
+    min-width: 0;
+    flex-shrink: 0;
+  }
+  > div:has([data-slot="combobox-trigger"]) {
+    flex-grow: 1 !important;
+    justify-content: flex-start;
+  }
+  [data-composer-shortcut~="composer.host"] [data-composer-label] {
+    max-width: 130px !important;
+  }
+  [data-slot="combobox-trigger"] [data-composer-label] {
+    font-size: 12px;
+    max-width: 240px !important;
+  }
+  [data-composer-label-motion] {
+    opacity: 1 !important;
+  }
+}
+[data-slot="composer-context-strip"][data-workspace-summary]
+  [data-slot="popover-trigger"][data-composer-context-control] {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+}
+[data-slot="composer-context-strip"]:is(
+    [data-workspace-summary],
+    :has([data-composer-shortcut~="composer.workspace"])
+  )
+  [data-slot="combobox-trigger"]:has(> [data-branch-glyph]) {
+  margin-inline-start: -4px;
+  padding-inline-start: 2px;
+  max-width: calc(100% + 4px);
+  & > [data-branch-glyph] {
+    display: none;
+  }
+}
+@container composer-surface (max-width:615px) {
+  [data-slot="composer-context-strip"]
+    [data-composer-shortcut~="composer.host"]
+    [data-composer-label] {
+    display: none;
+  }
+}
+/* Reveal the content once the expanding pill has room for it. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-activity="frame"][data-expanded="true"]
+    :is([data-activity="question"], [data-activity="details"]) {
+    animation: classic-pill-reveal 105ms 125ms ease-out backwards;
+  }
+  @keyframes classic-pill-reveal {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
+/* Keep the thread details card crisp and aligned like refurnish. */
+[data-slot="composer-shell"]
+  [data-chat-composer-floating-layer]:is(
+    [data-slot="menu-popup"],
+    [data-slot="select-popup"],
+    [data-slot="combobox-popup"]
+  ) {
+  border-radius: 12px;
+}

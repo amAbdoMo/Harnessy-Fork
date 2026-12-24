@@ -182,9 +182,9 @@ function UsageAccessRow({
 function usageWindowIcon(label: string) {
   const normalized = label.toLowerCase();
   if (normalized.includes("week") || normalized.includes("7d") || normalized.includes("day")) {
-    return <CalendarIcon className="size-3.5 shrink-0 text-icon-muted" aria-hidden />;
+    return <CalendarIcon className="size-4 shrink-0 text-icon-muted" aria-hidden />;
   }
-  return <ClockIcon className="size-3.5 shrink-0 text-icon-muted" aria-hidden />;
+  return <ClockIcon className="size-4 shrink-0 text-icon-muted" aria-hidden />;
 }
 
 /** The thread's context window. The bar fills as context is used; the tick marks auto-compaction. */
@@ -224,7 +224,7 @@ export function ThreadDetailsContext({
       <div className="flex min-w-0 items-center gap-1">
         <div className="grid min-w-0 flex-1 grid-cols-[auto_minmax(2.5rem,1fr)_auto] gap-x-2.5 text-xs">
           <UsageRow
-            icon={<GaugeIcon className="size-3.5 shrink-0 text-icon-muted" aria-hidden />}
+            icon={<GaugeIcon className="size-4 shrink-0 text-icon-muted" aria-hidden />}
             label={gt("Context", { $context: "context window row label" })}
             fill={used}
             tone={used === null ? null : used >= 90 ? "error" : used >= 80 ? "warning" : null}
@@ -279,16 +279,16 @@ export function ThreadDetailsContext({
           <Tooltip>
             <TooltipTrigger
               render={
-                <span className="inline-flex shrink-0 pr-1">
+                <span className="inline-flex shrink-0 pe-1">
                   <Button
                     type="button"
                     size="icon-xs"
-                    variant="ghost"
+                    variant="secondary"
                     aria-label={gt("Compact context")}
                     disabled={compactDisabled}
                     onClick={onCompact}
                   >
-                    <Minimize2Icon className="size-3.5 text-muted-foreground" aria-hidden />
+                    <Minimize2Icon className="size-[13px]" aria-hidden />
                   </Button>
                 </span>
               }
@@ -326,7 +326,25 @@ function LimitRow({
       fill={null}
       tone={limitTone(left)}
       tick={null}
-      value={gt("{left}% left", { left })}
+      value={
+        <span className="inline-flex items-baseline gap-1">
+          <span
+            className={cn(
+              "font-medium",
+              limitTone(left) === "error"
+                ? "text-error-foreground"
+                : limitTone(left) === "warning"
+                  ? "text-warning-foreground"
+                  : "text-foreground",
+            )}
+          >
+            {left}%
+          </span>
+          <span className="font-normal text-muted-foreground">
+            {gt("left", { $context: "remaining usage" })}
+          </span>
+        </span>
+      }
       ariaValue={gt("{left}% left", { left })}
       opensUsage
       tooltip={
@@ -378,7 +396,25 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
       fill={null}
       tone={limitTone(left)}
       tick={null}
-      value={gt("{left}% left", { left })}
+      value={
+        <span className="inline-flex items-baseline gap-1">
+          <span
+            className={cn(
+              "font-medium",
+              limitTone(left) === "error"
+                ? "text-error-foreground"
+                : limitTone(left) === "warning"
+                  ? "text-warning-foreground"
+                  : "text-foreground",
+            )}
+          >
+            {left}%
+          </span>
+          <span className="font-normal text-muted-foreground">
+            {gt("left", { $context: "remaining usage" })}
+          </span>
+        </span>
+      }
       ariaValue={gt("{left}% left", { left })}
       opensUsage
       tooltip={
@@ -424,7 +460,7 @@ export function UsageRow({
   tone,
   tick = null,
   value,
-  ariaValue = value,
+  ariaValue,
   tooltip,
   muted = false,
   opensUsage = false,
@@ -436,17 +472,18 @@ export function UsageRow({
   readonly tone: UsageTone;
   /** A marker on the bar, from 0 to 100. */
   readonly tick?: number | null;
-  readonly value: string;
+  readonly value: ReactNode;
   readonly ariaValue?: string;
   readonly tooltip: ReactNode;
   readonly muted?: boolean;
   readonly opensUsage?: boolean;
 }) {
   const gt = useGT();
+  const resolvedAriaValue = ariaValue ?? (typeof value === "string" ? value : "");
   const rowProps = {
-    "aria-label": gt("{label}: {value}", { label, value: ariaValue }),
+    "aria-label": gt("{label}: {value}", { label, value: resolvedAriaValue }),
     className: cn(
-      "col-span-3 grid h-6 grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
+      "col-span-3 grid h-8 sm:h-7 grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
       opensUsage
         ? "group cursor-pointer active:bg-black/[0.06] dark:active:bg-white/[0.12]"
         : "cursor-default",
@@ -459,12 +496,12 @@ export function UsageRow({
           opensUsage ? <Link to="/usage" {...rowProps} /> : <div tabIndex={0} {...rowProps} />
         }
       >
-        <span className="flex max-w-32 items-center gap-2 truncate text-muted-foreground group-hover:text-foreground">
+        <span className="flex max-w-32 items-center gap-2.5 truncate text-foreground/85 group-hover:text-foreground">
           {icon}
           <span className="truncate">{label}</span>
         </span>
         {fill !== null ? (
-          <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20">
+          <span className="relative h-1 rounded-full bg-black/10 dark:bg-white/[0.08]">
             {fill > 0 ? (
               <span
                 className={cn(
@@ -474,7 +511,7 @@ export function UsageRow({
                     : tone === "warning"
                       ? "bg-warning"
                       : muted
-                        ? "bg-muted-foreground"
+                        ? "bg-foreground/75"
                         : "bg-foreground/80",
                 )}
                 style={{ width: `max(${fill}%, 6px)` }}

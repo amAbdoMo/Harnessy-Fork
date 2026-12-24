@@ -1,6 +1,35 @@
 /* Clerk injects its component styles into the clerk layer (clerkAppearance.cssLayerName). */
 @layer theme, base, clerk, components, utilities;
 @import "tailwindcss";
+@import "./classicLayout.css";
+
+/* In the Classic tray, let the model and effort take their intrinsic width.
+   Anchor the remaining workspace strip to that width, including long model names. */
+@supports (width: anchor-size(--composer-models inline)) {
+  [data-slot="composer-shell"] {
+    anchor-scope: --composer-models;
+  }
+  @container composer-surface (min-width: 1px) and style(--tray-space) {
+    [data-slot="composer-shell"]:has(
+      [data-slot="composer-context-strip"] [data-composer-shortcut="composer.mode"]
+    ) {
+      [data-chat-composer-controls="footer"] {
+        anchor-name: --composer-models;
+        width: max-content !important;
+        max-width: min(58cqi, 100cqi - var(--tray-access-width, 97px) - clamp(60px, 23cqi, 140px));
+      }
+      [data-slot="composer-host"] + :has([data-slot="composer-context-strip"]) {
+        width: calc(
+          100% - anchor-size(--composer-models inline, var(--model-space)) - 10px -
+            var(--tray-access-width, 97px)
+        ) !important;
+      }
+      [data-slot="composer-context-strip"] [data-composer-shortcut="composer.mode"] {
+        inset-inline-end: calc(100% - 100cqi + 6px) !important;
+      }
+    }
+  }
+}
 
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));

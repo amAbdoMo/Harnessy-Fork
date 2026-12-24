@@ -84,7 +84,7 @@ import {
   useState,
 } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import {
   clampCollapsedComposerCursor,
   type ComposerTrigger,
@@ -240,10 +240,7 @@ import {
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import type { SecretRequestItem } from "@t3tools/client-runtime/secret-request";
-import { ComposerPendingApprovalPanel } from "./ComposerPendingApprovalPanel";
-import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
-import { ComposerWorkingPill } from "./ComposerWorkingPill";
-import { ComposerPendingSecretRequestPanel } from "./SecretRequestCard";
+import { ComposerActivityPill } from "./ComposerActivityPill";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
 import { getComposerPromptInjectionState, getComposerReasoningStep } from "./composerProviderState";
@@ -429,7 +426,9 @@ export interface ChatComposerProps {
   projectSelectionRequired: boolean;
 
   phase: SessionPhase;
+  isCompacting?: boolean;
   activeWorkStartedAt?: string | null;
+  scrollToEnd?: { readonly summary: string | null; readonly onClick: () => void } | null;
   canInterrupt: boolean;
   isSendBusy: boolean;
   canResume: boolean;
@@ -593,7 +592,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     forceExpandedOnMobile,
     projectSelectionRequired,
     phase,
+    isCompacting = false,
     activeWorkStartedAt = null,
+    scrollToEnd = null,
     canInterrupt,
     isSendBusy,
     canResume,
@@ -1205,6 +1206,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerEditorRef = useRef<ComposerPromptEditorHandle>(null);
   const pasteAsTextShortcutUntilRef = useRef(0);
   const composerFormRef = useRef<HTMLFormElement>(null);
+  const [activityHost, setActivityHost] = useState<HTMLElement | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- places the floating pill on the parent stack outside the composer surface border
+  useLayoutEffect(() => {
+    setActivityHost(
+      composerFormRef.current?.closest<HTMLElement>('[data-chat-composer-stack="true"]') ?? null,
+    );
+  }, []);
   const composerAttachInputRef = useRef<HTMLInputElement>(null);
   const composerSurfaceRef = useRef<HTMLDivElement>(null);
   const providerInputRejectedRef = useRef(false);
@@ -3854,6 +3862,54 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : shortcutLabelForCommand(keybindings, "thread.stop", {
         context: { composerEmpty: true, turnRunning: true },
       });
+  const activityPill = (
+    <ComposerActivityPill
+      environmentId={routeThreadRef.environmentId}
+      working={(phase === "running" || phase === "connecting") && !draftRunsLocally}
+      compacting={isCompacting}
+      startedAt={activeWorkStartedAt}
+      question={
+        pendingUserInputs.length > 0
+          ? {
+              pendingUserInputs,
+              cwd: gitCwd ?? undefined,
+              threadRef: routeThreadRef,
+              disabled: !canOperateThread,
+              respondingRequestIds:
+                activePendingIsResponding && activePendingUserInput
+                  ? [...respondingRequestIds, activePendingUserInput.requestId]
+                  : respondingRequestIds,
+              answers: activePendingDraftAnswers,
+              questionIndex: activePendingQuestionIndex,
+              onToggleOption: onSelectActivePendingUserInputOption,
+              onAdvance: onAdvanceActivePendingUserInput,
+              onDismiss: onDismissActivePendingUserInput,
+            }
+          : null
+      }
+      approval={
+        showPendingApprovalDrawer
+          ? {
+              approval: activePendingApproval,
+              pendingCount: visiblePendingApprovals.length,
+              disabled: !canOperateThread,
+              isResponding: respondingRequestIds.includes(activePendingApproval.requestId),
+              onRespondToApproval,
+            }
+          : null
+      }
+      secret={
+        showPendingSecretDrawer
+          ? {
+              environmentId: routeThreadRef.environmentId,
+              item: activePendingSecretRequest,
+            }
+          : null
+      }
+      scroll={scrollToEnd}
+      parked={composerSuggestionsVisible}
+    />
+  );
   const composerForm = (
     <form
       ref={composerFormRef}
@@ -3918,55 +3974,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       data-chat-composer-form="true"
       {...threadContextDropTargetProps()}
     >
-      {phase === "running" && !showComposerTopDrawer && activePendingApproval === null ? (
-        <ComposerWorkingPill
-          environmentId={routeThreadRef.environmentId}
-          startedAt={activeWorkStartedAt}
-        />
-      ) : null}
+      {showComposerTopDrawer ? <span hidden data-chat-composer-top-drawer="true" /> : null}
       <ComposerBanner.Dock>
         <ComposerBanner.Column>
           <ComposerBannerStack items={shelfItems} />
-          {showComposerTopDrawer ? (
-            <ComposerBanner.Attachment>
-              <ComposerBanner.Root
-                data-chat-composer-top-drawer="true"
-                variant={showPendingApprovalDrawer ? "warning" : "info"}
-              >
-                {pendingUserInputs.length > 0 ? (
-                  <ComposerPendingUserInputPanel
-                    pendingUserInputs={pendingUserInputs}
-                    cwd={gitCwd ?? undefined}
-                    threadRef={routeThreadRef}
-                    disabled={!canOperateThread}
-                    respondingRequestIds={
-                      activePendingIsResponding && activePendingUserInput
-                        ? [...respondingRequestIds, activePendingUserInput.requestId]
-                        : respondingRequestIds
-                    }
-                    answers={activePendingDraftAnswers}
-                    questionIndex={activePendingQuestionIndex}
-                    onToggleOption={onSelectActivePendingUserInputOption}
-                    onAdvance={onAdvanceActivePendingUserInput}
-                    onDismiss={onDismissActivePendingUserInput}
-                  />
-                ) : showPendingApprovalDrawer ? (
-                  <ComposerPendingApprovalPanel
-                    approval={activePendingApproval}
-                    pendingCount={visiblePendingApprovals.length}
-                    disabled={!canOperateThread}
-                    isResponding={respondingRequestIds.includes(activePendingApproval.requestId)}
-                    onRespondToApproval={onRespondToApproval}
-                  />
-                ) : showPendingSecretDrawer ? (
-                  <ComposerPendingSecretRequestPanel
-                    environmentId={routeThreadRef.environmentId}
-                    item={activePendingSecretRequest}
-                  />
-                ) : null}
-              </ComposerBanner.Root>
-            </ComposerBanner.Attachment>
-          ) : null}
         </ComposerBanner.Column>
         <ComposerStashBadge
           count={stashQueue.length}
@@ -4089,6 +4100,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 };
               }}
               data-chat-composer-body="true"
+              data-composer-multiline={hasMultilinePrompt || undefined}
               className={cn(
                 "relative px-4 pb-2",
                 "pt-3.5 sm:pt-4",
@@ -4142,20 +4154,27 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 />
               </DeferredComposerCommandMenuLayer>
 
-              {!isComposerCollapsedMobile &&
+              {((!isComposerCollapsedMobile &&
                 activeEditingQueuedAttachments !== null &&
-                activeEditingQueuedAttachments.length > 0 && (
-                  <ComposerQueuedAttachmentRow
-                    attachments={activeEditingQueuedAttachments}
-                    onRemove={onRemoveEditingQueuedAttachment}
-                  />
-                )}
-
-              {composerAttachmentMediaRow}
-
-              {composerAttachmentFileList}
+                activeEditingQueuedAttachments.length > 0) ||
+                composerAttachmentMediaRow !== null ||
+                composerAttachmentFileList !== null) && (
+                <div data-composer-attachments="true" className="flex min-w-0 flex-col">
+                  {!isComposerCollapsedMobile &&
+                    activeEditingQueuedAttachments !== null &&
+                    activeEditingQueuedAttachments.length > 0 && (
+                      <ComposerQueuedAttachmentRow
+                        attachments={activeEditingQueuedAttachments}
+                        onRemove={onRemoveEditingQueuedAttachment}
+                      />
+                    )}
+                  {composerAttachmentMediaRow}
+                  {composerAttachmentFileList}
+                </div>
+              )}
 
               <div
+                data-composer-prompt="true"
                 className={cn(
                   "relative transition-opacity duration-150",
                   composerSendHeld && "opacity-65",
@@ -4431,6 +4450,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // Outside the form: React events bubble through portals into the composer's form handlers.
   return (
     <>
+      {activityHost ? (
+        createPortal(activityPill, activityHost)
+      ) : (
+        <div className="relative">{activityPill}</div>
+      )}
       {composerForm}
       {addProviderRequest ? (
         <Suspense fallback={null}>

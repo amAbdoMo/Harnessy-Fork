@@ -944,6 +944,7 @@ export function BranchToolbarBranchSelector({
             aria-label={gt("Branch: {branch}", { branch: triggerLabel })}
           >
             <GitBranchIcon
+              data-branch-glyph
               className={cn(
                 "size-3 shrink-0",
                 displayMode === "panel" && THREAD_DETAILS_PANEL_ICON_CLASS,

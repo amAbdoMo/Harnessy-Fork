@@ -98,10 +98,25 @@ export function SecretRequestCard(props: {
 export function ComposerPendingSecretRequestPanel(props: {
   readonly environmentId: EnvironmentId;
   readonly item: SecretRequestItem;
+  readonly inPill?: boolean;
 }) {
   const gt = useGT();
   const [collapsedId, setCollapsedId] = useState<string | null>(null);
   const isCollapsed = collapsedId === props.item.id;
+  if (props.inPill) {
+    return (
+      <ComposerBanner.Scroll>
+        <div className="px-1 py-1" data-pending-secret-dock="true">
+          <PendingSecretRequestForm
+            key={props.item.id}
+            environmentId={props.environmentId}
+            item={props.item}
+            presentation="dock"
+          />
+        </div>
+      </ComposerBanner.Scroll>
+    );
+  }
   return (
     <Collapsible
       open={!isCollapsed}

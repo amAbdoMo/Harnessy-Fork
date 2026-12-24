@@ -12,7 +12,7 @@ import { composerFloatingLayerProps } from "./composerEventScope";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ComposerPendingApprovalActionsProps {
-  presentation?: "composer" | "inline" | "dock";
+  presentation?: "composer" | "inline" | "dock" | "pill";
   requestId: RuntimeRequestId;
   isResponding: boolean;
   canRespond: boolean;
@@ -60,7 +60,8 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
     (option) => option.decision !== "decline" && option.decision !== "accept",
   );
 
-  const isDock = presentation === "dock";
+  const isDock = presentation === "dock" || presentation === "pill";
+  const isPill = presentation === "pill";
   const primaryButtons = primaryOptions.map((option) => {
     const buttonProps = {
       disabled: disabled || isResponding || !canRespond,
@@ -96,6 +97,16 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
         >
           {content}
         </InlineButton>
+      ) : isPill ? (
+        <Button
+          key={option.decision}
+          {...buttonProps}
+          size="sm-multiline"
+          variant="ghost"
+          className="min-w-0 flex-1 wrap-anywhere"
+        >
+          {content}
+        </Button>
       ) : (
         <Button
           key={option.decision}
@@ -124,7 +135,8 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
             ) : (
               <Button
                 size={isDock ? "icon-sm" : "icon-xs"}
-                variant="outline"
+                variant={isPill ? "ghost" : "outline"}
+                className={isPill ? "shrink-0" : undefined}
                 aria-label={gt("More approval options")}
               />
             )
@@ -163,6 +175,15 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
         </MenuPopup>
       </Menu>
     ) : null;
+
+  if (isPill) {
+    return (
+      <div data-activity="choices" className="flex min-w-0 items-center gap-1.5">
+        {primaryButtons}
+        {moreMenu}
+      </div>
+    );
+  }
 
   if (isDock) {
     return (

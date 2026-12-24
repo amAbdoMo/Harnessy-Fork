@@ -854,10 +854,12 @@ export const BranchToolbar = memo(function BranchToolbar({
     );
   }
 
+  const compactWorkspace = isServerThread && envLocked && showGitControls && showBranchControls;
   return (
     <ComposerSurface.ContextStrip
-      ref={attachStrip}
-      data-compact={labelsOverflow ? "" : undefined}
+      ref={compactWorkspace ? undefined : attachStrip}
+      data-workspace-summary={compactWorkspace || undefined}
+      data-compact={!compactWorkspace && labelsOverflow ? "" : undefined}
       className={cn("gap-1 text-xs font-normal text-foreground/70 dark:text-muted-foreground")}
     >
       {showGitControls ? (
