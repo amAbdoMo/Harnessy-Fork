@@ -244,6 +244,10 @@
       "types": "./src/state/attachmentUploads.ts",
       "default": "./src/state/attachmentUploads.ts"
     },
+    "./state/saved-drafts": {
+      "types": "./src/state/savedDrafts.ts",
+      "default": "./src/state/savedDrafts.ts"
+    },
     "./text-paste": {
       "types": "./src/textPaste.ts",
       "default": "./src/textPaste.ts"

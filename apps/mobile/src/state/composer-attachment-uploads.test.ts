@@ -224,17 +224,22 @@ const image: DraftComposerAttachment = {
 };
 let disposeWorker: (() => void) | undefined;
 
-const requestsAtom = Atom.make((get) =>
-  composerAttachmentUploadRequests({
+const connectedAtom = Atom.make(true).pipe(Atom.keepAlive);
+const requestsAtom = Atom.make((get) => {
+  const connected = new Set(get(connectedAtom) ? [environmentId] : []);
+  const disconnected = new Set(get(connectedAtom) ? [] : [environmentId]);
+  const requests = composerAttachmentUploadRequests({
     drafts: get(drafts.composerDraftUploadSourcesAtom),
     queuedMessagesByThreadKey: get(threadOutboxManager.queuedMessagesByThreadKeyAtom),
     editingQueuedMessageIds: {},
     knownEnvironmentIds: [environmentId],
-    connectedEnvironmentIds: new Set([environmentId]),
-    operableEnvironmentIds: new Set([environmentId]),
+    connectedEnvironmentIds: connected,
+    disconnectedEnvironmentIds: disconnected,
+    operableEnvironmentIds: connected,
     serverConfigs: new Map([[environmentId, config]]),
-  }),
-);
+  });
+  return { requests, disconnected };
+});
 
 function worker() {
   const { queue, dispose } = createComposerAttachmentUploadWorker(requestsAtom);
@@ -271,6 +276,7 @@ beforeEach(async () => {
   native.deleted.length = 0;
   native.fault = null;
   native.canOperate = true;
+  appAtomRegistry.set(connectedAtom, true);
   native.nextId = 0;
   native.nextUuid = 0;
   native.files.set(draftsUri, Buffer.from('{"schemaVersion":1,"drafts":{}}'));
@@ -416,6 +422,7 @@ it("uploads draft attachments for threads whose ids contain colons", () => {
     editingQueuedMessageIds: {},
     knownEnvironmentIds: [environmentId],
     connectedEnvironmentIds: new Set([environmentId]),
+    disconnectedEnvironmentIds: new Set(),
     operableEnvironmentIds: new Set([environmentId]),
     serverConfigs: new Map([[environmentId, config]]),
   });
@@ -433,6 +440,7 @@ it("does not upload a disconnected colon environment's draft to its connected pr
     editingQueuedMessageIds: {},
     knownEnvironmentIds: [connected, disconnected],
     connectedEnvironmentIds: new Set([connected]),
+    disconnectedEnvironmentIds: new Set(),
     operableEnvironmentIds: new Set([connected]),
     serverConfigs: new Map([[connected, config]]),
   });
