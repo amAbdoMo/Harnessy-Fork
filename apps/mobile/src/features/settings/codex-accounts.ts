@@ -103,11 +103,6 @@ export function planCodexCliAccountSave(input: {
   if (adding && name.length === 0) {
     return { error: m(msg("Enter a name for this account.")) };
   }
-  if (adding && homePath.length === 0 && shadowHomePath.length === 0) {
-    return {
-      error: m(msg("Enter a Codex home path or shadow home path for this login.")),
-    };
-  }
   const effectiveShared = normalizePathCompare(homePath || "~/.codex");
   if (shadowHomePath.length > 0 && normalizePathCompare(shadowHomePath) === effectiveShared) {
     return {

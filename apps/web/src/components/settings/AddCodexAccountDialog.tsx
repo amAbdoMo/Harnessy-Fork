@@ -7,14 +7,18 @@ import {
   type EnvironmentId,
   type ServerProvider,
 } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import { findDuplicateCodexAccounts } from "@t3tools/shared/codexAutoSwitch";
+import { T, useGT, Var } from "gt-react";
+import { AlertTriangleIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { randomUUID } from "../../lib/utils";
+import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
@@ -26,11 +30,13 @@ const CODEX_DRIVER_KIND = ProviderDriverKind.make("codex");
 
 export function AddCodexAccountDialog({
   environmentId,
+  mode = "managed",
   onClose,
   renderSetup,
   onAccountCreated,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly mode?: "managed" | "existing";
   readonly onClose: () => void;
   // Told when the account is created; the dialog then runs its own sign-in.
   readonly onAccountCreated?:
@@ -42,17 +48,27 @@ export function AddCodexAccountDialog({
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const settings = useEnvironmentSettings(environmentId);
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
-  const update = useAtomCommand(serverEnvironment.updateSettings, "Add ChatGPT account");
-  const [name, setName] = useState(() =>
-    gt("Personal", { $context: "default name for a ChatGPT account" }),
+  const isCliMode = mode === "existing";
+  const update = useAtomCommand(
+    serverEnvironment.updateSettings,
+    isCliMode ? "Add Codex CLI account" : "Add ChatGPT account",
   );
-  const displayName = `ChatGPT - ${name.trim()}`;
+  const [name, setName] = useState(() =>
+    isCliMode ? "" : gt("Personal", { $context: "default name for a ChatGPT account" }),
+  );
+  const displayName = isCliMode ? name.trim() : `ChatGPT - ${name.trim()}`;
   const [instanceId, setInstanceId] = useState<ProviderInstanceId | null>(null);
   const [pending, setPending] = useState(false);
   const provider = providers?.find((candidate) => candidate.instanceId === instanceId);
-  // Closes itself once the new account connects; the owner unmounts it after
+  const duplicateAccounts = findDuplicateCodexAccounts(provider, providers ?? []);
+  const duplicateNames = duplicateAccounts
+    .map((candidate) => resolveProviderInstanceDisplayName(candidate))
+    .join(", ");
+  // Closes itself once a non-duplicate account connects; the owner unmounts it after
   // the close animation.
-  const connected = usesChatGptSharing(provider);
+  const connected =
+    duplicateAccounts.length === 0 &&
+    (isCliMode ? provider?.auth.status === "authenticated" : usesChatGptSharing(provider));
 
   const createAccount = async () => {
     if (pending || !name.trim() || !readEnvironmentScope(environmentId, AuthProvidersManageScope))
@@ -69,7 +85,7 @@ export function AddCodexAccountDialog({
               driver: CODEX_DRIVER_KIND,
               displayName,
               enabled: true,
-              config: { enabled: true, setupMode: "managed" },
+              config: { enabled: true, setupMode: mode },
             },
           },
         },
@@ -94,21 +110,53 @@ export function AddCodexAccountDialog({
     >
       <WizardPopup size="wide">
         <WizardHeader
-          title={instanceId ? displayName : gt("Add ChatGPT account")}
-          description={gt(
-            "Each account has its own Codex instance and sign-in. Choose the other account on the sign-in page.",
-          )}
+          title={
+            instanceId
+              ? displayName
+              : isCliMode
+                ? gt("Add Codex CLI account")
+                : gt("Add ChatGPT account")
+          }
+          description={
+            isCliMode
+              ? gt(
+                  "Creates an isolated Codex CLI sign-in that shares your existing chats, live usage bars, and automatic switching.",
+                )
+              : gt(
+                  "Each account has its own Codex instance and sign-in. Choose the other account on the sign-in page.",
+                )
+          }
         />
         <WizardPanel>
           {instanceId ? (
-            provider?.setup ? (
-              renderSetup(instanceId, provider)
-            ) : (
-              <SettingsRow
-                title={gt("Codex runtime")}
-                description={gt("Preparing managed setup.")}
-              />
-            )
+            <div className="grid gap-3">
+              {provider?.setup ? (
+                renderSetup(instanceId, provider)
+              ) : (
+                <SettingsRow
+                  title={gt("Codex runtime")}
+                  description={
+                    isCliMode
+                      ? gt("Preparing isolated Codex CLI sign-in.")
+                      : gt("Preparing managed setup.")
+                  }
+                />
+              )}
+              {duplicateAccounts.length > 0 ? (
+                <Alert variant="warning" role="alert">
+                  <AlertTriangleIcon aria-hidden />
+                  <AlertDescription>
+                    <p>
+                      <T>
+                        Signed into the same ChatGPT account as <Var>{duplicateNames}</Var>. Choose
+                        Change account to sign in with a different account and avoid duplicate
+                        requests.
+                      </T>
+                    </p>
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+            </div>
           ) : (
             <form
               id="add-codex-account"
@@ -127,7 +175,9 @@ export function AddCodexAccountDialog({
                     value={name}
                     disabled={pending}
                     onChange={(event) => setName(event.target.value)}
-                    placeholder={gt("e.g. Personal or Work")}
+                    placeholder={
+                      isCliMode ? gt("e.g. Workspace 2 or Personal") : gt("e.g. Personal or Work")
+                    }
                   />
                 }
               />
@@ -138,7 +188,7 @@ export function AddCodexAccountDialog({
         <WizardFooter>
           {instanceId ? (
             <Button variant="outline" onClick={onClose}>
-              <T>Finish later</T>
+              {duplicateAccounts.length > 0 ? <T>Close</T> : <T>Finish later</T>}
             </Button>
           ) : (
             <>

@@ -56,18 +56,34 @@ describe("planCodexCliAccountSave", () => {
     });
   });
 
-  it("rejects empty name, missing paths, or matching shared and shadow paths", () => {
+  it("allows adding a Codex CLI account with only a name for automatic shadow-home isolation", () => {
+    expect(
+      planCodexCliAccountSave({
+        providerInstances: {},
+        policy: undefined,
+        instanceId: null,
+        draft: { name: " Workspace 2 ", homePath: " ", shadowHomePath: " " },
+      }),
+    ).toEqual({
+      mutation: {
+        operation: "create",
+        instanceId: "codex_workspace_2",
+        instance: {
+          driver: "codex",
+          enabled: true,
+          displayName: "Workspace 2",
+          config: { setupMode: "existing" },
+        },
+      },
+    });
+  });
+
+  it("rejects empty name or matching shared and shadow paths", () => {
     const base = { providerInstances: {}, policy: undefined, instanceId: null };
     expect(
       planCodexCliAccountSave({
         ...base,
         draft: { name: "", homePath: "~/.codex", shadowHomePath: "~/.codex-shadow" },
-      }),
-    ).toHaveProperty("error");
-    expect(
-      planCodexCliAccountSave({
-        ...base,
-        draft: { name: "Work", homePath: " ", shadowHomePath: " " },
       }),
     ).toHaveProperty("error");
     expect(

@@ -14,9 +14,10 @@ import {
 } from "@t3tools/contracts";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
+import { findDuplicateCodexAccounts } from "@t3tools/shared/codexAutoSwitch";
 import { formatResetsIn, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import * as Schema from "effect/Schema";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { ChevronDownIcon, PlusIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useState, useTransition } from "react";
 
@@ -415,17 +416,23 @@ export function SidebarProviderUsage({
                 />
               </label>
             ) : null}
-            {visibleAccounts.map((account) => (
-              <ProviderUsageCard
-                key={account.instanceId}
-                account={account}
-                environmentId={environmentId}
-                active={account.instanceId === active?.instanceId}
-                warning={warning && nearLimit(account)}
-                now={now}
-                onManage={() => manage(account.instanceId)}
-              />
-            ))}
+            {visibleAccounts.map((account) => {
+              const duplicateNames = findDuplicateCodexAccounts(account, accounts)
+                .map((candidate) => resolveProviderInstanceDisplayName(candidate))
+                .join(", ");
+              return (
+                <ProviderUsageCard
+                  key={account.instanceId}
+                  account={account}
+                  environmentId={environmentId}
+                  active={account.instanceId === active?.instanceId}
+                  warning={warning && nearLimit(account)}
+                  duplicateNames={duplicateNames || null}
+                  now={now}
+                  onManage={() => manage(account.instanceId)}
+                />
+              );
+            })}
           </div>
         </DialogPopup>
       </Dialog>
@@ -449,6 +456,7 @@ function ProviderUsageCard({
   environmentId,
   active,
   warning,
+  duplicateNames,
   now,
   onManage,
 }: {
@@ -456,6 +464,7 @@ function ProviderUsageCard({
   readonly environmentId: EnvironmentId;
   readonly active: boolean;
   readonly warning: boolean;
+  readonly duplicateNames: string | null;
   readonly now: number;
   readonly onManage: () => void;
 }) {
@@ -529,6 +538,14 @@ function ProviderUsageCard({
           </Button>
         </div>
       </div>
+      {duplicateNames ? (
+        <p role="alert" className="text-xs text-warning-foreground">
+          <T>
+            Same ChatGPT account as <Var>{duplicateNames}</Var>. Sign in with a different account or
+            disable one to avoid duplicate requests.
+          </T>
+        </p>
+      ) : null}
       {windows.length > 0 && account.driver === ANTIGRAVITY ? (
         <p className="text-xs font-medium text-muted-foreground">
           <T>Antigravity CLI account</T>

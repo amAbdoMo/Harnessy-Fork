@@ -382,7 +382,7 @@ export function AddCodexCliAccount({ environment }: { readonly environment: Sett
         <CodexCliAccountForm
           environment={environment}
           instanceId={null}
-          initial={{ name: "", homePath: "~/.codex", shadowHomePath: "" }}
+          initial={{ name: "", homePath: "", shadowHomePath: "" }}
           onDone={() => setAdding(false)}
         />
       ) : (
@@ -390,7 +390,7 @@ export function AddCodexCliAccount({ environment }: { readonly environment: Sett
           icon="plus"
           label={gt("Add {provider} CLI account", { provider: "Codex" })}
           description={gt(
-            "Connect an existing {provider} CLI home or shadow login on this server to track usage and switch accounts.",
+            "Create an isolated {provider} CLI account on this server with in-app browser or device-code sign-in.",
             { provider: "Codex" },
           )}
           onPress={() => setAdding(true)}
@@ -400,7 +400,7 @@ export function AddCodexCliAccount({ environment }: { readonly environment: Sett
   );
 }
 
-function CodexCliAccountForm({
+export function CodexCliAccountForm({
   environment,
   instanceId,
   initial,
@@ -413,6 +413,12 @@ function CodexCliAccountForm({
 }) {
   const gt = useGT();
   const [draft, setDraft] = useState(initial);
+  const [showCustomPaths, setShowCustomPaths] = useState(
+    () =>
+      instanceId !== null ||
+      initial.homePath.trim().length > 0 ||
+      initial.shadowHomePath.trim().length > 0,
+  );
   const { run, pending, error, setError } = useProviderInstanceMutation(environment);
 
   function save() {
@@ -450,25 +456,39 @@ function CodexCliAccountForm({
   return (
     <View className="gap-2 px-4 py-3">
       <Text textRole="footnote" className="text-foreground-muted">
-        {gt(
-          "Point at a {variable} folder on {environment} signed in with {cli}. Set a shadow home path to share sessions with another Codex login.",
-          {
-            variable: "CODEX_HOME",
-            environment: environment.label,
-            cli: "codex login",
-          },
-        )}
+        {instanceId === null
+          ? gt(
+              "Creates an isolated Codex CLI sign-in on {environment} that shares your existing chats. Sign in with browser or device code after adding.",
+              { environment: environment.label },
+            )
+          : gt(
+              "Leave folders blank to use an automatic isolated shadow folder sharing ~/.codex on {environment}.",
+              { environment: environment.label },
+            )}
       </Text>
-      {field("name", gt("Account name"), gt("Name, e.g. Work (CLI)"))}
-      {field(
-        "homePath",
-        gt("CODEX_HOME path"),
-        gt("Shared CODEX_HOME, e.g. {path}", { path: "~/.codex" }),
-      )}
-      {field(
-        "shadowHomePath",
-        gt("Shadow home path"),
-        gt("Optional shadow folder, e.g. {path}", { path: "~/.codex-work" }),
+      {field("name", gt("Account name"), gt("Name, e.g. Workspace 2"))}
+      {showCustomPaths ? (
+        <>
+          {field(
+            "homePath",
+            gt("CODEX_HOME path"),
+            gt("Optional shared CODEX_HOME, e.g. {path}", { path: "~/.codex" }),
+          )}
+          {field(
+            "shadowHomePath",
+            gt("Shadow home path"),
+            gt("Optional shadow folder, e.g. {path}", { path: "~/.codex-work" }),
+          )}
+        </>
+      ) : (
+        <View className="flex-row justify-start">
+          <ControlPill
+            variant="pill"
+            label={gt("Custom folders")}
+            disabled={pending}
+            onPress={() => setShowCustomPaths(true)}
+          />
+        </View>
       )}
       {error ? (
         <Text accessibilityRole="alert" className="text-danger-foreground">

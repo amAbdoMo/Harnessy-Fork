@@ -149,6 +149,42 @@ function supportsSelection(provider: ServerProvider, selection: ModelSelection) 
   });
 }
 
+export function isSameCodexAccount(left: ServerProvider, right: ServerProvider): boolean {
+  if (left.driver !== "codex" || right.driver !== "codex") return false;
+  const sameEmail =
+    Boolean(left.auth.email?.trim()) &&
+    left.auth.email!.trim().toLowerCase() === right.auth.email?.trim().toLowerCase();
+  const leftFingerprint = left.usageLimits?.credentialFingerprint;
+  const rightFingerprint = right.usageLimits?.credentialFingerprint;
+  return Boolean(
+    (sameEmail && left.auth.workspaceId === right.auth.workspaceId) ||
+    (leftFingerprint && leftFingerprint === rightFingerprint),
+  );
+}
+
+/** Other enabled, authenticated Codex instances pointing to the same underlying account/workspace. */
+export function findDuplicateCodexAccounts(
+  provider: ServerProvider | undefined,
+  providers: ReadonlyArray<ServerProvider>,
+): ReadonlyArray<ServerProvider> {
+  if (
+    !provider ||
+    provider.driver !== "codex" ||
+    !provider.enabled ||
+    provider.auth.status !== "authenticated"
+  ) {
+    return [];
+  }
+  return providers.filter(
+    (candidate) =>
+      candidate.instanceId !== provider.instanceId &&
+      candidate.driver === "codex" &&
+      candidate.enabled &&
+      candidate.auth.status === "authenticated" &&
+      isSameCodexAccount(provider, candidate),
+  );
+}
+
 function compatibleCodexStandbys(
   current: ServerProvider,
   selection: ModelSelection,
@@ -156,7 +192,6 @@ function compatibleCodexStandbys(
 ) {
   const continuationGroupKey = current.continuation?.groupKey;
   if (!isEligibleCodexAccount(current) || !continuationGroupKey) return [];
-  const currentFingerprint = current.usageLimits?.credentialFingerprint;
   return providers.filter((provider) => {
     if (
       provider === current ||
@@ -165,14 +200,7 @@ function compatibleCodexStandbys(
     ) {
       return false;
     }
-    const sameEmail =
-      current.auth.email && current.auth.email.toLowerCase() === provider.auth.email?.toLowerCase();
-    const candidateFingerprint = provider.usageLimits?.credentialFingerprint;
-    return !(
-      (sameEmail && current.auth.workspaceId === provider.auth.workspaceId) ||
-      (currentFingerprint && currentFingerprint === candidateFingerprint) ||
-      !supportsSelection(provider, selection)
-    );
+    return !(isSameCodexAccount(current, provider) || !supportsSelection(provider, selection));
   });
 }
 

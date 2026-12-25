@@ -68,6 +68,7 @@ import {
   materializeCodexShadowHome,
   resolveCodexHomeLayout,
 } from "./CodexHomeLayout.ts";
+import { makeCodexCliAuth } from "../CodexCliAuth.ts";
 import { makeManagedCodexProvider } from "./CodexManagedProvider.ts";
 import { codexUsageReader } from "./codexUsage.ts";
 import * as CodexInstallation from "../CodexInstallation.ts";
@@ -193,6 +194,7 @@ export const CodexDriver: ProviderDriver<
     const fileSystem = yield* FileSystem.FileSystem;
     const pathService = yield* Path.Path;
     const host = yield* ProviderHost.ProviderHost;
+    const serverConfig = yield* ServerConfig.ServerConfig;
     const httpClient = yield* HttpClient.HttpClient;
     const latestVersions = yield* ProviderLatestVersions.ProviderLatestVersions;
     const installation = yield* CodexInstallation.CodexInstallation;
@@ -206,10 +208,28 @@ export const CodexDriver: ProviderDriver<
     const homeConfig =
       !config.homePath.trim() && environmentHome?.trim()
         ? { ...config, homePath: environmentHome }
-        : config;
+        : instanceId !== "codex" && !config.homePath.trim() && !config.shadowHomePath.trim()
+          ? {
+              ...config,
+              // Additional CLI accounts default to an isolated shadow home sharing ~/.codex state.
+              shadowHomePath: pathService.join(
+                serverConfig.stateDir,
+                "providers",
+                "codex",
+                instanceId,
+                "shadow",
+              ),
+            }
+          : config;
     const homeLayout = yield* resolveCodexHomeLayout(homeConfig);
     const processEnv = codexHomeEnvironment(homeLayout, configuredEnvironment);
     const continuationIdentity = codexContinuationIdentity(homeLayout);
+    const runtimePaths = {
+      homePath: homeLayout.sharedHomePath,
+      shadowHomePath:
+        homeLayout.mode === "authOverlay" ? (homeLayout.effectiveHomePath ?? null) : null,
+    };
+    const setup = { canAuthenticate: true, canInstall: false };
     const stampIdentity = withInstanceIdentity({
       instanceId,
       driverKind: DRIVER_KIND,
@@ -289,7 +309,12 @@ export const CodexDriver: ProviderDriver<
         Effect.zipWith(
           checkCodexProviderStatus(effectiveConfig, undefined, processEnv),
           currentCatalog,
-          (draft, catalog) => stampIdentity(applyCodexModelCatalog(draft, catalog)),
+          (draft, catalog) =>
+            stampIdentity({
+              ...applyCodexModelCatalog(draft, catalog),
+              setup,
+              runtimePaths,
+            }),
           { concurrent: true },
         ),
       ),
@@ -315,7 +340,12 @@ export const CodexDriver: ProviderDriver<
         Effect.zipWith(
           makePendingCodexProvider(settings.provider),
           currentCatalog,
-          (draft, catalog) => stampIdentity(applyCodexModelCatalog(draft, catalog)),
+          (draft, catalog) =>
+            stampIdentity({
+              ...applyCodexModelCatalog(draft, catalog),
+              setup,
+              runtimePaths,
+            }),
         ),
       checkProvider,
       checkUsageLimits,
@@ -498,6 +528,17 @@ export const CodexDriver: ProviderDriver<
         Effect.forkScoped,
       );
     }
+    const cliAuth = yield* makeCodexCliAuth({
+      instanceId,
+      homeLayout,
+      binaryPath: effectiveConfig.binaryPath,
+      launchArgs: effectiveConfig.launchArgs,
+      environment: processEnv,
+      onCredentialsChanged: codexHelper.invalidateAll.pipe(
+        Effect.andThen(snapshot.refresh),
+        Effect.ignoreCause({ log: true }),
+      ),
+    });
     return {
       instanceId,
       driverKind: DRIVER_KIND,
@@ -510,6 +551,7 @@ export const CodexDriver: ProviderDriver<
       consumeResetCredit,
       orchestrationAdapter,
       textGeneration,
+      auth: cliAuth.controller,
     } satisfies ProviderInstance;
   }),
 };

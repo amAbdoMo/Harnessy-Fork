@@ -469,6 +469,8 @@ it.layer(layerTest)("CodexDriver", (it) => {
         "-c",
         `marketplaces.openai-bundled.source=${JSON.stringify(bundledSource)}`,
         "-c",
+        'cli_auth_credentials_store="file"',
+        "-c",
         "model_auto_compact_token_limit=250000",
       ]);
     }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn), Effect.scoped),
@@ -666,6 +668,43 @@ it.layer(layerTest)("CodexDriver", (it) => {
         expect(instance.continuationIdentity.continuationKey).toBe(`codex:home:${codexHome}`);
       }
     }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn)),
+  );
+
+  it.effect(
+    "auto-provisions an isolated shadow home and CLI auth controller for added Codex CLI accounts",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-codex-auto-shadow-" });
+        const fakeHome = NodePath.join(tempDir, "user-home");
+        yield* fs.makeDirectory(NodePath.join(fakeHome, ".codex"), { recursive: true });
+        const serverConfig = yield* ServerConfig.ServerConfig;
+        const instanceId = ProviderInstanceId.make("codex_workspace_2");
+        const instance = yield* CodexDriver.create({
+          instanceId,
+          displayName: "Workspace 2",
+          enabled: false,
+          environment: [],
+          config: { ...CodexDriver.defaultConfig(), setupMode: "existing" },
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, fakeHome));
+
+        const expectedShared = NodePath.resolve(fakeHome, ".codex");
+        const expectedShadow = NodePath.join(
+          serverConfig.stateDir,
+          "providers",
+          "codex",
+          instanceId,
+          "shadow",
+        );
+        expect(instance.continuationIdentity.continuationKey).toBe(`codex:home:${expectedShared}`);
+        expect(instance.auth).toBeDefined();
+        const snap = yield* instance.snapshot.getSnapshot;
+        expect(snap.setup).toEqual({ canAuthenticate: true, canInstall: false });
+        expect(snap.runtimePaths).toEqual({
+          homePath: expectedShared,
+          shadowHomePath: expectedShadow,
+        });
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn)),
   );
 
   it.effect.skipIf(windowsHost)(

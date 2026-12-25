@@ -105,9 +105,13 @@ export function codexHomeLaunchArgs(path: Path.Path, layout: CodexHomeLayout, la
   if (layout.mode !== "authOverlay" || homePath === undefined) return launchArgs;
   const source = path.join(homePath, ".tmp", "bundled-marketplaces", BUNDLED_MARKETPLACE);
   const setting = `marketplaces.${BUNDLED_MARKETPLACE}.source=${JSON.stringify(source)}`;
-  const override = `-c ${quoteCliArg(setting)}`;
-  // User launch args come last so an explicit source still wins.
-  return launchArgs.length > 0 ? `${override} ${launchArgs}` : override;
+  const overrides = [
+    `-c ${quoteCliArg(setting)}`,
+    // Shadow homes isolate credentials in per-home auth.json instead of a shared OS keychain.
+    `-c ${quoteCliArg('cli_auth_credentials_store="file"')}`,
+  ].join(" ");
+  // User launch args come last so an explicit override still wins.
+  return launchArgs.length > 0 ? `${overrides} ${launchArgs}` : overrides;
 }
 
 export function codexHomeEnvironment(layout: CodexHomeLayout, environment: NodeJS.ProcessEnv) {

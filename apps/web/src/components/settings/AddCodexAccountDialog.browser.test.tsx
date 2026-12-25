@@ -75,9 +75,11 @@ function createdInstanceId(): ProviderInstanceId {
 }
 
 function Owner({
+  mode = "managed",
   onClose,
   onAccountCreated,
 }: {
+  readonly mode?: "managed" | "existing";
   readonly onClose: () => void;
   readonly onAccountCreated: (instanceId: ProviderInstanceId) => void;
 }) {
@@ -85,6 +87,7 @@ function Owner({
   return shown ? (
     <AddCodexAccountDialog
       environmentId={environmentId}
+      mode={mode}
       onClose={() => {
         onClose();
         setShown(false);
@@ -135,5 +138,77 @@ describe("AddCodexAccountDialog", () => {
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     // onClose runs before the owner's unmount commits, so wait for the dialog to leave the DOM.
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("creates an existing Codex CLI account without manual paths and warns on duplicate sign-in", async () => {
+    setup.update.mockClear();
+    const existingId = ProviderInstanceId.make("codex");
+    const existingAccount: ServerProvider = {
+      ...codexProvider(existingId, {
+        status: "authenticated",
+        email: "same@example.com",
+        workspaceId: "ws-1",
+      }),
+      displayName: "Codex Work",
+    };
+    const atom = Atom.make<ReadonlyArray<ServerProvider> | null>([existingAccount]).pipe(
+      Atom.keepAlive,
+    );
+    providersAtom.current = atom;
+    const onClose = vi.fn();
+    const onAccountCreated = vi.fn();
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <Owner mode="existing" onClose={onClose} onAccountCreated={onAccountCreated} />
+      </AppAtomRegistryProvider>,
+    );
+
+    await userEvent.fill(page.getByRole("textbox", { name: "Account name" }), "Workspace 2");
+    await userEvent.click(page.getByRole("button", { name: "Continue" }));
+    const instanceId = createdInstanceId();
+    expect(setup.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: {
+          patch: {
+            providerInstances: {
+              [instanceId]: {
+                driver: ProviderDriverKind.make("codex"),
+                displayName: "Workspace 2",
+                enabled: true,
+                config: { enabled: true, setupMode: "existing" },
+              },
+            },
+          },
+        },
+      }),
+    );
+
+    await act(() =>
+      registry.set(atom, [
+        existingAccount,
+        codexProvider(instanceId, {
+          status: "authenticated",
+          email: "same@example.com",
+          workspaceId: "ws-1",
+        }),
+      ]),
+    );
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    expect(page.getByRole("alert").element().textContent).toContain(
+      "Signed into the same ChatGPT account as Codex Work.",
+    );
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(() =>
+      registry.set(atom, [
+        existingAccount,
+        codexProvider(instanceId, {
+          status: "authenticated",
+          email: "other@example.com",
+          workspaceId: "ws-2",
+        }),
+      ]),
+    );
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 });

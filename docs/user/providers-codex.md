@@ -19,7 +19,9 @@ If provider status checks time out on a slower machine, set `T3CODE_CODEX_PROBE_
 
 ## Use multiple accounts
 
-Add another ChatGPT account in **Settings → Providers**, or configure multiple CLI logins with a **shadow home** so work and personal accounts can continue the same threads:
+Open **Provider usage** → **Add account** (or **Settings → Providers**) and choose **Add Codex CLI account**. Enter a name and sign in with your browser or a one-time device code—Harnessy automatically creates an isolated shadow folder for that account's `auth.json` while sharing `~/.codex` sessions, skills, and config so your CLI accounts can continue the same threads and auto-switch cleanly.
+
+You can also configure a custom **CODEX_HOME path** or **Shadow home path** manually:
 
 ```bash
 mkdir -p ~/.codex_personal
@@ -31,9 +33,9 @@ CODEX_HOME=~/.codex_personal codex login
 | Codex Work     | `~/.codex`      | _(leave empty)_     |
 | Codex Personal | `~/.codex`      | `~/.codex_personal` |
 
-- Both instances must share the same **CODEX_HOME path**. Start with a fresh shadow directory and sign in there. Harnessy preserves local files that Codex creates during sign-in and points both runtimes at the shared SQLite directory for session continuity.
-- The shadow account needs file-based credential storage (`auth.json`); see [OpenAI's credential storage guide](https://learn.chatgpt.com/docs/auth#credential-storage).
+- Both instances must share the same **CODEX_HOME path** to continue the same threads. Shadow homes force file-based credential storage (`auth.json`) so logins stay isolated per account.
 - Use a separate **CODEX_HOME path** (no shadow home) if you want completely isolated sessions.
+- Managed ChatGPT accounts (`Continue with ChatGPT`) and Codex CLI accounts use different rollout providers, so switching between a managed account and a CLI account uses a context handoff rather than resuming the same native rollout.
 
 To switch accounts mid-thread, pick another compatible Codex instance sharing the same **CODEX_HOME path** from the model picker.
 

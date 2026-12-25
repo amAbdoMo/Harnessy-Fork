@@ -50,6 +50,7 @@ import { OpenAI } from "../Icons";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { SettingsRow } from "./settingsLayout";
 import { AddCodexAccountDialog } from "./AddCodexAccountDialog";
+import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { getOnboardingProviderState } from "../../onboarding/providerReadiness.logic";
 import { getProviderSummary } from "./providerStatus";
 import {
@@ -226,6 +227,40 @@ export function CodexSetupSection(props: CodexSetupSectionProps) {
       />
     );
   return content;
+}
+
+export function AddCodexCliAccountDialog({
+  environmentId,
+  environmentLabel,
+  onClose,
+  onAccountCreated,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly environmentLabel: string;
+  readonly onClose: () => void;
+  readonly onAccountCreated?:
+    | ((instanceId: ProviderInstanceId, displayName: string) => void)
+    | undefined;
+}) {
+  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  return (
+    <AddCodexAccountDialog
+      environmentId={environmentId}
+      mode="existing"
+      onClose={onClose}
+      onAccountCreated={onAccountCreated}
+      renderSetup={(instanceId, provider) => (
+        <ProviderAuthenticationSection
+          key={instanceId}
+          environmentId={environmentId}
+          environmentLabel={environmentLabel}
+          instanceId={instanceId}
+          provider={provider}
+          readOnly={!canManageProviders}
+        />
+      )}
+    />
+  );
 }
 
 export function AddManagedCodexAccountDialog({

@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import { findDuplicateCodexAccounts } from "@t3tools/shared/codexAutoSwitch";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import {
@@ -19,8 +21,9 @@ import { CopyIcon } from "lucide-react";
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { isWebUrl } from "../../browser/webUrl";
 import { ensureLocalApi } from "../../localApi";
+import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { useEnvironmentQuery } from "../../state/query";
-import { serverEnvironment } from "../../state/server";
+import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -45,6 +48,12 @@ export function ProviderAuthenticationSection({
   readonly readOnly: boolean;
 }) {
   const gt = useGT();
+  const providers =
+    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
+  const duplicateAccounts = findDuplicateCodexAccounts(provider, providers);
+  const duplicateNames = duplicateAccounts
+    .map((candidate) => resolveProviderInstanceDisplayName(candidate))
+    .join(", ");
   const target = { environmentId, input: { instanceId } };
   const query = useEnvironmentQuery(serverEnvironment.providerAuthState(target), useMessages());
   const commands = { reportFailure: false, reportDefect: false };
@@ -200,6 +209,13 @@ export function ProviderAuthenticationSection({
         statusMessage ? (
           <p role="status" className="[overflow-wrap:anywhere]">
             {statusMessage}
+          </p>
+        ) : duplicateAccounts.length > 0 ? (
+          <p role="alert" className="text-warning-foreground [overflow-wrap:anywhere]">
+            <T>
+              Same ChatGPT account as <Var>{duplicateNames}</Var>. Use a different account or
+              disable one to avoid duplicate requests.
+            </T>
           </p>
         ) : undefined
       }

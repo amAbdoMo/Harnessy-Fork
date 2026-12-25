@@ -1,5 +1,7 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
+import { findDuplicateCodexAccounts } from "@t3tools/shared/codexAutoSwitch";
+import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, Var } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -47,12 +49,15 @@ import {
   AddCodexCliAccount,
   AntigravityCliQuotaToggle,
   CodexCliAccount,
+  CodexCliAccountForm,
   CodexQuotaPreferencesRows,
   ProviderUsageInlineSummary,
   useProviderInstanceMutation,
 } from "./CodexAccounts";
 import {
   CODEX_DRIVER,
+  codexHomePath,
+  codexShadowHomePath,
   isProviderInstanceEnabledLocked,
   isProviderInstanceRemovable,
   planProviderInstanceEnabledToggle,
@@ -183,6 +188,7 @@ function EnvironmentProviders({
           key={provider.instanceId}
           environment={environment}
           provider={provider}
+          allProviders={providers}
           divider={index > 0}
           warnNearLimit={warnNearLimit}
         />
@@ -229,11 +235,13 @@ function canManageProvider(provider: ServerProvider) {
 function ProviderAccount({
   environment,
   provider,
+  allProviders,
   divider,
   warnNearLimit,
 }: {
   readonly environment: SettingsTarget;
   readonly provider: ServerProvider;
+  readonly allProviders: ReadonlyArray<ServerProvider>;
   readonly divider: boolean;
   readonly warnNearLimit: boolean;
 }) {
@@ -241,6 +249,14 @@ function ProviderAccount({
   const environmentId = environment.environmentId;
   const instanceId = provider.instanceId;
   const target = { environmentId, input: { instanceId } };
+  const isCodexCli = provider.driver === CODEX_DRIVER && !usesChatGptSharing(provider);
+  const instance = environment.serverConfig.settings.providerInstances[instanceId];
+  const homePath = codexHomePath(instance);
+  const shadowHomePath = codexShadowHomePath(instance);
+  const duplicateNames = findDuplicateCodexAccounts(provider, allProviders)
+    .map((candidate) => resolveProviderInstanceDisplayName(candidate))
+    .join(", ");
+  const [editing, setEditing] = useState(false);
   const auth = useEnvironmentQuery(serverEnvironment.providerAuthState(target));
   const options = { reportFailure: false, reportDefect: false };
   const start = useAtomCommand(serverEnvironment.startProviderAuth, options);
@@ -444,6 +460,7 @@ function ProviderAccount({
   }
   function onMenuAction(id: string) {
     if (id === "signOut") signOut();
+    else if (id === "edit") setEditing(true);
     else if (id === "toggle") toggleEnabled();
     else if (id === "removeAccount") removeAccount();
     // iOS keeps a disabled submenu's children selectable, so sign-in guards here too.
@@ -457,6 +474,16 @@ function ProviderAccount({
     else if (id === "change") startSignIn();
   }
   const instanceActions: MenuAction[] = [
+    ...(isCodexCli
+      ? [
+          {
+            id: "edit",
+            title: gt("Edit"),
+            image: "pencil",
+            attributes: { disabled: disabled || active },
+          } satisfies MenuAction,
+        ]
+      : []),
     ...(!enabledLocked
       ? [
           {
@@ -623,10 +650,26 @@ function ProviderAccount({
           <View className="min-w-0 shrink grow gap-0.5">
             <ProviderAccountSummary key={email} name={name} status={status} email={email} />
             <ProviderUsageInlineSummary provider={provider} warnNearLimit={warnNearLimit} />
+            {duplicateNames ? (
+              <Text textRole="footnote" className="text-warning-foreground" numberOfLines={2}>
+                <T>
+                  Same ChatGPT account as <Var>{duplicateNames}</Var>. Use a different account or
+                  turn one off.
+                </T>
+              </Text>
+            ) : null}
           </View>
         </View>
-        {trailing}
+        {editing ? null : trailing}
       </View>
+      {editing && isCodexCli ? (
+        <CodexCliAccountForm
+          environment={environment}
+          instanceId={instanceId}
+          initial={{ name: instance?.displayName ?? "", homePath, shadowHomePath }}
+          onDone={() => setEditing(false)}
+        />
+      ) : null}
       {interaction?.type === "deviceCode" ||
       interaction?.type === "terminal" ||
       interaction?.type === "credentials" ||
