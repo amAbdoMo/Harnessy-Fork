@@ -1765,6 +1765,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     onNotification: (method: string) => Effect.Effect<void> = () => Effect.void,
     models?: CodexAdapterV2.CodexAdapterV2Options["models"],
     windowsShellThreads?: Effect.Effect<ReadonlyArray<string>>,
+    resolveRuntime?: CodexAdapterV2.CodexAdapterV2Options["resolveRuntime"],
   ) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -1832,6 +1833,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         clientFactory,
         ...(onUsageLimits ? { onUsageLimits } : {}),
         ...(models ? { models } : {}),
+        ...(resolveRuntime ? { resolveRuntime } : {}),
         digest: yield* Digest.Digest,
         fileSystem,
         idAllocator,
@@ -6524,6 +6526,133 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       });
       assert.equal(resumed.nativeThreadRef?.nativeId, nativeThreadId);
       assert.equal(resumed.status, "idle");
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect.each([
+    {
+      name: "rejects resuming a CLI rollout on managed Codex and unsubscribes it for handoff recovery",
+      managed: true,
+      resumedModelProvider: "openai",
+      shouldReject: true,
+    },
+    {
+      name: "allows resuming a managed rollout on managed Codex",
+      managed: true,
+      resumedModelProvider: "openai_token_sharing",
+      shouldReject: false,
+    },
+    {
+      name: "rejects resuming a managed rollout on CLI Codex and unsubscribes it for handoff recovery",
+      managed: false,
+      resumedModelProvider: "openai_token_sharing",
+      shouldReject: true,
+    },
+  ])("$name", ({ name, managed, resumedModelProvider, shouldReject }) =>
+    Effect.gen(function* () {
+      const nativeThreadId = `provider-mismatch-${managed ? "managed" : "cli"}-${resumedModelProvider}`;
+      const params = {
+        threadId: nativeThreadId,
+        excludeTurns: true,
+        cwd: CODEX_TEST_RUNTIME_POLICY.cwd,
+        model: CODEX_TEST_MODEL_SELECTION.model,
+        config: CodexAdapterV2.CODEX_THREAD_CONFIG,
+      };
+      const resolveRuntime = managed
+        ? Effect.succeed({
+            config: DEFAULT_CODEX_SETTINGS,
+            environment: {},
+            revision: "managed-test-rev",
+          })
+        : undefined;
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario: name,
+          entries: [
+            ...codexReplayPreamble({
+              nativeThreadId,
+              nativeTurnId: "unused-turn",
+              prompt: "unused-prompt",
+            }).slice(0, 5),
+            {
+              type: "expect_outbound",
+              label: "thread/resume",
+              frame: { id: 3, method: "thread/resume", params },
+            },
+            {
+              type: "emit_inbound",
+              label: "thread/resume result",
+              frame: {
+                id: 3,
+                result: {
+                  modelProvider: resumedModelProvider,
+                  thread: {
+                    id: nativeThreadId,
+                    updatedAt: 1782622450,
+                    modelProvider: resumedModelProvider,
+                  },
+                },
+              },
+            },
+            ...(shouldReject
+              ? ([
+                  {
+                    type: "expect_outbound",
+                    label: "unsubscribe mismatched thread",
+                    frame: {
+                      id: 4,
+                      method: "thread/unsubscribe",
+                      params: { threadId: nativeThreadId },
+                    },
+                  },
+                  {
+                    type: "emit_inbound",
+                    label: "unsubscribe result",
+                    frame: { id: 4, result: { status: "unsubscribed" } },
+                  },
+                ] satisfies ReadonlyArray<CodexReplay.CodexAppServerReplayEntry>)
+              : []),
+          ],
+        }),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        resolveRuntime,
+      );
+      const outcome = yield* harness.runtime
+        .resumeThread({
+          providerThread: harness.providerThread,
+          modelSelection: CODEX_TEST_MODEL_SELECTION,
+          runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+        })
+        .pipe(Effect.result);
+      if (shouldReject) {
+        assert.equal(outcome._tag, "Failure");
+        if (outcome._tag === "Failure") {
+          assert.equal(outcome.failure._tag, "ProviderAdapterResumeThreadError");
+          assert.include(String(outcome.failure.cause), resumedModelProvider);
+        }
+      } else {
+        assert.equal(outcome._tag, "Success");
+        if (outcome._tag === "Success") {
+          assert.equal(outcome.success.nativeThreadRef?.nativeId, nativeThreadId);
+        }
+      }
     }).pipe(
       Effect.provide(
         Layer.mergeAll(

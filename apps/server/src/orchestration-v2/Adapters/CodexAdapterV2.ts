@@ -20,7 +20,10 @@ import {
   type CodexTurnTokenUsageState,
 } from "../../provider/CodexTurnTokenUsage.ts";
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
-import type { CodexEffectiveRuntime } from "../../provider/CodexManagedRuntime.ts";
+import {
+  MANAGED_CODEX_MODEL_PROVIDER,
+  type CodexEffectiveRuntime,
+} from "../../provider/CodexManagedRuntime.ts";
 import { classifyCodexManagedError } from "../../provider/CodexManagedErrors.ts";
 import {
   buildCodexInitializeParams,
@@ -1956,7 +1959,14 @@ function codexUserMcpServers(
 }
 
 const decodeCodexResumeMetadata = Schema.decodeUnknownEffect(
-  Schema.Struct({ thread: Schema.Struct({ id: Schema.String, updatedAt: Schema.Number }) }),
+  Schema.Struct({
+    modelProvider: Schema.optional(Schema.NullOr(Schema.String)),
+    thread: Schema.Struct({
+      id: Schema.String,
+      updatedAt: Schema.Number,
+      modelProvider: Schema.optional(Schema.NullOr(Schema.String)),
+    }),
+  }),
 );
 
 const CodexChildSelection = Schema.Struct({
@@ -9037,6 +9047,31 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   }),
                 ),
               );
+              const resumedModelProvider =
+                response.modelProvider ?? response.thread.modelProvider ?? null;
+              const isManagedRuntime = adapterOptions.resolveRuntime !== undefined;
+              const incompatibleModelProvider =
+                resumedModelProvider !== null &&
+                (isManagedRuntime
+                  ? resumedModelProvider !== MANAGED_CODEX_MODEL_PROVIDER
+                  : resumedModelProvider === MANAGED_CODEX_MODEL_PROVIDER);
+              if (incompatibleModelProvider) {
+                if (previousRoot !== undefined) {
+                  rootProviderThreads.set(nativeThreadId, previousRoot);
+                  yield* releaseGoalUpdates(nativeThreadId);
+                } else {
+                  rootProviderThreads.delete(nativeThreadId);
+                  appThreadByNativeThread.delete(nativeThreadId);
+                  goalUpdatesHeld.delete(nativeThreadId);
+                }
+                yield* unsubscribeNativeThread(response.thread.id).pipe(
+                  Effect.timeoutOption("2 seconds"),
+                  Effect.ignore,
+                );
+                return yield* toProtocolError(
+                  `Codex rollout model provider '${resumedModelProvider}' is incompatible with ${isManagedRuntime ? "managed" : "CLI"} Codex.`,
+                );
+              }
               const resumed = {
                 ...threadInput.providerThread,
                 providerSessionId: input.providerSessionId,

@@ -9,7 +9,7 @@ export const resolveManagedCodexHomeLayout = Effect.fn("resolveManagedCodexHomeL
   config: CodexSettings,
 ) {
   const path = yield* Path.Path;
-  return yield* resolveCodexHomeLayout({
+  const layout = yield* resolveCodexHomeLayout({
     ...config,
     shadowHomePath:
       config.shadowHomePath.trim() ||
@@ -17,4 +17,10 @@ export const resolveManagedCodexHomeLayout = Effect.fn("resolveManagedCodexHomeL
         ? ""
         : path.join(stateDir, "providers", "codex", instanceId, "shadow")),
   });
+  return {
+    ...layout,
+    // Managed Codex rollouts persist model_provider="openai_token_sharing", which cannot
+    // natively resume with CLI Codex rollouts ("openai").
+    continuationKey: `codex:managed:home:${layout.sharedHomePath}`,
+  };
 });

@@ -6,11 +6,13 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
-import { CodexSettings } from "@t3tools/contracts";
+import { CodexSettings, ProviderInstanceId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { resolveManagedCodexHomeLayout } from "../CodexManagedHome.ts";
 import {
   CodexShadowHomeEntryConflictError,
   CodexShadowHomePathConflictError,
+  codexContinuationIdentity,
   codexHomeEnvironment,
   materializeCodexShadowHome,
   resolveCodexHomeLayout,
@@ -89,6 +91,41 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           continuationKey: `codex:home:${sharedHome}`,
         });
       }),
+    );
+
+    it.effect(
+      "isolates managed Codex continuation keys from CLI Codex on the same shared home",
+      () =>
+        Effect.gen(function* () {
+          const stateDir = yield* makeTempDir("t3code-state-");
+          const sharedHome = yield* makeTempDir("t3code-codex-shared-");
+          const cliLayout = yield* resolveCodexHomeLayout(
+            decodeCodexSettings({ homePath: sharedHome }),
+          );
+          const managedPrimary = yield* resolveManagedCodexHomeLayout(
+            stateDir,
+            ProviderInstanceId.make("codex"),
+            decodeCodexSettings({ homePath: sharedHome }),
+          );
+          const managedSecondary = yield* resolveManagedCodexHomeLayout(
+            stateDir,
+            ProviderInstanceId.make("codex_workspace_2"),
+            decodeCodexSettings({ homePath: sharedHome }),
+          );
+
+          expect(codexContinuationIdentity(cliLayout).continuationKey).toBe(
+            `codex:home:${sharedHome}`,
+          );
+          expect(codexContinuationIdentity(managedPrimary).continuationKey).toBe(
+            `codex:managed:home:${sharedHome}`,
+          );
+          expect(codexContinuationIdentity(managedSecondary).continuationKey).toBe(
+            codexContinuationIdentity(managedPrimary).continuationKey,
+          );
+          expect(codexContinuationIdentity(managedSecondary).continuationKey).not.toBe(
+            codexContinuationIdentity(cliLayout).continuationKey,
+          );
+        }),
     );
   });
 
