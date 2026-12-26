@@ -81,7 +81,6 @@ import IconHome from "@tabler/icons-react-native/IconHome";
 import IconInfoCircle from "@tabler/icons-react-native/IconInfoCircle";
 import IconKeyboard from "@tabler/icons-react-native/IconKeyboard";
 import IconKeyboardHide from "@tabler/icons-react-native/IconKeyboardHide";
-import IconLockOpen from "@tabler/icons-react-native/IconLockOpen";
 import IconLock from "@tabler/icons-react-native/IconLock";
 import IconLayoutColumns from "@tabler/icons-react-native/IconLayoutColumns";
 import IconLayoutSidebar from "@tabler/icons-react-native/IconLayoutSidebar";
@@ -290,8 +289,6 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "text.bubble": IconMessage,
   "questionmark.bubble": IconMessageCircleQuestion,
   "exclamationmark.shield": IconShieldQuestion,
-  lock: IconLock,
-  "lock.open": IconLockOpen,
   "bubble.left.and.bubble.right": IconMessage,
   "bubble.left": IconMessage,
   "plus.bubble": IconMessagePlus,
