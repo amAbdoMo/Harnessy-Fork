@@ -447,7 +447,7 @@ export function threadListV2RowAccessibilityLabel(
   },
   resolve: MessageResolver = m,
 ): string {
-  // Mirrors the row's meta line: a card shows Woke, else its status, else the time.
+  // Speak the card's status even when only its marker is visible.
   const meta =
     input.variant === "slim"
       ? (input.snoozeWakeLabel ?? input.timeLabel)
@@ -680,6 +680,17 @@ export function threadListV2ListItemsAreEqual(
   }
 }
 
+export function threadCardMarker(status: ThreadListV2Status, unread: boolean) {
+  if (status === "working") return "working";
+  if (status === "approval" || status === "input" || status === "limited") return "warning";
+  if (status === "failed") return "failed";
+  return status === "ready" && unread ? "unread" : null;
+}
+
+export function threadCardShowsTime(status: ThreadListV2Status) {
+  return status === "ready" || status === "working" || status === "approval" || status === "input";
+}
+
 function resolveThreadListV2ItemTimeLabel(
   item: ThreadListV2Item,
   showSnoozeWakeLabel: boolean,
@@ -689,9 +700,7 @@ function resolveThreadListV2ItemTimeLabel(
   if (showSnoozeWakeLabel) return "";
   if (
     variant === "card" &&
-    (resolveThreadListV2RowStatus(thread) !== "ready" ||
-      item.wokeAt !== null ||
-      threadHasUnseenCompletion(thread))
+    (item.wokeAt !== null || !threadCardShowsTime(resolveThreadListV2RowStatus(thread)))
   )
     return "";
   const settledTimestamp =

@@ -63,6 +63,7 @@ import {
   threadListV2ListItemsAreEqual,
   threadListV2RowAccessibilityLabel,
   threadListV2ShowMoreAccessibilityLabel,
+  threadCardMarker,
   threadHasUnseenCompletion,
   type ThreadListV2ListItem,
 } from "./threadListV2";
@@ -1758,6 +1759,29 @@ describe("buildThreadListV2ListItems row-state stamps", () => {
     settledAt: isoAt(BASE_MS - 3 * 24 * 60 * MINUTE_MS),
   });
   const allEnvironments = new Set<EnvironmentId>([environmentId]);
+
+  it("keeps the activity time beside an active card and clears its marker on read", () => {
+    using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
+    vi.useFakeTimers({ now: BASE_MS });
+    const thread = {
+      ...readyThread,
+      runtime: {
+        status: "running" as const,
+        activeRunId: RunId.make("active-run"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "Codex",
+        lastError: null,
+        updatedAt: isoAt(BASE_MS - 5 * MINUTE_MS),
+      },
+    };
+    const row = buildTickList([thread], BASE_MS, [])[0]!;
+    expect(row).toMatchObject({ type: "v2-thread", timeLabel: "5m" });
+    expect(threadCardMarker(resolveThreadListV2RowStatus(thread), false)).toBe("working");
+    expect(threadCardMarker("input", true)).toBe("warning");
+    expect(threadCardMarker("failed", true)).toBe("failed");
+    expect(threadCardMarker("ready", true)).toBe("unread");
+    expect(threadCardMarker("ready", false)).toBeNull();
+  });
 
   it("ages a read row from its latest reply", () => {
     using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };

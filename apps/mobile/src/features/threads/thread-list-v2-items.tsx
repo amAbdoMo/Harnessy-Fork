@@ -21,10 +21,7 @@ import type {
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
-import {
-  formatWorkingDurationLabel,
-  resolveThreadWorkingStartedAt,
-} from "@t3tools/client-runtime/state/models";
+import { formatWorkingDurationLabel } from "@t3tools/client-runtime/state/models";
 import { type EnvironmentId, type EnvironmentMachineKind } from "@t3tools/contracts";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
@@ -94,6 +91,8 @@ import {
   resolveThreadSwipeButtons,
   type ThreadSwipePreferences,
   layoutThreadListV2RowMenuActions,
+  threadCardMarker,
+  threadCardShowsTime,
   threadListV2RowAccessibilityLabel,
   type ThreadListV2Status,
 } from "./threadListV2";
@@ -220,7 +219,7 @@ function ThreadListV2Duration(props: {
 }
 
 /** The status a row with `status` shows, or undefined when it shows none. */
-export function threadRowStatusLabel(
+function threadRowStatusLabel(
   status: ThreadListV2Status,
   options: { readonly goalActive: boolean; readonly unread: boolean },
 ): StatusLabel | undefined {
@@ -231,7 +230,7 @@ export function threadRowStatusLabel(
   return label ?? (options.unread ? DONE_STATUS_LABEL : undefined);
 }
 
-export type ThreadRowStatusValue =
+type ThreadRowStatusValue =
   | { readonly kind: "woke"; readonly onDismiss: () => void }
   | {
       readonly kind: "run";
@@ -241,7 +240,7 @@ export type ThreadRowStatusValue =
     };
 
 /** A thread row's run status, shared by the thread list and the Thread rows preview. */
-export function ThreadRowStatus(props: {
+function ThreadRowStatus(props: {
   readonly environmentId: EnvironmentId;
   readonly selected: boolean;
   readonly value: ThreadRowStatusValue;
@@ -1031,10 +1030,13 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     },
     m,
   );
-  const rowAccessibilityLabel =
-    hostPressure === null
-      ? baseAccessibilityLabel
-      : `${baseAccessibilityLabel}, ${hostPressure.title}`;
+  const pendingDetail =
+    variant === "card" && (status === "input" || status === "approval")
+      ? thread.pendingRequestDetail?.trim() || null
+      : null;
+  const rowAccessibilityLabel = [baseAccessibilityLabel, pendingDetail, hostPressure?.title]
+    .filter(Boolean)
+    .join(", ");
 
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const markThreadUnread = useAtomCommand(threadEnvironment.markUnread, { reportFailure: false });
@@ -1604,6 +1606,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     <ThreadRowLines
       content={rowItemContent}
       layout={rowLayout}
+      marker={threadCardMarker(status, isUnread && !showsWoke)}
+      pendingDetail={pendingDetail}
       error={
         showsError
           ? {
@@ -1644,19 +1648,14 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             selected={selected}
             value={{ kind: "woke", onDismiss: handleAcknowledgeWoke }}
           />
-        ) : statusEntry ? (
+        ) : statusEntry && !threadCardShowsTime(status) ? (
           <ThreadRowStatus
             environmentId={thread.environmentId}
             selected={selected}
             value={{
               kind: "run",
               label: statusEntry,
-              timerStartedAt:
-                status === "working"
-                  ? resolveThreadWorkingStartedAt(thread)
-                  : status === "waiting"
-                    ? (thread.latestRun?.completedAt ?? null)
-                    : null,
+              timerStartedAt: status === "waiting" ? (thread.latestRun?.completedAt ?? null) : null,
             }}
           />
         ) : undefined
@@ -2179,6 +2178,8 @@ const isTextItem = (token: SidebarRowToken) =>
 export function ThreadRowLines(props: {
   readonly content: ThreadRowItemContent;
   readonly layout: SidebarRowLayout;
+  readonly marker: ReturnType<typeof threadCardMarker>;
+  readonly pendingDetail?: string | null;
   /** A failed run's error, shown on the line under the title. */
   readonly error?: { readonly text: string; readonly className: string } | null;
   /** The run status. It takes the Time item's place, or ends the top line when Time is hidden. */
@@ -2189,8 +2190,19 @@ export function ThreadRowLines(props: {
   const { content, layout } = props;
   const { metrics } = content;
   const status = props.status ?? null;
-  const itemNode = (token: SidebarRowToken) =>
-    token.id === "time" && status !== null ? status : threadRowItemNode(token, content);
+  const showProjectName = (["top", "middle", "bottom"] as const).some((line) =>
+    layout[line].some((token) => token.id === "projectName"),
+  );
+  const detail = props.pendingDetail ? (
+    <Text className="text-xs text-warning-foreground" numberOfLines={1}>
+      {props.pendingDetail}
+    </Text>
+  ) : null;
+  const itemNode = (token: SidebarRowToken) => {
+    if (token.id === "time" && status !== null) return status;
+    if (token.id === "projectName" && detail) return detail;
+    return threadRowItemNode(token, content);
+  };
   const titleLine =
     (["top", "middle", "bottom"] as const).find((line) =>
       layout[line].some((token) => token.id === "title"),
@@ -2243,7 +2255,7 @@ export function ThreadRowLines(props: {
       );
     });
   return (
-    <>
+    <View className="ps-4">
       {(["top", "middle", "bottom"] as const).map((line) => {
         const tokens = lines[line];
         if (tokens === null) return null;
@@ -2252,6 +2264,33 @@ export function ThreadRowLines(props: {
           line === "top" && slotTime ? tokens.filter((token) => token !== slotTime) : tokens;
         return (
           <View key={line}>
+            {isTitleLine && props.marker ? (
+              <View
+                pointerEvents="none"
+                className="absolute w-3 items-center justify-center"
+                style={{ start: -16, height: metrics.titleLineHeight }}
+              >
+                {props.marker === "working" ? (
+                  <SymbolView
+                    name="circle.dashed"
+                    size={12}
+                    type="monochrome"
+                    tintColorClassName={content.tone.mutedIcon}
+                  />
+                ) : (
+                  <View
+                    className={cn(
+                      "size-1.5 rounded-full",
+                      props.marker === "warning"
+                        ? "bg-warning-foreground"
+                        : props.marker === "failed"
+                          ? "bg-danger-foreground"
+                          : "bg-foreground",
+                    )}
+                  />
+                )}
+              </View>
+            ) : null}
             <View
               className={cn("flex-row gap-2", isTitleLine ? "items-start" : "mt-1 items-center")}
               style={{
@@ -2282,6 +2321,11 @@ export function ThreadRowLines(props: {
                 </View>
               ) : null}
             </View>
+            {isTitleLine && detail && !showProjectName ? (
+              <View className="mt-1" style={{ paddingLeft: titleTextInset }}>
+                {detail}
+              </View>
+            ) : null}
             {isTitleLine && props.belowTitle ? (
               <View className="mt-1" style={{ paddingLeft: titleTextInset }}>
                 {props.belowTitle}
@@ -2290,6 +2334,6 @@ export function ThreadRowLines(props: {
           </View>
         );
       })}
-    </>
+    </View>
   );
 }

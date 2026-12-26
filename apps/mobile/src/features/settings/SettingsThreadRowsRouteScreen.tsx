@@ -43,12 +43,9 @@ import { presentThreadPr } from "../../state/thread-pr-presentation";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
   ThreadRowLines,
-  ThreadRowStatus,
   threadRowItemNode,
-  threadRowStatusLabel,
   useThreadRowMetrics,
   type ThreadRowItemContent,
-  type ThreadRowStatusValue,
 } from "../threads/thread-list-v2-items";
 import { THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME } from "../threads/thread-list-v2-row-appearance";
 import { SettingsScreen } from "./components/SettingsScreen";
@@ -68,7 +65,6 @@ function useSampleContent() {
   const m = useMessages();
   const metrics = useThreadRowMetrics();
   // The working timer counts from the real clock, so it runs while the preview is open.
-  const [workingSince] = useState(() => new Date(Date.now() - 4 * 60_000).toISOString());
   const title = gt("Add dynamic workflows to mobile", { $context: "sample thread title" });
   const full: ThreadRowItemContent = {
     environmentId: SAMPLE_ENVIRONMENT_ID,
@@ -135,18 +131,11 @@ function useSampleContent() {
     subagents: 0,
     timeLabel: relativeTime(new Date(SAMPLE_NOW - 26 * HOUR).toISOString(), SAMPLE_NOW, m),
   };
-  const statusOf = (
-    status: "working" | "ready",
-    timerStartedAt: string | null,
-  ): ThreadRowStatusValue | null => {
-    const label = threadRowStatusLabel(status, { goalActive: false, unread: true });
-    return label ? { kind: "run", label, timerStartedAt } : null;
-  };
   const rows = [
-    { key: "full", content: full, status: statusOf("working", workingSince) },
-    { key: "done", content: done, status: statusOf("ready", null) },
-    { key: "sparse", content: sparse, status: null },
-  ];
+    { key: "full", content: full, marker: "working" },
+    { key: "done", content: done, marker: "unread" },
+    { key: "sparse", content: sparse, marker: null },
+  ] as const;
   return { full, rows };
 }
 
@@ -297,7 +286,7 @@ export function SettingsThreadRowsRouteScreen() {
           }
         >
           <View pointerEvents="none">
-            {sample.rows.map(({ key, content, status }, index) => (
+            {sample.rows.map(({ key, content, marker }, index) => (
               <View
                 key={key}
                 className={cn(
@@ -305,19 +294,7 @@ export function SettingsThreadRowsRouteScreen() {
                   index > 0 && "border-t border-border-subtle",
                 )}
               >
-                <ThreadRowLines
-                  content={content}
-                  layout={rowLayout}
-                  status={
-                    status ? (
-                      <ThreadRowStatus
-                        environmentId={content.environmentId}
-                        selected={false}
-                        value={status}
-                      />
-                    ) : undefined
-                  }
-                />
+                <ThreadRowLines content={content} layout={rowLayout} marker={marker} />
               </View>
             ))}
           </View>

@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { I18nManager, Platform, type ViewStyle } from "react-native";
 import Animated, {
-  FadeIn,
   type LayoutAnimationFunction,
   ReduceMotion,
   useAnimatedStyle,
@@ -106,20 +105,12 @@ export function useCompactComposerEditor(text: ScaledTextRole, value: string, an
   return {
     isExpanded,
     containerStyle,
-    // The expanded toolbar takes the row the text is leaving; reveal it once the text has lifted.
-    // An entering animation hides it from its first frame, which a shared-value opacity cannot.
-    toolbarControlsEntering:
-      animate && isExpanded
-        ? FadeIn.delay(COMPOSER_TRANSITION_DURATION_MS / 2)
-            .duration(COMPOSER_TRANSITION_DURATION_MS / 2)
-            .reduceMotion(ReduceMotion.System)
-        : undefined,
     editorStyle,
     onRowLayout: (event: { nativeEvent: { layout: { width: number } } }) => {
       rowWidth.set(event.nativeEvent.layout.width);
     },
     onEditorLayout: (event: { nativeEvent: { layout: { x: number; width: number } } }) => {
-      // The expanded toolbar gives this slot to the model control. Keep the
+      // The expanded toolbar collapses this slot. Keep the
       // compact geometry for the return transition, rather than recording zero.
       if (!isExpanded) {
         editorX.set(event.nativeEvent.layout.x);
