@@ -132,7 +132,7 @@ import {
 import { ComposerActivityPill } from "./ComposerActivityPill";
 import { RUNTIME_MODE_CHOICES } from "./thread-settings-options";
 
-export const COMPOSER_COLLAPSED_CHROME = 104;
+export const COMPOSER_COLLAPSED_CHROME = Platform.OS === "android" ? 108 : 104;
 export const THREAD_COMPOSER_BOTTOM_GUTTER = COMPOSER_BOTTOM_GUTTER;
 
 const NO_MACHINES: ReadonlyArray<ComposerEnvironmentCandidate> = [];
