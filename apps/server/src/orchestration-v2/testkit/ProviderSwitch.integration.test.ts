@@ -934,15 +934,20 @@ describe("orchestration v2 provider switching", () => {
   );
 
   it.live.each([
-    { creationSource: "server" as const, createdBy: "agent" as const },
-    { creationSource: "web" as const, createdBy: "user" as const },
+    { creationSource: "web", createdBy: "user", mode: "near-limit" },
+    { creationSource: "server", createdBy: "agent", mode: "automatic" },
+    { creationSource: "web", createdBy: "user", mode: "suggested" },
+    { creationSource: "web", createdBy: "user", mode: "selected" },
+    { creationSource: "mobile", createdBy: "user", mode: "explicit" },
   ] as const)(
-    "rejects $creationSource Codex quota failover resume instead of re-running the exhausted account while background work is active",
-    ({ creationSource, createdBy }) =>
+    "keeps background work alive during $mode Codex quota recovery from $creationSource",
+    ({ creationSource, createdBy, mode }) =>
       Effect.gen(function* () {
-        const cwd = yield* checkpointWorkspace(`codex-quota-fallback-background-${creationSource}`);
+        const cwd = yield* checkpointWorkspace(`codex-quota-fallback-background-${mode}`);
         const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
         const pendingBackgroundWork = yield* Ref.make(false);
+        const closedSessions = yield* Ref.make<ReadonlyArray<string>>([]);
+        const nativeThreadGeneration = yield* Ref.make(0);
         const alternate = {
           ...CODEX_MODEL_SELECTION,
           instanceId: ProviderInstanceId.make("codex-alternate"),
@@ -956,7 +961,9 @@ describe("orchestration v2 provider switching", () => {
             responseByRunOrdinal: {},
             capturedTurns,
             pendingBackgroundWork,
-            failedRunOrdinals: new Set([1]),
+            closedSessions,
+            nativeThreadGeneration,
+            failedRunOrdinals: new Set(mode === "near-limit" ? [] : [1]),
             failure: makeProviderFailure({
               message: "Your workspace is out of credits.",
               class: "usage_limit",
@@ -971,6 +978,7 @@ describe("orchestration v2 provider switching", () => {
             responseByRunOrdinal: {},
             capturedTurns,
             supportsResumeTurn: true,
+            nativeThreadGeneration,
           }),
         ];
         const registry = Layer.succeed(
@@ -1004,7 +1012,7 @@ describe("orchestration v2 provider switching", () => {
             commandId: CommandId.make("command:quota-fallback-bg:create"),
             threadId,
             projectId,
-            title: "Quota fallback blocked by background work",
+            title: "Quota recovery with background work",
             modelSelection: CODEX_MODEL_SELECTION,
             runtimeMode: "full-access",
             interactionMode: "default",
@@ -1025,37 +1033,23 @@ describe("orchestration v2 provider switching", () => {
             dispatchMode: { type: "start_immediately" },
           });
           yield* worker.drain();
-          const failed = yield* waitForIdle(threadId);
-          assert.equal(failed.runs[0]?.status, "failed");
+          const initial = yield* waitForIdle(threadId);
+          const source = initial.runs[0]!;
+          const outbox = yield* EffectOutbox.EffectOutboxV2;
+          if (mode === "near-limit") {
+            yield* outbox.awaitSettled(`effect:checkpoint.capture:${source.id}`);
+          }
+          assert.equal(source.status, mode === "near-limit" ? "completed" : "failed");
 
           yield* Ref.set(pendingBackgroundWork, true);
-          const blocked = yield* Effect.flip(
-            orchestrator.dispatch({
-              type: "message.dispatch",
-              createdBy,
-              creationSource,
-              commandId: CommandId.make("command:quota-fallback-bg:blocked"),
-              messageId: MessageId.make("message:quota-fallback-bg:blocked"),
+          if (mode === "selected") {
+            yield* orchestrator.dispatch({
+              type: "thread.model-selection.set",
+              commandId: CommandId.make("command:quota-fallback-bg:select"),
               threadId,
-              manualContinuationOfRunId: failed.runs[0]!.id,
-              text: "Continue where you left off.",
-              attachments: [],
-              modelSelection: CODEX_MODEL_SELECTION,
-              codexQuotaFallback: alternate.instanceId,
-              dispatchMode: { type: "start_immediately" },
-            }),
-          );
-          assert.equal(blocked._tag, "OrchestratorDispatchError");
-          assert.include(
-            String(blocked.cause),
-            "The previous provider is still running background agents or commands",
-          );
-          assert.lengthOf(yield* Ref.get(capturedTurns), 1);
-          const stillFailed = yield* orchestrator.getThreadProjection(threadId);
-          assert.lengthOf(stillFailed.runs, 1);
-          assert.equal(stillFailed.thread.providerInstanceId, CODEX_MODEL_SELECTION.instanceId);
-
-          yield* Ref.set(pendingBackgroundWork, false);
+              modelSelection: alternate,
+            });
+          }
           yield* orchestrator.dispatch({
             type: "message.dispatch",
             createdBy,
@@ -1063,11 +1057,16 @@ describe("orchestration v2 provider switching", () => {
             commandId: CommandId.make("command:quota-fallback-bg:retry"),
             messageId: MessageId.make("message:quota-fallback-bg:retry"),
             threadId,
-            manualContinuationOfRunId: failed.runs[0]!.id,
+            ...(mode === "near-limit"
+              ? { deliveryIntent: "auto" as const }
+              : { manualContinuationOfRunId: source.id }),
             text: "Continue where you left off.",
             attachments: [],
-            modelSelection: CODEX_MODEL_SELECTION,
-            codexQuotaFallback: alternate.instanceId,
+            ...(mode === "automatic" || mode === "suggested" || mode === "near-limit"
+              ? { modelSelection: CODEX_MODEL_SELECTION, codexQuotaFallback: alternate.instanceId }
+              : mode === "selected"
+                ? {}
+                : { modelSelection: alternate }),
             dispatchMode: { type: "start_immediately" },
           });
           yield* worker.drain();
@@ -1075,11 +1074,58 @@ describe("orchestration v2 provider switching", () => {
           assert.equal(completed.thread.providerInstanceId, alternate.instanceId);
           assert.equal(completed.runs.at(-1)?.status, "completed");
           assert.equal(completed.runs.at(-1)?.providerInstanceId, alternate.instanceId);
+          assert.equal(
+            completed.runs.at(-1)?.manualContinuationOfRunId,
+            mode === "near-limit" ? undefined : source.id,
+          );
+          const turns = yield* Ref.get(capturedTurns);
+          assert.lengthOf(turns, 2);
+          assert.notEqual(turns[0]!.nativeThreadId, turns[1]!.nativeThreadId);
+          assert.include(turns[1]!.text, "first");
+          assert.include(turns[1]!.text, "Continue where you left off.");
+          assert.deepEqual(yield* Ref.get(closedSessions), []);
+          yield* Ref.set(pendingBackgroundWork, false);
+          if (mode === "automatic") {
+            yield* outbox.awaitSettled(`effect:checkpoint.capture:${completed.runs.at(-1)!.id}`);
+            const sink = yield* EventSink.EventSinkV2;
+            const old = completed.providerThreads.find(
+              (thread) => thread.id === source.providerThreadId,
+            )!;
+            const now = yield* DateTime.now;
+            yield* sink.write({
+              events: [
+                {
+                  id: EventId.make("event:quota-fallback-bg:settled"),
+                  type: "provider-thread.updated",
+                  threadId,
+                  occurredAt: now,
+                  payload: { ...old, pendingBackgroundTasks: [], updatedAt: now },
+                },
+              ],
+            });
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              createdBy: "user",
+              creationSource: "web",
+              commandId: CommandId.make("command:quota-fallback-bg:next"),
+              messageId: MessageId.make("message:quota-fallback-bg:next"),
+              threadId,
+              text: "Next message",
+              attachments: [],
+              modelSelection: alternate,
+              dispatchMode: { type: "start_immediately" },
+            });
+            yield* worker.drain();
+            yield* waitForIdle(threadId);
+            const all = yield* Ref.get(capturedTurns);
+            assert.lengthOf(all, 3);
+            assert.equal(all[2]!.nativeThreadId, turns[1]!.nativeThreadId);
+          }
         }).pipe(
           Effect.provide(
             ProviderReplayHarness.layerWithRegistry(
               {
-                name: `codex-quota-fallback-bg-${creationSource}`,
+                name: `codex-quota-fallback-bg-${mode}`,
                 runtimePolicyOverride: {
                   cwd,
                   approvalPolicy: "never",

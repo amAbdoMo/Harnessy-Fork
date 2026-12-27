@@ -49,6 +49,8 @@ Enable **Warn near limit** to mark accounts at 95% usage in the sidebar or accou
 
 Enable **Auto-switch Codex at 95%** in the same popup to consider a different account when you send your next message in an idle chat. Harnessy uses recent quota readings to pick an account below 95% with the most headroom that shares the chat’s Codex home and supports the selected model and options. Running and queued turns keep their original account. Accounts with isolated Codex homes keep their separate chats.
 
+If a turn hits a usage limit, auto-switch can continue it on an eligible account. You can also pick a compatible account and press **Resume**. If the original account still has commands or agents running, Harnessy leaves them running there and passes the conversation history to a separate Codex session in the same chat. Check the existing work before starting a command again.
+
 ## Features and options
 
 - **Image generation**: Supported when your Codex version, model, and account allow it. If disabled in Codex config, add `-c features.image_generation=true` to the instance's **Launch arguments** (applies to new sessions).

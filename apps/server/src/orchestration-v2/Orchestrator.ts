@@ -1528,7 +1528,7 @@ function appendContextHandoffId(
   return handoffId === null ? handoffIds : Array.from(new Set([...handoffIds, handoffId]));
 }
 
-/** The provider thread a message continues: the active one, unless a fresh-session schedule run started it or it predates the latest fresh start. */
+/** Ignore old background updates and scheduled fresh sessions when continuing the conversation. */
 function conversationProviderThread(
   projection: Pick<
     OrchestrationV2ThreadProjection,
@@ -1546,8 +1546,25 @@ function conversationProviderThread(
   );
   if (active === undefined) return active;
   const boundary = contextBoundaryOrdinal(projection);
-  // A pre-clear session that is still alive (background work) can become active again on its updates.
-  if (!startedByScheduledFreshRun(active) && !providerThreadPredatesBoundary(active, boundary)) {
+  // A retained session can become active again when its last command finishes.
+  const supersededByHandoff =
+    active.driver === "codex" &&
+    projection.providerThreads.some(
+      (candidate) =>
+        candidate.driver === "codex" &&
+        candidate.appThreadId === projection.thread.id &&
+        candidate.ownerNodeId === null &&
+        candidate.providerInstanceId !== active.providerInstanceId &&
+        candidate.handoffIds.length > 0 &&
+        (candidate.lastRunOrdinal ?? 0) > (active.lastRunOrdinal ?? 0) &&
+        !providerThreadPredatesBoundary(candidate, boundary) &&
+        !startedByScheduledFreshRun(candidate),
+    );
+  if (
+    !supersededByHandoff &&
+    !startedByScheduledFreshRun(active) &&
+    !providerThreadPredatesBoundary(active, boundary)
+  ) {
     return active;
   }
   return (
@@ -1651,6 +1668,17 @@ function rootProviderThreadsForProvider(
         (right.lastRunOrdinal ?? 0) - (left.lastRunOrdinal ?? 0) ||
         DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
     );
+}
+
+function isLimitedCodexSession(
+  session: OrchestrationV2ProviderSession,
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems">,
+) {
+  return (
+    session.driver === "codex" &&
+    usageLimitBlockedRun(projection.runs, projection.turnItems, null)?.providerInstanceId ===
+      session.providerInstanceId
+  );
 }
 
 function isHandoffSourceRun(run: OrchestrationV2Run): boolean {
@@ -5011,6 +5039,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         .pipe(mapDispatchError(command));
       for (const session of liveSessions) {
         if (yield* sessionHasBackgroundWork(session, providerThreads)) {
+          // Selection alone must leave the limited session attached. Dispatch decides whether
+          // its native thread is free to resume or needs a context handoff.
+          if (
+            (command.type === "thread.model-selection.set" || command.type === "provider.switch") &&
+            providerSwitchPlan?.instanceChanged &&
+            providerSwitchPlan.transition.type === "restart_and_resume" &&
+            session.driver === "codex" &&
+            isLimitedCodexSession(
+              session,
+              yield* loadProjectionForCommand(command, ["runs", "turnItems"], {
+                turnItemTypes: ["error"],
+              }),
+            )
+          ) {
+            detachSessionIds.delete(session.id);
+            continue;
+          }
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
             commandType: command.type,
@@ -5988,7 +6033,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     if (liveSessions.length > 0) {
       yield* Effect.forEach(
-        liveSessions,
+        liveSessions.filter((session) => detachSessionIds.has(session.id)),
         (session) =>
           Effect.gen(function* () {
             yield* emit(
@@ -7492,10 +7537,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.creationSource === "server" &&
       command.manualContinuationOfRunId !== undefined;
     const getProviderMetadata = providerAdapters.getMetadata;
-    const currentProviderThread = projection.providerThreads.find(
-      (candidate) => candidate.id === projection.thread.activeProviderThreadId,
+    const currentProviderThread = dispatchProviderThread(
+      projection,
+      command,
+      command.freshContext === true,
     );
-    let codexQuotaFallbackBlockedByBackgroundWork = false;
+    let appliedCodexQuotaFallback = false;
     // The client can be behind a run started from another window or device.
     if (
       codexQuotaFallback &&
@@ -7521,9 +7568,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ) &&
       !projection.runtimeRequests.some((request) => request.status === "pending")
     ) {
-      const nativeSession = projection.providerSessions.find(
-        (candidate) => candidate.id === currentProviderThread.providerSessionId,
-      );
       const [source, target, settings] = yield* Effect.all(
         [
           Effect.option(getProviderMetadata(requestedModelSelection.instanceId)),
@@ -7545,31 +7589,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           codexQuotaFallback
         ]?.enabled !== false
       ) {
-        if (
-          nativeSession &&
-          (yield* sessionHasBackgroundWork(nativeSession, projection.providerThreads))
-        ) {
-          codexQuotaFallbackBlockedByBackgroundWork = true;
-        } else {
-          command = {
-            ...command,
-            modelSelection: { ...requestedModelSelection, instanceId: codexQuotaFallback },
-          };
-        }
+        appliedCodexQuotaFallback = true;
+        command = {
+          ...command,
+          modelSelection: { ...requestedModelSelection, instanceId: codexQuotaFallback },
+        };
       }
     }
-    if (
-      (isServerCodexQuotaFailover ||
-        (codexQuotaFallbackBlockedByBackgroundWork &&
-          command.manualContinuationOfRunId !== undefined)) &&
-      command.modelSelection?.instanceId !== codexQuotaFallback
-    ) {
+    if (isServerCodexQuotaFailover && !appliedCodexQuotaFallback) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: codexQuotaFallbackBlockedByBackgroundWork
-          ? "The previous provider is still running background agents or commands, and switching would end them. Wait for them to finish, or press Stop, then send the message again."
-          : "Automatic Codex quota failover could not switch to the standby account.",
+        cause: "Automatic Codex quota failover could not switch to the standby account.",
       });
     }
     const activeProviderInstanceId = currentProviderThread?.providerInstanceId;
@@ -8823,11 +8854,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           })
           .pipe(mapDispatchError(command))
       : null;
-    const canResumeAcrossInstances =
-      !freshContext &&
-      isProviderSwitch &&
-      activeProviderThread.nativeThreadRef !== null &&
-      providerSwitchPlan?.transition.type === "restart_and_resume";
     const releasableSessions = uniqueSessions([
       ...projection.providerSessions.filter(
         (session) =>
@@ -8837,6 +8863,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
       ...(freshContext ? sessionsReleasedByFreshContext(projection, activeProviderThread) : []),
     ]);
+    let needsQuotaHandoff = false;
     const sessionsToDetach: Array<OrchestrationV2ProviderSession> = [];
     for (const detaching of releasableSessions) {
       if (yield* sessionHasBackgroundWork(detaching, projection.providerThreads)) {
@@ -8844,6 +8871,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         if (freshContext && command.scheduledTaskId !== undefined) continue;
         // A handoff starts its own session, so the busy one stays up, as for a queued handoff.
         if (!freshContext && providerSwitchPlan?.transition.type !== "restart_and_resume") {
+          continue;
+        }
+        // A busy Codex rollout must keep its sole writer. Transfer the chat to another
+        // native thread on the standby account and leave the original commands running.
+        if (
+          !freshContext &&
+          detaching.id === activeProviderThread?.providerSessionId &&
+          (appliedCodexQuotaFallback || isLimitedCodexSession(detaching, projection))
+        ) {
+          needsQuotaHandoff = true;
           continue;
         }
         return yield* new OrchestratorDispatchError({
@@ -8856,6 +8893,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       sessionsToDetach.push(detaching);
     }
+    const canResumeAcrossInstances =
+      !needsQuotaHandoff &&
+      !freshContext &&
+      isProviderSwitch &&
+      activeProviderThread.nativeThreadRef !== null &&
+      providerSwitchPlan?.transition.type === "restart_and_resume";
 
     if (
       pendingForkTransfer === undefined &&
