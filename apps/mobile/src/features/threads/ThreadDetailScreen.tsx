@@ -990,9 +990,30 @@ function ThreadDetailBody(
     }
     return null;
   })();
-  const showWorkingControl = floatingStatus !== null;
+  const dictating =
+    props.composerDraftKey !== null &&
+    voiceInputSession.ownerKey === props.composerDraftKey &&
+    voiceInputBlocksSubmission(voiceInputSession.controller.currentState);
+  const activity =
+    floatingStatus === null &&
+    !dictating &&
+    !props.draftMode &&
+    !isProviderSubagent &&
+    props.connectionStateLabel === "connected" &&
+    props.activePendingApproval === null &&
+    props.activePendingUserInput === null &&
+    props.creationState?.kind !== "failed" &&
+    props.creationState?.kind !== "preparing" &&
+    (props.isCompacting || props.activeWorkStartedAt !== null)
+      ? {
+          environmentId: props.environmentId,
+          startedAt: props.activeWorkStartedAt,
+          compacting: props.isCompacting,
+        }
+      : null;
   const showFloatingStatus =
-    showWorkingControl ||
+    floatingStatus !== null ||
+    activity !== null ||
     queuedCount > 0 ||
     agentsSegment !== null ||
     devicePreviewCount > 0 ||
@@ -1518,10 +1539,7 @@ function ThreadDetailBody(
     !composerSlotHidden &&
     !props.isSavingQueuedEdit &&
     !props.draftMode?.interactionLocked &&
-    !(
-      voiceInputSession.ownerKey === props.composerDraftKey &&
-      voiceInputBlocksSubmission(voiceInputSession.controller.currentState)
-    );
+    !dictating;
   const handleCiteAssistantText = (citation: AssistantCitation) => {
     if (!canCiteAssistantText || props.composerDraftKey === null) return;
     const target = captureComposerDraftInsertion(props.composerDraftKey);
@@ -1775,6 +1793,7 @@ function ThreadDetailBody(
                   <FloatingWorkingControl
                     colorScheme={isDarkMode ? "dark" : "light"}
                     status={floatingStatus}
+                    activity={activity}
                     extensionStatus={
                       floatingStatus !== null && floatingStatus.kind === "goal"
                         ? extensionStatus
@@ -2023,8 +2042,6 @@ function ThreadDetailBody(
                       <ThreadComposer
                         isDraft={Boolean(props.draftMode)}
                         canOperateThread={props.canOperateThread}
-                        activeWorkStartedAt={props.activeWorkStartedAt}
-                        isCompacting={props.isCompacting}
                         reportedModelSelection={reportedModelSelection}
                         editorRef={composerEditorRef}
                         placeholder={
@@ -2041,6 +2058,8 @@ function ThreadDetailBody(
                         selectedThread={props.selectedThread}
                         selectedThreadDetailRef={props.selectedThreadDetailRef}
                         suppressPromptSuggestion={
+                          props.isCompacting ||
+                          props.activeWorkStartedAt !== null ||
                           props.activePendingApproval !== null ||
                           props.activePendingUserInput !== null ||
                           props.creationState?.kind === "failed"

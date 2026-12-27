@@ -26,6 +26,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { AppText as Text } from "../../components/ui/AppText";
+import { useThreadDevicePreviewCount } from "../../state/device";
+import { useEnvironmentServerConfig } from "../../state/entities";
+import { useThreadServerBrowserTabCount } from "../../state/preview";
+import { BrowserPreviewButton } from "../browser/browser-preview-button";
+import { DevicePreviewButton } from "../devices/device-preview-button";
 import { environmentThreadDetails } from "../../state/threads";
 import { SubagentRow } from "./SubagentRow";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
@@ -223,8 +228,39 @@ function AgentRow(props: {
   return (
     <View className="flex-row items-center">
       {content}
+      {target !== null && target.linked === undefined ? (
+        <AgentPreviews environmentId={target.environmentId} threadId={target.threadId} />
+      ) : null}
       <SubagentStopButton environmentId={props.environmentId} subagent={subagent} />
     </View>
+  );
+}
+
+function AgentPreviews(target: AgentsTarget) {
+  const navigation = useNavigation();
+  const config = useEnvironmentServerConfig(target.environmentId);
+  const devices = useThreadDevicePreviewCount(target.environmentId, target.threadId);
+  const tabs = useThreadServerBrowserTabCount({
+    ...target,
+    enabled: config?.environment.capabilities.serverBrowser === true,
+  });
+  return (
+    <>
+      {devices > 0 ? (
+        <DevicePreviewButton
+          compact
+          count={devices}
+          onPress={() => navigation.dispatch(StackActions.replace("ThreadDevicePreview", target))}
+        />
+      ) : null}
+      {tabs > 0 ? (
+        <BrowserPreviewButton
+          compact
+          count={tabs}
+          onPress={() => navigation.dispatch(StackActions.replace("ThreadBrowserPreview", target))}
+        />
+      ) : null}
+    </>
   );
 }
 

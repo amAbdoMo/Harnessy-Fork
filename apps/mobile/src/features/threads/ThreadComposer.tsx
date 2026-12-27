@@ -111,7 +111,6 @@ import { ComposerPopoverAnchor } from "./ComposerPopoverAnchor";
 import { ComposerPromptSuggestion } from "./ComposerPromptSuggestion";
 import { ComposerQueuedEditAttachments } from "./ComposerQueuedEdit";
 import { promptSuggestionToAccept } from "./usePromptSuggestion";
-import { ComposerActivityPill } from "./ComposerActivityPill";
 import { useComposerCommandMenu } from "./use-composer-command-menu";
 import type { ComposerEnvironmentCandidate } from "@t3tools/client-runtime/composerThreadItems";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
@@ -138,8 +137,6 @@ const NO_MACHINES: ReadonlyArray<ComposerEnvironmentCandidate> = [];
 export interface ThreadComposerProps {
   readonly isDraft?: boolean;
   readonly canOperateThread: boolean;
-  readonly activeWorkStartedAt: string | null;
-  readonly isCompacting: boolean;
   readonly placeholder: string;
   readonly contentMaxWidth?: number;
   readonly draftControls?: ReactNode;
@@ -760,16 +757,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     </>
   ) : null;
 
-  const showActivity =
-    (props.isCompacting || props.activeWorkStartedAt !== null) &&
-    props.connectionState === "connected" &&
-    !props.hidden &&
-    !props.suppressPromptSuggestion &&
-    !showsCommandMenu &&
-    !dictationLevelFloats &&
-    !dictationCoversDraft &&
-    dictationError === null;
-
   const modelControl = (
     // Only the expanded label can truncate; shrinking the icon-only control clips the icon.
     <View className={compactEditor.isExpanded ? "min-w-0 shrink" : "shrink-0"}>
@@ -907,7 +894,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             props.canOperateThread &&
             props.connectionState === "connected" &&
             !props.activeThreadBusy &&
-            !showActivity &&
             !isSubmissionLocked &&
             !hasContent &&
             draftContext === undefined &&
@@ -932,13 +918,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           }}
         />
 
-        {showActivity ? (
-          <ComposerActivityPill
-            environmentId={props.environmentId}
-            startedAt={props.activeWorkStartedAt}
-            compacting={props.isCompacting}
-          />
-        ) : null}
         <ComposerSurface
           animateLayout={false}
           style={{
