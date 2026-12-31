@@ -1,4 +1,25 @@
-# Harnessy Cloud on Desktop
+# Harnessy Cloud
+
+## Work from Android with your PC off
+
+Open **Chats → Harnessy Cloud**. **Open Codex in browser** opens Codex with the browser’s own sign-in. To use a GitHub project inside Harnessy instead, request a separate invitation from the VPS worker. This works over the internet even when the desktop connection is reconnecting.
+
+On the worker, from the active release directory, run the following for the pilot project. Use a new device name for each invitation.
+
+```sh
+env/bin/python3 gateway.py invite phone-01 pilot https://harnessy.abdom.me
+```
+
+Paste just the single-use code starting with **hi\_** into **Project invitation** within five minutes. Tap **Connect project**. The phone stores its own project key in secure storage. Never share the code in a chat.
+
+1. Verify the repository, choose the files and optionally choose an account if the worker offers several.
+2. Tap **Get latest commit**, describe your change, then **Run in Codex Cloud**. Check the file list and commit before you send.
+3. Once queued, the task continues on the worker. Reopen **Harnessy Cloud** or use **More actions → Refresh tasks**. If delivery is unclear, check the project history before you submit again.
+4. Open **View patch** and review the exact diff. Approval records a final decision. It does not publish a pull request or modify the repository. On Windows, connect the same VPS project with a separate invitation and open the approved patch to **Continue on this PC**.
+
+**Disconnect project** removes the key from the phone. To revoke it on the worker, run **env/bin/python3 gateway.py revoke phone-01** with the device name you used. Your desktop pairing is independent. Local chats, files and PC-hosted MCP tools still need a reachable desktop.
+
+## Work on Windows
 
 In a regular Windows chat, open **Local** in the footer beside the branch selector to choose an environment. Finish the current turn first. The original **File → Harnessy Cloud** window is also available for temporary gateway connections.
 

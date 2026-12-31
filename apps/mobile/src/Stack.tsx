@@ -50,6 +50,7 @@ import {
   type RenderFailureProps,
 } from "./components/RenderErrorBoundary";
 import { ArchivedThreadsRouteScreen } from "./features/archive/ArchivedThreadsRouteScreen";
+import { ProjectCloudScreen } from "./features/cloud/ProjectCloudScreen";
 import { ConnectOnboardingRouteScreen } from "./features/cloud/ConnectOnboardingRouteScreen";
 import { AttachmentFileScreen } from "./features/files/AttachmentFileScreen";
 import { ThreadFilesTreeScreen, ThreadFileScreen } from "./features/files/ThreadFilesRouteScreen";
@@ -223,6 +224,7 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   ThreadFiles: msg("Files"),
   WorkflowRun: msg("Run", { $context: "noun, page title for one workflow run" }),
   SettingsLegal: msg("Legal"),
+  ProjectCloud: msg("Harnessy Cloud"),
   ConnectOnboarding: msg("Set up {product}", { product: "Remote Access" }),
   Connections: msg("Environments"),
   ConnectionsNew: msg("Add Environment"),
@@ -870,6 +872,10 @@ const RootStackConfig = createWorkspaceStackNavigator({
     SettingsLegal: createNativeStackScreen({
       screen: SettingsLegalRouteScreen,
       linking: "settings/legal",
+      options: modalRoute({ header: "solid" }),
+    }),
+    ProjectCloud: createNativeStackScreen({
+      screen: ProjectCloudScreen,
       options: modalRoute({ header: "solid" }),
     }),
     ConnectOnboarding: createNativeStackScreen({

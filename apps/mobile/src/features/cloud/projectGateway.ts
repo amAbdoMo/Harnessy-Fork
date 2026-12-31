@@ -1,0 +1,141 @@
+import * as Schema from "effect/Schema";
+import * as Crypto from "expo-crypto";
+import { fetch } from "expo/fetch";
+import * as SecureStore from "expo-secure-store";
+import { randomHex } from "../../lib/uuid";
+
+const endpoint = "https://harnessy.abdom.me/harnessy-cloud/v1";
+const storageKey = "harnessy.project.v1";
+const deviceToken = /^hc_[A-Za-z0-9_-]{43}$/;
+const invitation = /^hi_[A-Za-z0-9_-]{43}$/;
+const revision = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/));
+const taskId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{32}$/));
+const digest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
+const task = Schema.Struct({
+  id: taskId,
+  title: Schema.String,
+  path: Schema.String,
+  revision,
+  status: Schema.String,
+  decision: Schema.NullOr(Schema.String),
+  patch_sha256: Schema.NullOr(digest),
+  account: Schema.NullOr(Schema.String),
+  reason: Schema.NullOr(Schema.String),
+  pr_number: Schema.NullOr(Schema.Number),
+});
+const project = Schema.Struct({
+  repository: Schema.String,
+  files: Schema.Array(Schema.String),
+  max_files: Schema.Int,
+  tasks: Schema.Array(task),
+  accounts: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        available: Schema.optional(Schema.Boolean),
+      }),
+    ),
+  ),
+});
+const preview = Schema.Struct({
+  id: taskId,
+  sha: digest,
+  patch: Schema.String,
+  decision: Schema.NullOr(Schema.String),
+});
+export type CloudProject = typeof project.Type;
+export type CloudTask = typeof task.Type;
+export type CloudPatch = typeof preview.Type;
+export class GatewayError extends Schema.TaggedError<GatewayError>()("GatewayError", {
+  message: Schema.String,
+}) {}
+
+export const isGatewayError = Schema.is(GatewayError);
+
+async function request<T>(token: string, body: Record<string, unknown>, schema: Schema.Codec<T>) {
+  if (!(body.action === "redeem" ? invitation : deviceToken).test(token))
+    throw new GatewayError({ message: "auth" });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 45000);
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      redirect: "error",
+      credentials: "omit",
+      signal: controller.signal,
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify(body),
+    });
+    if (response.status === 401) throw new GatewayError({ message: "auth" });
+    if (response.status === 400) throw new GatewayError({ message: "rejected" });
+    if (!response.ok) throw new GatewayError({ message: "offline" });
+    return Schema.decodeUnknownSync(schema)(await response.json());
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function connectProject(code: string) {
+  const token = (
+    await request(code.trim(), { action: "redeem" }, Schema.Struct({ token: Schema.String }))
+  ).token;
+  if (!deviceToken.test(token)) throw new GatewayError({ message: "auth" });
+  await SecureStore.setItemAsync(storageKey, token, {
+    keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+  });
+  return token;
+}
+export const savedProject = () => SecureStore.getItemAsync(storageKey);
+export const forgetProject = () => SecureStore.deleteItemAsync(storageKey);
+export const syncProject = (token: string) => request(token, { action: "sync" }, project);
+export const latestCommit = (token: string) =>
+  request(token, { action: "head" }, Schema.Struct({ revision }));
+export function queueTask(
+  token: string,
+  base: string,
+  paths: readonly string[],
+  instruction: string,
+  account: string,
+) {
+  const text = instruction.trim();
+  if (!text || text.includes("\0") || new TextEncoder().encode(text).length > 4096)
+    throw new GatewayError({ message: "instruction" });
+  return request(
+    token,
+    {
+      action: "submit",
+      revision: base,
+      paths,
+      instruction: text,
+      request: randomHex(16),
+      ...(account ? { account } : {}),
+    },
+    Schema.Struct({ id: taskId }),
+  );
+}
+export async function loadPatch(token: string, row: CloudTask) {
+  const data = await request(token, { action: "preview", id: row.id }, preview);
+  if (
+    data.id !== row.id ||
+    data.sha !== row.patch_sha256 ||
+    (await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, data.patch)) !== data.sha
+  )
+    throw new GatewayError({ message: "changed" });
+  return data;
+}
+export async function reviewPatch(
+  token: string,
+  patch: CloudPatch,
+  decision: "approved" | "rejected",
+) {
+  if (patch.decision !== null) throw new GatewayError({ message: "changed" });
+  const result = await request(
+    token,
+    { action: "review", id: patch.id, sha: patch.sha, decision },
+    Schema.Struct({ id: taskId, decision: Schema.String }),
+  );
+  if (result.id !== patch.id || result.decision !== decision)
+    throw new GatewayError({ message: "changed" });
+}
+export const cancelTask = (token: string, id: string) =>
+  request(token, { action: "cancel", id }, Schema.Struct({ id: taskId }));
