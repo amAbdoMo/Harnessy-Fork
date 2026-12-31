@@ -1,17 +1,22 @@
 import {
-  MessageId,
+  cloudHistoryMessageId,
+  type ScopedThreadRef,
+  type ThreadId,
   type HarnessyCloudTurn,
   type HarnessyRequest,
   type HarnessyResult,
 } from "@t3tools/contracts";
 import { useEffect, useState } from "react";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { threadEnvironment } from "../../state/threads";
+import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import type { ChatMessage } from "../../types";
 import { randomUUID } from "../../lib/utils";
 
-function cloudMessages(turns: readonly HarnessyCloudTurn[]): ChatMessage[] {
+function cloudMessages(threadId: ThreadId, turns: readonly HarnessyCloudTurn[]): ChatMessage[] {
   return turns.flatMap((turn) => {
     const message = (role: "user" | "assistant", text: string): ChatMessage => ({
-      id: MessageId.make("cloud-" + turn.id + "-" + role),
+      id: cloudHistoryMessageId(threadId, turn.id, role),
       role,
       text,
       runId: null,
@@ -28,9 +33,13 @@ function cloudMessages(turns: readonly HarnessyCloudTurn[]): ChatMessage[] {
 const empty: readonly HarnessyCloudTurn[] = [];
 export function useCloudHistory(
   bridge: ((input: HarnessyRequest) => Promise<HarnessyResult>) | undefined,
-  key: string,
+  destinationRef: ScopedThreadRef,
   saved: boolean,
 ) {
+  const key = scopedThreadKey(destinationRef);
+  const record = useOrchestrationCommand(threadEnvironment.recordCloudTurn, {
+    reportFailure: false,
+  });
   const [snapshot, setSnapshot] = useState<{
     key: string;
     version: number;
@@ -54,9 +63,43 @@ export function useCloudHistory(
     };
   }, [bridge, key, saved, version]);
   const turns = bridge && saved && snapshot?.key === key ? snapshot.turns : empty;
+  const local = turns.filter((turn) => !turn.synced);
+  const pending = bridge && sending?.key === key ? sending.turn : null;
+  const messages = cloudMessages(destinationRef.threadId, pending ? [...local, pending] : local);
+  async function publish(destination: ScopedThreadRef, batch: readonly HarnessyCloudTurn[]) {
+    if (!bridge) return false;
+    for (const turn of batch) {
+      const result = await record({
+        environmentId: destination.environmentId,
+        input: {
+          threadId: destination.threadId,
+          turnId: turn.id,
+          createdAt: turn.createdAt,
+          prompt: turn.prompt,
+          reply: turn.reply,
+        },
+      });
+      if (result._tag !== "Success") return false;
+      const ack = await bridge({
+        action: "ackHistory",
+        profile: "",
+        threadKey: scopedThreadKey(destination),
+        turnId: turn.id,
+      });
+      if (ack.error) return false;
+    }
+    return true;
+  }
+  async function sync(destination: ScopedThreadRef, batch: readonly HarnessyCloudTurn[]) {
+    const success = await publish(destination, batch).catch(() => false);
+    setVersion((v) => v + 1);
+    return success;
+  }
   return {
     turns,
-    messages: cloudMessages(bridge && sending?.key === key ? [...turns, sending.turn] : turns),
+    sync,
+    syncLocal: local.length ? () => sync(destinationRef, local) : undefined,
+    messages,
     refresh: () => setVersion((v) => v + 1),
     pending(prompt: string, name: string) {
       if (!prompt) {

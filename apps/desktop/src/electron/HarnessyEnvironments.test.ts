@@ -350,6 +350,22 @@ it("returns ordered Cloud turns only for the requested local thread", async () =
       threadKey: "a",
     });
     expect(result.turns?.map((x) => x.id)).toEqual(["1", "3"]);
+    await manageEnvironment(dir, dir, {
+      action: "ackHistory",
+      profile: "",
+      threadKey: "b",
+      turnId: "1",
+    });
+    const history = () =>
+      manageEnvironment(dir, dir, { action: "history", profile: "", threadKey: "a" });
+    expect((await history()).turns?.[0]?.synced).toBeUndefined();
+    await manageEnvironment(dir, dir, {
+      action: "ackHistory",
+      profile: "",
+      threadKey: "a",
+      turnId: "1",
+    });
+    expect((await history()).turns?.map((x) => x.synced)).toEqual([true, undefined]);
     expect(
       await manageEnvironment(dir, dir, { action: "history", profile: "", threadKey: "other" }),
     ).toEqual({ turns: [] });

@@ -37,6 +37,7 @@ import {
   forkSideChat,
   forkThreadFromRun,
   markThreadUnread,
+  recordCloudTurn,
   mergeThreadBack,
   promoteQueuedRun,
   reorderQueuedRun,
@@ -335,6 +336,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     visit: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:visit",
       execute: visitThread,
+      scheduler,
+      concurrency,
+    }),
+    recordCloudTurn: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:record-cloud-turn",
+      execute: recordCloudTurn,
       scheduler,
       concurrency,
     }),

@@ -5,6 +5,7 @@ export const HarnessyRequest = Schema.Struct({
     "list",
     "quota",
     "history",
+    "ackHistory",
     "save",
     "forget",
     "send",
@@ -20,6 +21,7 @@ export const HarnessyRequest = Schema.Struct({
   ]),
   profile: Schema.String,
   threadKey: Schema.optionalKey(Schema.String),
+  turnId: Schema.optionalKey(Schema.String),
   name: Schema.optionalKey(Schema.String),
   credential: Schema.optionalKey(Schema.String),
   text: Schema.optionalKey(Schema.String),
@@ -35,6 +37,7 @@ export const HarnessyRequest = Schema.Struct({
 });
 export type HarnessyRequest = typeof HarnessyRequest.Type;
 export const HarnessyCloudTurn = Schema.Struct({
+  synced: Schema.optionalKey(Schema.Boolean),
   id: Schema.String,
   task: Schema.String,
   profile: Schema.String,

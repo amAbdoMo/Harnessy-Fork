@@ -23,6 +23,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import { historicalMessage } from "@t3tools/provider-core/server/handoffBudget";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -571,6 +572,76 @@ it.effect("marks a never-visited thread's first completion unread", () =>
       ended.lastVisitedAt,
     );
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "Cloud history survives client reconnects without starting a provider or duplicating retries",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = ThreadId.make("thread:cloud");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-cloud"),
+        threadId,
+        projectId: ProjectId.make("project:cloud"),
+        title: "Cloud",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const command = {
+        type: "thread.cloud-turn.record",
+        commandId: CommandId.make("record-cloud"),
+        threadId,
+        turnId: "81981708-d467-476c-b6a3-0257ec3114c2",
+        createdAt: DateTime.formatIso(yield* DateTime.now),
+        prompt: "Check",
+        reply: "Result",
+      } as const;
+      yield* orchestrator.dispatch(command);
+      const first = yield* store.getThreadSnapshot(threadId);
+      yield* orchestrator.dispatch({ ...command, commandId: CommandId.make("retry-cloud") });
+      const conflict = yield* Effect.exit(
+        orchestrator.dispatch({
+          ...command,
+          commandId: CommandId.make("conflict-cloud"),
+          reply: "Replacement",
+        }),
+      );
+      assert.ok(Exit.isFailure(conflict));
+      yield* orchestrator.dispatch({
+        type: "thread.delete",
+        commandId: CommandId.make("delete-unused"),
+        threadId,
+        onlyIfUnused: true,
+      });
+      const second = yield* store.getThreadSnapshotWindow(threadId, {
+        rowLimit: 30,
+        userTurnLimit: 10,
+        deferWork: true,
+      });
+      assert.strictEqual(second.snapshotSequence, first.snapshotSequence);
+      assert.deepEqual(first.projection.turnItems.map(historicalMessage), [null, null]);
+      assert.deepEqual(first.projection.messages, []);
+      assert.deepEqual(first.projection.runs, []);
+      assert.deepEqual(
+        second.projection.visibleTurnItems.map(({ item }) => [
+          item.type,
+          "text" in item && item.text,
+          item.runId,
+        ]),
+        [
+          ["user_message", "Check", null],
+          ["assistant_message", "Result", null],
+        ],
+      );
+    }).pipe(Effect.provide(layerTest)),
 );
 
 const completeAndSnoozeThread = Effect.fn("test.completeAndSnoozeThread")(function* (

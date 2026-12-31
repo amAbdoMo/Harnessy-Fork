@@ -17,7 +17,13 @@ Saved connections and the last 20 Codex conversations per environment are encryp
 
 Select **Codex Cloud** in a Windows thread and write a message. Press Enter to send or Shift+Enter for a new line. The first successful send from a draft opens a new sidebar thread and keeps any unsent local draft separate. In an existing thread, Cloud exchanges appear alongside the other messages. Use **Return to chat** for local work and **Resume Cloud** for the last linked Cloud conversation. **New task** starts a separate Cloud conversation.
 
-Only the text in the Cloud box goes to Codex. It can use its own previous Cloud turns. Local chat history, attachments and project files stay out of the request. The local provider does not automatically receive the Cloud exchange. Use **Continue in local draft** to share it. Thread titles, including a short excerpt of the first prompt, are regular Harnessy metadata. Cloud messages are kept separately on this Windows PC in encrypted history, up to 30 exchanges per saved conversation. They are not synced to other clients. Older tasks remain accessible in the task picker.
+Only the text in the Cloud box goes to Codex. It can use its own previous Cloud turns. Local chat history, attachments and project files stay out of the request. The local provider does not automatically receive the Cloud exchange. Use **Continue in local draft** to share it. Thread titles, including a short excerpt of the first prompt, are regular Harnessy metadata.
+
+### Read Cloud replies on another device
+
+New completed Codex Cloud prompts and replies are saved in the regular thread. Anyone who can read that thread can see them. Open the same thread from a paired client connected to the same Harnessy host. The host must be reachable. The Windows sign-in, environment settings and Cloud task controls stay on the original PC.
+
+For older Windows history or a failed sync, open the thread on the original PC and choose **Sync to this thread**. This adds all remaining local exchanges linked to that thread in saved order, without running Codex again. Windows retains up to 30 exchanges per saved conversation. **Forget** removes the local copy only. Synced messages follow the thread’s normal visibility and retention. Unlinked tasks and VPS project jobs stay in their own task pickers.
 
 ### Check usage
 

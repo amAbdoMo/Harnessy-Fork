@@ -1727,7 +1727,7 @@ export default function ChatView(props: ChatViewProps) {
     !embedded && canOperateThread && primaryEnvironment?.environmentId === environmentId
       ? window.desktopBridge?.harnessyEnvironment
       : undefined;
-  const cloudHistory = useCloudHistory(cloudBridge, routeThreadKey, isServerThread);
+  const cloudHistory = useCloudHistory(cloudBridge, routeThreadRef, isServerThread);
   const anchoredTimelineMessages = feedbackSubmissions.flatMap((submission) =>
     submission.status === "interrupted"
       ? []
@@ -3960,6 +3960,7 @@ export default function ChatView(props: ChatViewProps) {
                           thread={{
                             turns: cloudHistory.turns,
                             refresh: cloudHistory.refresh,
+                            syncLocal: cloudHistory.syncLocal,
                             start(prompt, profile) {
                               const destination = isLocalDraftThread
                                 ? scopeThreadRef(environmentId, newThreadId())
@@ -3968,13 +3969,11 @@ export default function ChatView(props: ChatViewProps) {
                               cloudHistory.pending(prompt, profile.name);
                               return {
                                 key,
-                                async finish(done) {
+                                async finish(turn) {
                                   cloudHistory.pending("", "");
-                                  if (!done) return true;
-                                  if (!isLocalDraftThread) {
-                                    cloudHistory.refresh();
-                                    return true;
-                                  }
+                                  if (!turn) return true;
+                                  if (!isLocalDraftThread)
+                                    return cloudHistory.sync(destination, [turn]);
                                   if (!activeThread || !activeProject) return false;
                                   const created = await createCloudThread({
                                     environmentId,
@@ -3995,6 +3994,7 @@ export default function ChatView(props: ChatViewProps) {
                                     },
                                   });
                                   if (created._tag !== "Success") return false;
+                                  const synced = await cloudHistory.sync(destination, [turn]);
                                   if (currentRouteThreadKeyRef.current === routeThreadKey) {
                                     setRemoteChat({ ...profile, key });
                                     await navigate({
@@ -4002,7 +4002,7 @@ export default function ChatView(props: ChatViewProps) {
                                       params: buildThreadRouteParams(destination),
                                     });
                                   }
-                                  return true;
+                                  return synced;
                                 },
                               };
                             },

@@ -32,6 +32,7 @@ import {
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
   MessageId,
+  cloudHistoryMessageId,
   type NodeId,
   type ModelSelection,
   OrchestrationV2Command,
@@ -670,6 +671,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.active.reorder":
     case "thread.tag.set":
     case "thread.tool-overrides.set":
+    case "thread.cloud-turn.record":
     case "thread.visit":
     case "thread.mark-unread":
     case "thread.metadata.update":
@@ -4315,6 +4317,90 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           updatedAt: now,
         },
       });
+    }
+  });
+
+  // Transcript rows only. Keep Cloud replies out of the local provider session.
+  const recordCloudTurn = Effect.fn("orchestrationV2.dispatch.recordCloudTurn")(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "thread.cloud-turn.record" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const { threadId, turnId } = command;
+    const read = mapDispatchError(command);
+    const thread = yield* projectionStore.getThread(threadId).pipe(read);
+    const timestamp = DateTime.make(command.createdAt);
+    if (thread.deletedAt !== null || thread.archivedAt !== null || Option.isNone(timestamp)) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Cannot record Cloud history in this thread.",
+      });
+    }
+    const userId = TurnItemId.make(cloudHistoryMessageId(threadId, turnId, "user"));
+    const assistantId = TurnItemId.make(cloudHistoryMessageId(threadId, turnId, "assistant"));
+    const existing = yield* projectionStore.getTurnItem({ threadId, itemId: userId }).pipe(read);
+    if (existing) {
+      const answer = yield* projectionStore
+        .getTurnItem({ threadId, itemId: assistantId })
+        .pipe(read);
+      if (
+        existing.type === "user_message" &&
+        existing.text === command.prompt &&
+        answer?.type === "assistant_message" &&
+        answer.text === command.reply
+      )
+        return;
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Cloud history conflict.",
+      });
+    }
+    const ordinal = yield* nextTurnItemOrdinal({ thread });
+    const now = yield* DateTime.now;
+    const common = {
+      threadId,
+      runId: null,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      status: "completed",
+      title: "Codex Cloud",
+      startedAt: timestamp.value,
+      completedAt: timestamp.value,
+      updatedAt: now,
+    } as const;
+    const items: OrchestrationV2TurnItem[] = [
+      {
+        ...common,
+        id: userId,
+        ordinal,
+        type: "user_message",
+        messageId: MessageId.make(userId),
+        createdBy: "user",
+        creationSource: "web",
+        inputIntent: "turn_start",
+        text: command.prompt,
+        attachments: [],
+      },
+      {
+        ...common,
+        id: assistantId,
+        ordinal: ordinal + 1,
+        type: "assistant_message",
+        messageId: MessageId.make(assistantId),
+        text: command.reply,
+        streaming: false,
+        phase: "final_answer",
+      },
+    ];
+    for (const payload of items) {
+      yield* emit(
+        events,
+        command,
+      )({ type: "turn-item.updated", threadId, occurredAt: now, payload });
     }
   });
 
@@ -16384,6 +16470,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         break;
       }
+      case "thread.cloud-turn.record":
+        yield* recordCloudTurn(command, events);
+        break;
       case "thread.visit":
         yield* dispatchThreadVisit(command, events);
         break;
@@ -16474,7 +16563,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
               ),
             );
-          if (usage.runs.length > 0 || usage.messages.length > 0) {
+          if (
+            usage.runs.length > 0 ||
+            usage.messages.length > 0 ||
+            (yield* projectionStore
+              .getThreadRecords(command.threadId, ["turnItems"], {
+                turnItemTypes: ["user_message"],
+                turnItemRunIds: [null],
+              })
+              .pipe(mapDispatchError(command))).turnItems.length > 0
+          ) {
             return { events: [], effects: [] };
           }
         }
@@ -16975,6 +17073,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           planned.events.length > 0 ||
           isUnobservedAcknowledgement(command) ||
           command.type === "thread.background-work.settle" ||
+          command.type === "thread.cloud-turn.record" ||
           // A stale visit changes no read state.
           command.type === "thread.visit" ||
           // A read can answer a watch again before a push's reopen lands; nothing is left to clear.

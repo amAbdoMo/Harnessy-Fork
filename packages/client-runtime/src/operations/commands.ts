@@ -718,6 +718,24 @@ export const visitThread = Effect.fn("EnvironmentCommands.visitThread")(function
   });
 });
 
+export const recordCloudTurn = Effect.fn("EnvironmentCommands.recordCloudTurn")(function* (
+  input: ThreadCommandInput &
+    Pick<
+      Extract<OrchestrationV2Command, { type: "thread.cloud-turn.record" }>,
+      "turnId" | "createdAt" | "prompt" | "reply"
+    >,
+) {
+  return yield* dispatch({
+    type: "thread.cloud-turn.record",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    turnId: input.turnId,
+    createdAt: input.createdAt,
+    prompt: input.prompt,
+    reply: input.reply,
+  });
+});
+
 export const markThreadUnread = Effect.fn("EnvironmentCommands.markThreadUnread")(function* (
   input: MarkThreadUnreadInput,
 ) {

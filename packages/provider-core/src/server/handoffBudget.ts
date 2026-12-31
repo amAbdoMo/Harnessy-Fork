@@ -8,7 +8,7 @@ import type {
   OrchestrationV2ProviderThread,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
-import { withMessageSenderNote } from "@t3tools/contracts";
+import { isCloudHistoryItem, withMessageSenderNote } from "@t3tools/contracts";
 
 import * as Config from "effect/Config";
 
@@ -134,6 +134,7 @@ export function handoffBudget(input: {
 export function historicalMessage(
   item: OrchestrationV2TurnItem,
 ): OrchestrationV2HistoricalMessage | null {
+  if (isCloudHistoryItem(item)) return null;
   let text: string;
   switch (item.type) {
     case "user_message":

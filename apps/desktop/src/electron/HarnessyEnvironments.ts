@@ -572,6 +572,26 @@ async function execute(
     return { turns: [] };
   const profiles = await readProfiles(file);
   if (!threadIndex.has(file)) rememberThreads(file, profiles);
+  if (action === "ackHistory") {
+    if (!input.threadKey || !input.turnId) throw notice("Choose a thread and Cloud turn.");
+    await update(file, (rows) => {
+      for (const row of rows) {
+        for (const conversation of row.tasks) {
+          const turns = conversation.turns;
+          const index =
+            turns?.findIndex(
+              (turn) => turn.threadKey === input.threadKey && turn.id === input.turnId,
+            ) ?? -1;
+          if (turns && index >= 0) {
+            turns[index] = { ...turns[index]!, synced: true };
+            return;
+          }
+        }
+      }
+      throw notice("Cloud turn no longer available.");
+    });
+    return {};
+  }
   if (action === "history") {
     if (!input.threadKey) throw notice("Choose a thread.");
     const turns = profiles
@@ -669,6 +689,18 @@ async function execute(
     } finally {
       await NodeFSP.rmdir(cwd).catch(() => {});
     }
+    const saved = input.threadKey
+      ? {
+          threadKey: input.threadKey,
+          id: NodeCrypto.randomUUID(),
+          task: turn.id,
+          profile,
+          name: selected.name,
+          createdAt,
+          prompt: text,
+          reply: turn.answer.slice(-64000),
+        }
+      : undefined;
     try {
       await update(file, (rows) => {
         const row = rows.find((p) => p.id === profile);
@@ -683,21 +715,7 @@ async function execute(
             title: previous?.title ?? text.slice(0, 100),
             answer,
             replyLength: turn.answer.trimEnd().length,
-            turns: input.threadKey
-              ? [
-                  ...(previous?.turns ?? []),
-                  {
-                    threadKey: input.threadKey,
-                    id: NodeCrypto.randomUUID(),
-                    task: turn.id,
-                    profile,
-                    name: row.name,
-                    createdAt,
-                    prompt: text,
-                    reply: turn.answer.slice(-64000),
-                  },
-                ].slice(-30)
-              : (previous?.turns ?? []),
+            turns: saved ? [...(previous?.turns ?? []), saved].slice(-30) : (previous?.turns ?? []),
             status: "completed",
           },
           ...row.tasks.filter((t) => t.id !== turn.id),
@@ -710,7 +728,7 @@ async function execute(
           "Codex completed the task but Windows could not save it. Check Cloud history. Do not resend.",
       };
     }
-    return { notice: turn.id };
+    return { notice: turn.id, ...(saved ? { turns: [saved] } : {}) };
   }
   if (action === "head") {
     const { revision } = await post<{ revision: string }>(grant, { action });

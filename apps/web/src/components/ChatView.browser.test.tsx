@@ -2,6 +2,8 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   EnvironmentId,
+  TurnItemId,
+  cloudHistoryMessageId,
   IssueTrackerKind,
   ORCHESTRATION_V2_WS_METHODS,
   ProviderDriverKind,
@@ -1526,6 +1528,55 @@ it("picking /clear while editing a queued message does not arm a fresh session",
     .not.toBeInTheDocument();
 });
 
+function cloudRows(thread: ReturnType<typeof threadWithHistory>, turn: HarnessyCloudTurn) {
+  return thread.items.slice(0, 2).map((item) => {
+    const user = item.type === "user_message";
+    const messageId = cloudHistoryMessageId(thread.id, turn.id, user ? "user" : "assistant");
+    return {
+      ...item,
+      id: TurnItemId.make(messageId),
+      messageId,
+      title: "Codex Cloud",
+      runId: null,
+      text: user ? turn.prompt : turn.reply,
+      ordinal: item.ordinal + 2 * Number(turn.id.slice(-1)),
+    };
+  });
+}
+
+it("Cloud history renders in a paired browser with no Windows bridge or local run", async () => {
+  const style = document.createElement("style");
+  style.textContent = stylesheet;
+  document.head.append(style);
+  using _style = { [Symbol.dispose]: () => style.remove() };
+  await page.viewport(414, 840);
+  const thread = threadWithHistory("paired-cloud", 1);
+  const items = cloudRows(thread, {
+    id: "81981708-d467-476c-b6a3-0257ec3114c1",
+    prompt: "Only this prompt",
+    reply: "A **synced answer**",
+    task: "",
+    profile: "",
+    name: "",
+    createdAt: "2026-12-31T23:30:00Z",
+  });
+  using _environment = installFakeEnvironment([{ ...thread, runs: [], items }], {
+    acceptCommands: true,
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: ["/" + ENVIRONMENT_ID + "/" + thread.id] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(page.getByText("Only this prompt")).toBeVisible();
+  await expect.element(page.getByText("synced answer")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Resume Cloud" })).not.toBeInTheDocument();
+});
+
 it.each(["new", "existing"] as const)(
   "Cloud composer sends into the %s thread without local dispatch",
   async (kind) => {
@@ -1558,11 +1609,26 @@ it.each(["new", "existing"] as const)(
     const sends: HarnessyRequest[] = [];
     const bridge = async (input: HarnessyRequest): Promise<HarnessyResult> => {
       if (input.action === "history") return { turns: [...turns] };
+      if (input.action === "ackHistory") {
+        const index = turns.findIndex((turn) => turn.id === input.turnId);
+        const turn = turns[index]!;
+        if (kind === "existing") {
+          if (
+            dispatchedCommands().filter((cmd) => cmd.type === "thread.cloud-turn.record").length ===
+            1
+          )
+            return { error: "offline" };
+          for (const payload of cloudRows(thread, turn))
+            await emitThreadEvent(thread.id, { type: "turn-item.updated", payload });
+        }
+        turns[index] = { ...turn, synced: true };
+        return {};
+      }
       if (input.action === "quota") return { blocked: false, quota: "5h 20% used" };
       if (input.action === "send") {
         sends.push(input);
         turns.push({
-          id: String(sends.length),
+          id: "81981708-d467-476c-b6a3-0257ec3114c" + sends.length,
           profile: "default",
           name: "Codex Cloud",
           task: "cloud-1",
@@ -1570,7 +1636,7 @@ it.each(["new", "existing"] as const)(
           reply: "Result **number " + sends.length + "**",
           createdAt: "2026-12-31T23:30:00Z",
         });
-        return { notice: "cloud-1" };
+        return { notice: "cloud-1", turns: turns.slice(-1) };
       }
       return {
         tasks: turns.length
@@ -1610,6 +1676,12 @@ it.each(["new", "existing"] as const)(
     } else {
       await expect.element(page.getByText("number 1", { exact: true })).toBeVisible();
       await expect.element(page.getByText("Combined transcript")).not.toBeInTheDocument();
+      await expect.element(page.getByText(/Could not sync to the thread/)).toBeVisible();
+      await page.getByRole("button", { name: "Sync to this thread" }).click();
+      await vi.waitFor(() => expect(turns[0]?.synced).toBe(true));
+      await expect.element(page.getByText(/Could not sync to the thread/)).not.toBeInTheDocument();
+      expect(sends).toHaveLength(1);
+      await expect.element(page.getByText("number 1", { exact: true })).toBeVisible();
       await page.getByRole("button", { name: /Environment Codex Cloud/ }).click();
       await page.getByRole("menuitem", { name: /Return to chat/ }).click();
       await expect.element(page.getByTestId("composer-editor")).toHaveTextContent("unsent local");
@@ -1621,6 +1693,21 @@ it.each(["new", "existing"] as const)(
       expect(sends[1]?.task).toBe("cloud-1");
       expect(sends[0]?.threadKey).toContain(thread.id);
     }
+    await vi.waitFor(() => expect(turns.at(-1)?.synced).toBe(true));
+    const records = dispatchedCommands().filter((cmd) => cmd.type === "thread.cloud-turn.record");
+    expect(records).toHaveLength(kind === "new" ? 1 : 3);
+    expect(records[0]).toEqual({
+      type: "thread.cloud-turn.record",
+      commandId: expect.any(String),
+      threadId:
+        kind === "new"
+          ? dispatchedCommands().find((cmd) => cmd.type === "thread.create")?.threadId
+          : thread.id,
+      turnId: turns[0]?.id,
+      createdAt: turns[0]?.createdAt,
+      prompt: "Cloud only",
+      reply: "Result **number 1**",
+    });
     expect(sends[0]?.text).toBe("Cloud only");
     expect(dispatchedCommands().some((command) => command.type === "message.dispatch")).toBe(false);
   },

@@ -2166,6 +2166,18 @@ export const OrchestrationV2TurnItem = Schema.Union([
 ]);
 export type OrchestrationV2TurnItem = typeof OrchestrationV2TurnItem.Type;
 
+export function cloudHistoryMessageId(
+  threadId: ThreadId,
+  turnId: string,
+  role: "user" | "assistant",
+) {
+  return MessageId.make("cloud-" + threadId + "-" + turnId + "-" + role);
+}
+
+export function isCloudHistoryItem(item: Pick<OrchestrationV2TurnItem, "runId" | "id" | "title">) {
+  return item.runId === null && item.title === "Codex Cloud" && item.id.startsWith("cloud-");
+}
+
 const isUnknownTurnItem = hasUnknownUnionTag(OrchestrationV2TurnItem.members, "type");
 
 const turnItemArray = <Members extends ReadonlyArray<Schema.Top & { readonly fields: object }>>(
@@ -3504,6 +3516,15 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     orderKey: TrimmedNonEmptyString,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.cloud-turn.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    turnId: Schema.String.check(Schema.isPattern(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/)),
+    createdAt: IsoDateTime,
+    prompt: Schema.NonEmptyString.check(Schema.isMaxLength(32_000)),
+    reply: Schema.NonEmptyString.check(Schema.isMaxLength(64_000)),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.visit"),

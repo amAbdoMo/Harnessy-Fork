@@ -1,4 +1,5 @@
 import {
+  isCloudHistoryItem,
   type OrchestrationV2AppThread,
   OrchestrationV2ContextHandoff,
   type OrchestrationV2TurnItem,
@@ -313,6 +314,7 @@ export const isSideChatContextHandoff = (handoff: OrchestrationV2ContextHandoff)
 
 function makeLegacyImportSummary(items: ReadonlyArray<OrchestrationV2TurnItem>): string {
   const sections = items.flatMap((item) => {
+    if (isCloudHistoryItem(item)) return [];
     switch (item.type) {
       case "user_message":
         return [{ label: "User", body: item.text }];

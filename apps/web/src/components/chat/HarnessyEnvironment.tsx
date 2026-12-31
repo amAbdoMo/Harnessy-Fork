@@ -46,10 +46,11 @@ interface Props {
     | {
         turns: readonly HarnessyCloudTurn[];
         refresh: () => void;
+        syncLocal: (() => Promise<boolean>) | undefined;
         start: (
           prompt: string,
           profile: Profile,
-        ) => { key: string; finish: (completed: boolean) => Promise<boolean> };
+        ) => { key: string; finish: (turn?: HarnessyCloudTurn) => Promise<boolean> };
       }
     | undefined;
   bridge: Bridge | undefined;
@@ -212,6 +213,28 @@ export function HarnessyEnvironment({
           </span>
         )}
       </div>
+      {thread?.syncLocal && bridge && (
+        <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+          {gt("Some Cloud messages are only on this PC.")}
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={disabled || pending || sending}
+            onClick={async () => {
+              setPending(true);
+              setError("");
+              try {
+                if (!(await thread.syncLocal?.()))
+                  setError(gt("Sync failed. Retry without resending to Codex."));
+              } finally {
+                setPending(false);
+              }
+            }}
+          >
+            {gt("Sync to this thread")}
+          </Button>
+        </div>
+      )}
       {error && <p role="alert">{error}</p>}
       {remote && bridge && (
         <CloudComposer
@@ -219,7 +242,8 @@ export function HarnessyEnvironment({
           profile={remote}
           thread={thread}
           onSending={setSending}
-          disabled={disabled}
+          onHistoryError={setError}
+          disabled={disabled || pending}
           bridge={bridge}
           select={pick}
           localRoots={localRoots}
@@ -235,6 +259,7 @@ function CloudComposer({
   profile,
   thread,
   onSending,
+  onHistoryError,
   disabled,
   bridge,
   select,
@@ -243,6 +268,7 @@ function CloudComposer({
   handoff,
 }: Pick<Props, "select" | "readDraft" | "handoff" | "localRoots" | "thread" | "disabled"> & {
   onSending: (sending: boolean) => void;
+  onHistoryError: (message: string) => void;
   profile: Profile;
   bridge: Bridge;
 }) {
@@ -394,8 +420,8 @@ function CloudComposer({
         setTask(vps ? "" : (result.notice ?? ""));
       }
       if (session) {
-        if (!(await session.finish(true)))
-          setNotice(gt("Saved in Cloud history. Could not open a local thread. Do not resend."));
+        if (!(await session.finish(result.turns?.[0])))
+          onHistoryError(gt("Saved on this PC. Could not sync to the thread. Do not resend."));
         refreshQuota((n) => n + 1);
       }
       if (action !== "send" || vps) setNotice(result.notice ?? "");
@@ -409,7 +435,7 @@ function CloudComposer({
       if (sending && !vps) setUncertain(true);
       setNotice(gt("Check Cloud history before trying again."));
     } finally {
-      if (!completed && session) await session.finish(false);
+      if (!completed && session) await session.finish();
       if (sending) {
         onSending(false);
         submitted.current = false;
@@ -781,9 +807,11 @@ function CloudComposer({
                         limits.quota ??
                         gt("Uses your Windows Codex sign-in. Only the message below is sent."))}
                   </p>
-                  {thread && !current && (
+                  {thread && (
                     <p className="text-muted-foreground">
-                      {gt("Only this message goes to Cloud. Replies stay on this PC.")}
+                      {gt(
+                        "Only this message goes to Codex. The exchange syncs to everyone with thread access.",
+                      )}
                     </p>
                   )}
                 </>
