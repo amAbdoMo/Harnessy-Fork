@@ -13,7 +13,8 @@ import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
-import { applyLanguage, m, onLocaleChange } from "../i18n/messages.ts";
+import { openCloudWindow } from "../electron/HarnessyCloud.ts";
+import { applyLanguage, getActiveLocale, m, onLocaleChange } from "../i18n/messages.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
@@ -284,6 +285,24 @@ export const make = Effect.gen(function* () {
                 },
                 { type: "separator" as const },
               ]),
+          {
+            label: "Harnessy Cloud",
+            accelerator: "CmdOrCtrl+Alt+Shift+C",
+            click: () => {
+              const directory = environment.path.join(
+                environment.rootDir,
+                "apps/desktop",
+                environment.isPackaged ? "prod-resources" : "resources",
+                "harnessy-cloud",
+              );
+              openCloudWindow(directory, getActiveLocale(), () =>
+                runMenuEffect(
+                  "cloud-local",
+                  Effect.flatMap(DesktopWindow.DesktopWindow, (window) => window.activate),
+                ),
+              );
+            },
+          },
           {
             label: m(msg("Close Developer Tools")),
             accelerator: "CmdOrCtrl+W",

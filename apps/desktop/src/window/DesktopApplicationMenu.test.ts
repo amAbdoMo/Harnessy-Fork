@@ -1,3 +1,4 @@
+import * as NodeEvents from "node:events";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, describe, it } from "@effect/vitest";
@@ -11,6 +12,7 @@ import * as Electron from "electron";
 import { vi } from "vite-plus/test";
 
 vi.mock("electron", () => ({
+  BrowserWindow: vi.fn(),
   webContents: { getAllWebContents: vi.fn(() => []), getFocusedWebContents: vi.fn() },
 }));
 
@@ -231,6 +233,55 @@ const pressPasteAsText = (
 };
 
 describe("DesktopApplicationMenu", () => {
+  it.effect(
+    "opens Cloud in isolation and permits only its disconnect reload and Local action",
+    () =>
+      Effect.gen(function* () {
+        const menu = yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+        yield* configureMenu(yield* Deferred.make<string>(), menu, { platform: "win32" });
+        const file = (yield* Deferred.await(menu)).find((item) => item.label === "File");
+        if (!Array.isArray(file?.submenu)) throw new Error("Missing File menu");
+        const cloud = file.submenu.find((item) => item.label === "Harnessy Cloud");
+        if (!cloud?.click) throw new Error("Missing Cloud action");
+        const protocol = { handle: vi.fn(), unhandle: vi.fn() };
+        const contents = Object.assign(new NodeEvents.EventEmitter(), {
+          session: {
+            protocol,
+            setPermissionCheckHandler: vi.fn(),
+            setPermissionRequestHandler: vi.fn(),
+          },
+          setWindowOpenHandler: vi.fn(),
+        });
+        const view = Object.assign(new NodeEvents.EventEmitter(), {
+          webContents: contents,
+          setMenu: vi.fn(),
+          close: vi.fn(),
+          loadURL: vi.fn(async (_url: string) => {}),
+        });
+        vi.mocked(Electron.BrowserWindow).mockImplementationOnce(function () {
+          return view as unknown as Electron.BrowserWindow;
+        });
+        cloud.click({} as Electron.MenuItem, undefined, {} as KeyboardEvent);
+        const options = vi.mocked(Electron.BrowserWindow).mock.calls[0]?.[0]?.webPreferences;
+        assert.isUndefined(options?.preload);
+        assert.equal(options?.sandbox, true);
+        assert.equal(options?.partition, "harnessy-cloud");
+        const page = view.loadURL.mock.calls[0]?.[0];
+        assert.equal(page, "dsh-app://cloud/cloud.html?lang=en");
+        const event = { preventDefault: vi.fn() };
+        contents.emit("will-navigate", event, page);
+        assert.equal(event.preventDefault.mock.calls.length, 0);
+        contents.emit("will-navigate", event, page + "&other=1");
+        contents.emit("will-navigate", event, "https://example.org/");
+        assert.equal(event.preventDefault.mock.calls.length, 2);
+        assert.equal(view.close.mock.calls.length, 0);
+        contents.emit("will-navigate", event, "dsh-app://cloud/local");
+        assert.equal(view.close.mock.calls.length, 1);
+        view.emit("closed");
+        assert.deepStrictEqual(protocol.unhandle.mock.calls, [["dsh-app"]]);
+      }),
+  );
+
   it.effect.each(["linux", "win32"] as const)(
     "leaves the %s accelerator to Chromium instead of injecting a paste",
     (platform) =>

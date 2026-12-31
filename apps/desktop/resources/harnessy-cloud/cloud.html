@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https:; base-uri 'none'; form-action 'none'"
+    />
+    <title>Harnessy Cloud</title>
+    <link rel="stylesheet" href="cloud.css" />
+    <script src="cloud.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <strong>Harnessy</strong>
+      <nav>
+        <a href="/local" data-label="local"></a><span aria-current="page" data-label="title"></span>
+      </nav>
+      <button id="disconnect" data-label="disconnect" hidden></button>
+    </header>
+    <main>
+      <progress hidden></progress>
+      <p role="alert" id="error" hidden></p>
+      <form id="login" autocomplete="off">
+        <h1>Harnessy Cloud</h1>
+        <p data-label="help"></p>
+        <label for="origin" data-label="origin"></label>
+        <input
+          id="origin"
+          required
+          type="url"
+          maxlength="256"
+          placeholder="https://cloud.example.org"
+          autofocus
+        />
+        <label for="token" data-label="token"></label>
+        <input id="token" required type="password" maxlength="64" autocomplete="off" />
+        <button class="primary" data-label="connect"></button>
+      </form>
+      <section id="connected" hidden>
+        <div class="row">
+          <h1 id="repo"></h1>
+          <button id="refresh" data-label="refresh"></button>
+        </div>
+        <div class="columns">
+          <form id="compose">
+            <h2 data-label="newtask"></h2>
+            <section id="profiles" hidden>
+              <label for="account" data-label="account"></label>
+              <select id="account"></select>
+              <small id="routing"></small>
+              <div id="usage"></div>
+            </section>
+            <fieldset>
+              <legend data-label="file"></legend>
+              <div id="files"></div>
+              <small id="count" aria-live="polite"></small>
+            </fieldset>
+            <div class="row">
+              <button type="button" id="resolve" data-label="resolve"></button
+              ><code id="revision"></code>
+            </div>
+            <label for="draft" data-label="draft"></label>
+            <textarea id="draft" rows="6" required maxlength="4096"></textarea>
+            <p data-label="notice"></p>
+            <button class="primary" id="send" data-label="send" disabled></button>
+          </form>
+          <section id="history">
+            <h2 data-label="history"></h2>
+            <div id="tasks"></div>
+          </section>
+        </div>
+        <article hidden>
+          <button id="back" data-label="back"></button>
+          <h2 id="subject"></h2>
+          <code id="commit"></code>
+          <pre id="patch" tabindex="0"></pre>
+          <code id="checksum"></code>
+          <p id="decision"></p>
+          <button id="reject" data-label="reject"></button>
+          <button id="approve" class="primary" data-label="approve"></button>
+          <button id="export" class="primary" data-label="export" hidden></button>
+          <p id="publication" role="status"></p>
+          <button id="publish" data-label="publish" hidden></button>
+          <dialog id="confirm">
+            <h2 data-label="publish"></h2>
+            <p id="destination"></p>
+            <p data-label="warning"></p>
+            <div class="row">
+              <button id="dismiss" data-label="cancel"></button>
+              <button id="create" class="primary" data-label="create"></button>
+            </div>
+          </dialog>
+        </article>
+      </section>
+    </main>
+  </body>
+</html>

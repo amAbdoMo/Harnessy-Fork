@@ -27,6 +27,7 @@ const SUPPORTED_LOCALES = [DEFAULT_LOCALE, ...Object.keys(CATALOGS)];
 const loadedCatalogs = new Map<string, Catalog>([[DEFAULT_LOCALE, {}]]);
 const listeners = new Set<() => void>();
 let activeLocale = DEFAULT_LOCALE;
+export const getActiveLocale = () => activeLocale;
 let activeCatalog: Catalog = {};
 let requestedLocale = DEFAULT_LOCALE;
 
