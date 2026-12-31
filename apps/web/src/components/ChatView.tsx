@@ -801,6 +801,7 @@ export default function ChatView(props: ChatViewProps) {
   ] = useState<Record<string, boolean>>({});
   const legendListRef = useRef<LegendListRef | null>(null);
   const conversationArea = workspaceAreaProps("conversation", 1, gt("Conversation"));
+  const [environmentSlot, setEnvironmentSlot] = useState<HTMLDivElement | null>(null);
   const [composerOverlayElement, setComposerOverlayElement] = useState<HTMLDivElement | null>(null);
   const [composerTimelineInset, setComposerTimelineInset] = useState(0);
   const composerTimelineInsetRef = useRef(0);
@@ -3950,6 +3951,9 @@ export default function ChatView(props: ChatViewProps) {
                       {pickerVisible && (
                         <HarnessyEnvironment
                           key={routeThreadKey}
+                          footer={
+                            showComposerContextStrip && !remoteProfile ? environmentSlot : null
+                          }
                           disabled={
                             isWorking ||
                             threadDetailLoading ||
@@ -4313,21 +4317,30 @@ export default function ChatView(props: ChatViewProps) {
                                     }
                                     availableEnvironments={logicalProjectEnvironments}
                                     trailing={
-                                      <ComposerContextPermissions
-                                        environmentId={environmentId}
-                                        runtimeMode={runtimeMode}
-                                        supportedRuntimeModes={draftSupportedRuntimeModes(
-                                          activeProviderStatus?.supportedRuntimeModes,
-                                          multipleModelSelections,
-                                          providerStatuses,
+                                      <>
+                                        {pickerVisible && (
+                                          <div
+                                            ref={setEnvironmentSlot}
+                                            data-slot="composer-environment"
+                                            className="flex min-w-0 max-w-[82%] items-center gap-1 empty:hidden"
+                                          />
                                         )}
-                                        instanceId={draftRuntimeModeLimitsInstance(
-                                          activeProviderStatus?.instanceId,
-                                          multipleModelSelections,
-                                        )}
-                                        cwd={gitCwd}
-                                        onRuntimeModeChange={handleRuntimeModeChangeStable}
-                                      />
+                                        <ComposerContextPermissions
+                                          environmentId={environmentId}
+                                          runtimeMode={runtimeMode}
+                                          supportedRuntimeModes={draftSupportedRuntimeModes(
+                                            activeProviderStatus?.supportedRuntimeModes,
+                                            multipleModelSelections,
+                                            providerStatuses,
+                                          )}
+                                          instanceId={draftRuntimeModeLimitsInstance(
+                                            activeProviderStatus?.instanceId,
+                                            multipleModelSelections,
+                                          )}
+                                          cwd={gitCwd}
+                                          onRuntimeModeChange={handleRuntimeModeChangeStable}
+                                        />
+                                      </>
                                     }
                                   />
                                 </div>

@@ -1,6 +1,6 @@
 # Harnessy Cloud on Desktop
 
-In a regular Windows chat, open **Local** above the message box to choose an environment. Finish the current turn first. The original **File → Harnessy Cloud** window is also available for temporary gateway connections.
+In a regular Windows chat, open **Local** in the footer beside the branch selector to choose an environment. Finish the current turn first. The original **File → Harnessy Cloud** window is also available for temporary gateway connections.
 
 ## Choose where to work
 

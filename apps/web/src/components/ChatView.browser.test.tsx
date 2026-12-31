@@ -1586,7 +1586,20 @@ it.each(["new", "existing"] as const)(
     using _style = { [Symbol.dispose]: () => style.remove() };
     await page.viewport(1280, 800);
     const thread = threadWithHistory("cloud-test-" + kind, 1);
-    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    using _environment = installFakeEnvironment([thread], {
+      acceptCommands: true,
+      mcpServers: {
+        abdo_mohamed: {
+          enabled: true,
+          transport: { type: "http", url: "https://live.example.test/mcp", headers: [] },
+        },
+        dev_abdom_me: {
+          enabled: true,
+          label: "Development",
+          transport: { type: "http", url: "https://example.test/mcp", headers: [] },
+        },
+      },
+    });
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
       onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -1660,7 +1673,33 @@ it.each(["new", "existing"] as const)(
     });
     await userEvent.click(page.getByTestId("composer-editor"));
     await userEvent.keyboard("unsent local");
-    await page.getByRole("button", { name: /Environment Local/ }).click();
+    const local = page.getByRole("button", { name: /Environment Local/ });
+    await expect.element(local).toBeVisible();
+    const footer = local.element().closest('[data-slot="composer-context-strip"]')!;
+    const tools = page.getByText("Project tools", { exact: true });
+    await expect.element(tools).toBeVisible();
+    expect(footer.contains(tools.element())).toBe(true);
+    const branch = footer.querySelector('[data-slot="combobox-trigger"]')!.getBoundingClientRect();
+    const selector = local.element().getBoundingClientRect();
+    expect(selector.left).toBeGreaterThanOrEqual(branch.right - 1);
+    expect(selector.left - branch.right).toBeLessThan(16);
+    expect(Math.abs(selector.top - branch.top)).toBeLessThan(4);
+    if (kind === "new") {
+      await local.click();
+      await page.getByRole("menuitem", { name: /WordPress · Live/ }).click();
+      await expect.element(page.getByText(/Live changes possible/)).toBeVisible();
+      await page.getByRole("button", { name: /Environment WordPress · Live/ }).click();
+      await page.getByRole("menuitem", { name: /Restore project tools/ }).click();
+    } else {
+      await page.viewport(320, 720);
+      await expect.element(local).toBeVisible();
+      const model = document.querySelector('[data-chat-composer-controls="footer"]')!;
+      expect(local.element().getBoundingClientRect().right).toBeLessThanOrEqual(
+        model.getBoundingClientRect().left,
+      );
+      await page.viewport(1280, 800);
+    }
+    await local.click();
     await page.getByRole("menuitem", { name: "Codex Cloud" }).click();
     const box = page.getByRole("textbox", { name: "Cloud message" });
     await expect.element(page.getByText("5h 20% used")).toBeVisible();

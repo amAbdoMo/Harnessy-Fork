@@ -324,8 +324,11 @@
     flex-shrink: 0;
   }
   > div:has([data-slot="combobox-trigger"]) {
-    flex-grow: 1 !important;
     justify-content: flex-start;
+  }
+  &:not(:has(> [data-slot="composer-environment"]:not(:empty)))
+    > div:has([data-slot="combobox-trigger"]) {
+    flex-grow: 1 !important;
   }
   [data-composer-shortcut~="composer.host"] [data-composer-label] {
     max-width: 130px !important;

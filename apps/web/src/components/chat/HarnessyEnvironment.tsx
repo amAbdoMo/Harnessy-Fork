@@ -15,8 +15,10 @@ import {
   ServerIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { randomUUID } from "../../lib/utils";
 import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Input } from "../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Textarea } from "../ui/textarea";
@@ -42,6 +44,7 @@ function siteTools(tools: ThreadToolOverrides | undefined, site: string) {
 }
 
 interface Props {
+  footer?: HTMLDivElement | null;
   thread?:
     | {
         turns: readonly HarnessyCloudTurn[];
@@ -66,6 +69,7 @@ interface Props {
 }
 
 export function HarnessyEnvironment({
+  footer,
   bridge,
   thread,
   tools,
@@ -110,148 +114,181 @@ export function HarnessyEnvironment({
   const label =
     site === live ? gt("WordPress · Live") : site === dev ? gt("WordPress · Dev") : gt("Local");
   const Icon = remote ? CloudIcon : site ? GlobeIcon : MonitorIcon;
-  return (
-    <div className="relative z-10 mx-auto w-full max-w-(--chat-content-max-width) pb-1 text-xs">
-      <div className="flex min-w-0 items-center gap-2">
-        <Menu
-          onOpenChange={(open) => {
-            if (open && bridge)
-              void bridge({ action: "list", profile: "" })
-                .then((result) => {
-                  if (result.profiles) setProfiles(result.profiles);
-                  setError(result.error ?? "");
-                })
-                .catch(() => setError(gt("Could not load saved environments.")));
-          }}
-        >
-          <MenuTrigger
-            disabled={disabled || pending || sending}
-            render={<ComposerControl size="xs" className="max-w-[68%]" />}
-          >
-            <Icon />
-            <span className="sr-only">{gt("Environment")}</span>
-            <span className="truncate">{remote?.name ?? label}</span>
-            <ChevronDownIcon />
-          </MenuTrigger>
-          <MenuPopup align="start" side="top" width="content">
-            {remote && (
-              <MenuItem onClick={() => pick(null)}>
-                <MonitorIcon />
-                {gt("Return to chat")} · {label}
-              </MenuItem>
-            )}
-            <MenuItem onClick={() => (sites ? void chooseSite("local") : pick(null))}>
-              <MonitorIcon />
-              {gt("Local")}
-            </MenuItem>
-            {sites && (
-              <>
-                {servers[dev]?.enabled && (
-                  <MenuItem onClick={() => void chooseSite(dev)}>
-                    <GlobeIcon />
-                    {gt("WordPress · Dev")} · {"dev.abdom.me"}
-                  </MenuItem>
-                )}
-                {servers[live]?.enabled && (
-                  <MenuItem onClick={() => void chooseSite(live)}>
-                    <GlobeIcon />
-                    {gt("WordPress · Live")} · {"abdom.me"}
-                  </MenuItem>
-                )}
-                {(switches?.[dev] !== undefined || switches?.[live] !== undefined) && (
-                  <MenuItem onClick={() => void chooseSite("defaults")}>
-                    {gt("Restore project tools")}
-                  </MenuItem>
-                )}
-              </>
-            )}
-            {bridge && (
-              <>
-                <MenuSeparator />
-                {profiles.map((profile) => (
-                  <MenuItem key={profile.id} onClick={() => pick(profile)}>
-                    <CloudIcon />
-                    <span className="max-w-64 truncate">{profile.name}</span>
-                  </MenuItem>
-                ))}
-                <MenuSeparator />
-                <MenuItem onClick={() => pick({ id: "codex", name: gt("Add Codex environment") })}>
-                  <CloudIcon />
-                  {gt("Add Codex environment")}
-                </MenuItem>
-                <MenuItem onClick={() => pick({ id: "vps", name: gt("Connect VPS project") })}>
-                  <ServerIcon />
-                  {gt("Connect VPS project")}
-                </MenuItem>
-              </>
-            )}
-          </MenuPopup>
-        </Menu>
-        {!remote && last && bridge && (
-          <Button
-            variant="ghost"
-            size="xs"
-            disabled={disabled || pending}
-            onClick={() => pick({ id: last.profile, name: last.name })}
-          >
-            <CloudIcon />
-            {gt("Resume Cloud")}
-          </Button>
-        )}
-        {!remote && site && (
-          <span
-            className={site === live ? "font-medium text-destructive" : "text-muted-foreground"}
-          >
-            {site === live ? gt("abdom.me · Live changes possible") : "dev.abdom.me"} · {"MCP"}
-          </span>
-        )}
-        {!remote && sites && !site && (
-          <span className="text-muted-foreground">
-            {switches?.[dev] === false && switches[live] === false
-              ? gt("WordPress off")
-              : gt("Project tools")}
-          </span>
-        )}
-      </div>
-      {thread?.syncLocal && bridge && (
-        <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
-          {gt("Some Cloud messages are only on this PC.")}
-          <Button
-            variant="outline"
-            size="xs"
-            disabled={disabled || pending || sending}
-            onClick={async () => {
-              setPending(true);
-              setError("");
-              try {
-                if (!(await thread.syncLocal?.()))
-                  setError(gt("Sync failed. Retry without resending to Codex."));
-              } finally {
-                setPending(false);
+  const status = site
+    ? (site === live ? gt("abdom.me · Live changes possible") : "dev.abdom.me") + " · MCP"
+    : switches?.[dev] === false && switches[live] === false
+      ? gt("WordPress off")
+      : gt("Project tools");
+  const controls = (
+    <>
+      <Menu
+        onOpenChange={(open) => {
+          if (open && bridge)
+            void bridge({ action: "list", profile: "" })
+              .then((result) => {
+                if (result.profiles) setProfiles(result.profiles);
+                setError(result.error ?? "");
+              })
+              .catch(() => setError(gt("Could not load saved environments.")));
+        }}
+      >
+        <SharedTooltipTrigger
+          label={remote?.name ?? (sites ? label + " · " + status : label)}
+          render={
+            <MenuTrigger
+              disabled={disabled || pending || sending}
+              render={
+                <ComposerControl
+                  size="xs"
+                  className={
+                    site === live && !remote
+                      ? "max-w-full font-medium text-destructive"
+                      : "max-w-full"
+                  }
+                />
               }
-            }}
+            />
+          }
+        >
+          <Icon />
+          <span className="sr-only">{gt("Environment")}</span>
+          <span
+            className={
+              footer && !site ? "truncate @max-[360px]/composer-surface:sr-only" : "truncate"
+            }
           >
-            {gt("Sync to this thread")}
-          </Button>
-        </div>
+            {remote?.name ?? label}
+          </span>
+          <ChevronDownIcon />
+        </SharedTooltipTrigger>
+        <MenuPopup align="start" side="top" width="content">
+          {remote && (
+            <MenuItem onClick={() => pick(null)}>
+              <MonitorIcon />
+              {gt("Return to chat")} · {label}
+            </MenuItem>
+          )}
+          <MenuItem onClick={() => (sites ? void chooseSite("local") : pick(null))}>
+            <MonitorIcon />
+            {gt("Local")}
+          </MenuItem>
+          {sites && (
+            <>
+              {servers[dev]?.enabled && (
+                <MenuItem onClick={() => void chooseSite(dev)}>
+                  <GlobeIcon />
+                  {gt("WordPress · Dev")} · {"dev.abdom.me"}
+                </MenuItem>
+              )}
+              {servers[live]?.enabled && (
+                <MenuItem onClick={() => void chooseSite(live)}>
+                  <GlobeIcon />
+                  {gt("WordPress · Live")} · {"abdom.me"}
+                </MenuItem>
+              )}
+              {(switches?.[dev] !== undefined || switches?.[live] !== undefined) && (
+                <MenuItem onClick={() => void chooseSite("defaults")}>
+                  {gt("Restore project tools")}
+                </MenuItem>
+              )}
+            </>
+          )}
+          {bridge && (
+            <>
+              <MenuSeparator />
+              {profiles.map((profile) => (
+                <MenuItem key={profile.id} onClick={() => pick(profile)}>
+                  <CloudIcon />
+                  <span className="max-w-64 truncate">{profile.name}</span>
+                </MenuItem>
+              ))}
+              <MenuSeparator />
+              <MenuItem onClick={() => pick({ id: "codex", name: gt("Add Codex environment") })}>
+                <CloudIcon />
+                {gt("Add Codex environment")}
+              </MenuItem>
+              <MenuItem onClick={() => pick({ id: "vps", name: gt("Connect VPS project") })}>
+                <ServerIcon />
+                {gt("Connect VPS project")}
+              </MenuItem>
+            </>
+          )}
+        </MenuPopup>
+      </Menu>
+      {!remote && sites && (
+        <span
+          className={
+            site === live
+              ? "truncate font-medium text-destructive @max-[530px]/composer-surface:sr-only"
+              : "truncate text-muted-foreground @max-[530px]/composer-surface:sr-only"
+          }
+        >
+          {status}
+        </span>
       )}
-      {error && <p role="alert">{error}</p>}
-      {remote && bridge && (
-        <CloudComposer
-          key={remote.id}
-          profile={remote}
-          thread={thread}
-          onSending={setSending}
-          onHistoryError={setError}
-          disabled={disabled || pending}
-          bridge={bridge}
-          select={pick}
-          localRoots={localRoots}
-          readDraft={readDraft}
-          handoff={handoff}
-        />
+      {!remote && last && bridge && (
+        <SharedTooltipTrigger
+          label={gt("Resume Cloud")}
+          render={
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={disabled || pending}
+              onClick={() => pick({ id: last.profile, name: last.name })}
+            />
+          }
+        >
+          <CloudIcon />
+          <span className="@max-[630px]/composer-surface:sr-only">{gt("Resume Cloud")}</span>
+        </SharedTooltipTrigger>
       )}
-    </div>
+    </>
+  );
+  return (
+    <>
+      {footer && createPortal(controls, footer)}
+      <div className="relative z-10 mx-auto w-full max-w-(--chat-content-max-width) text-xs empty:hidden">
+        {thread?.syncLocal && bridge && (
+          <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+            {gt("Some Cloud messages are only on this PC.")}
+            <Button
+              variant="outline"
+              size="xs"
+              disabled={disabled || pending || sending}
+              onClick={async () => {
+                setPending(true);
+                setError("");
+                try {
+                  if (!(await thread.syncLocal?.()))
+                    setError(gt("Sync failed. Retry without resending to Codex."));
+                } finally {
+                  setPending(false);
+                }
+              }}
+            >
+              {gt("Sync to this thread")}
+            </Button>
+          </div>
+        )}
+        {error && <p role="alert">{error}</p>}
+        {remote && bridge && (
+          <CloudComposer
+            key={remote.id}
+            profile={remote}
+            thread={thread}
+            onSending={setSending}
+            onHistoryError={setError}
+            disabled={disabled || pending}
+            bridge={bridge}
+            select={pick}
+            localRoots={localRoots}
+            readDraft={readDraft}
+            handoff={handoff}
+          />
+        )}
+        {!footer && <div className="flex min-w-0 items-center gap-1 pt-1">{controls}</div>}
+      </div>
+    </>
   );
 }
 
