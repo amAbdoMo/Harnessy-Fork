@@ -13,6 +13,18 @@ In a regular Windows chat, open **Local** above the message box to choose an env
 
 Saved connections and the last 20 Codex conversations per environment are encrypted on this PC. **Forget** removes a saved profile and its local history. Revoke the device separately on the gateway. The default Codex profile remains available.
 
+## Use Codex Cloud in a thread
+
+Select **Codex Cloud** in a Windows thread and write a message. Press Enter to send or Shift+Enter for a new line. The first successful send from a draft opens a new sidebar thread and keeps any unsent local draft separate. In an existing thread, Cloud exchanges appear alongside the other messages. Use **Return to chat** for local work and **Resume Cloud** for the last linked Cloud conversation. **New task** starts a separate Cloud conversation.
+
+Only the text in the Cloud box goes to Codex. It can use its own previous Cloud turns. Local chat history, attachments and project files stay out of the request. The local provider does not automatically receive the Cloud exchange. Use **Continue in local draft** to share it. Thread titles, including a short excerpt of the first prompt, are regular Harnessy metadata. Cloud messages are kept separately on this Windows PC in encrypted history, up to 30 exchanges per saved conversation. They are not synced to other clients. Older tasks remain accessible in the task picker.
+
+### Check usage
+
+Harnessy checks the Windows Codex CLI sign-in when you open Cloud, refresh, and send. That account can differ from the local provider in the sidebar. Reset times use this PC’s clock. An unavailable check or exhausted account blocks submission and keeps your prompt. **Refresh** checks usage and reloads saved tasks on this PC. It cannot retrieve a missing response from Codex.
+
+If delivery is uncertain, check your Codex Cloud history before sending again. Harnessy does not retry automatically or spend a banked reset. A window reset does not guarantee that depleted workspace credits have been replenished. VPS tasks use the worker’s account availability and file selection instead.
+
 ## Continue on this PC
 
 Open a completed Codex Cloud task, or open an approved VPS patch. Select **Continue on this PC** to preview the changes. Harnessy checks the active checkout and projects on this PC for a unique GitHub origin and base commit match. If prompted, choose the root of your local checkout. **Choose another folder** lets you change the destination.

@@ -229,7 +229,7 @@ import { cn } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { toastManager } from "./ui/toast";
 import { projectScriptIdFromCommand } from "~/projectScripts";
-import { newMessageId } from "~/lib/utils";
+import { newMessageId, newThreadId } from "~/lib/utils";
 import {
   isInSideChatPane,
   resolveThreadOpenRoute,
@@ -368,6 +368,7 @@ import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEn
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
+import { useCloudHistory } from "./chat/useCloudHistory";
 import { HarnessyEnvironment } from "./chat/HarnessyEnvironment";
 import type { ThreadToolOverrides } from "@t3tools/contracts";
 import { ComposerSurface } from "./chat/ComposerSurface";
@@ -1722,6 +1723,11 @@ export default function ChatView(props: ChatViewProps) {
     blobPreviews: optimisticBlobPreviews,
     setOptimisticUserMessages: setHeldOptimisticUserMessages,
   });
+  const cloudBridge =
+    !embedded && canOperateThread && primaryEnvironment?.environmentId === environmentId
+      ? window.desktopBridge?.harnessyEnvironment
+      : undefined;
+  const cloudHistory = useCloudHistory(cloudBridge, routeThreadKey, isServerThread);
   const anchoredTimelineMessages = feedbackSubmissions.flatMap((submission) =>
     submission.status === "interrupted"
       ? []
@@ -1732,7 +1738,9 @@ export default function ChatView(props: ChatViewProps) {
   );
   const timelineEntriesInput = {
     optimisticMessages: optimisticUserMessages,
-    anchoredMessages: anchoredTimelineMessages,
+    anchoredMessages: cloudHistory.messages.length
+      ? [...anchoredTimelineMessages, ...cloudHistory.messages]
+      : anchoredTimelineMessages,
     attachmentUrlById: timelineAttachmentUrlById,
     ...(serverProjection === null
       ? {}
@@ -1752,7 +1760,7 @@ export default function ChatView(props: ChatViewProps) {
     ...timelineEntriesInput,
     visibleTurnItems: serverTimelineRows,
   });
-  const draftTimelineEntries = optimisticUserMessages.map(
+  const draftTimelineEntries = [...optimisticUserMessages, ...cloudHistory.messages].map(
     (message) =>
       ({
         id: message.id,
@@ -3211,6 +3219,9 @@ export default function ChatView(props: ChatViewProps) {
     scrollToEnd,
     setThreadError,
   });
+  const createCloudThread = useOrchestrationCommand(threadEnvironment.create, {
+    reportFailure: false,
+  });
   const setSiteTools = useOrchestrationCommand(threadEnvironment.setToolOverrides, {
     reportFailure: false,
   });
@@ -3228,10 +3239,6 @@ export default function ChatView(props: ChatViewProps) {
   const siteServers = siteSettings
     ? resolveProjectSettings(siteSettings, activeProject?.id ?? null).settings.mcpServers
     : {};
-  const cloudBridge =
-    primaryEnvironment?.environmentId === environmentId
-      ? window.desktopBridge?.harnessyEnvironment
-      : undefined;
   const pickerVisible =
     canOperateThread &&
     !embedded &&
@@ -3950,6 +3957,56 @@ export default function ChatView(props: ChatViewProps) {
                             isPreparingWorktree
                           }
                           bridge={cloudBridge}
+                          thread={{
+                            turns: cloudHistory.turns,
+                            refresh: cloudHistory.refresh,
+                            start(prompt, profile) {
+                              const destination = isLocalDraftThread
+                                ? scopeThreadRef(environmentId, newThreadId())
+                                : routeThreadRef;
+                              const key = scopedThreadKey(destination);
+                              cloudHistory.pending(prompt, profile.name);
+                              return {
+                                key,
+                                async finish(done) {
+                                  cloudHistory.pending("", "");
+                                  if (!done) return true;
+                                  if (!isLocalDraftThread) {
+                                    cloudHistory.refresh();
+                                    return true;
+                                  }
+                                  if (!activeThread || !activeProject) return false;
+                                  const created = await createCloudThread({
+                                    environmentId,
+                                    input: {
+                                      threadId: destination.threadId,
+                                      projectId: activeProject.id,
+                                      title: (
+                                        profile.name +
+                                        " · " +
+                                        prompt.trim().split("\n")[0]
+                                      ).slice(0, 100),
+                                      modelSelection:
+                                        pendingHandoffSelection ?? activeThread.modelSelection,
+                                      runtimeMode,
+                                      interactionMode: DEFAULT_INTERACTION_MODE,
+                                      branch: activeThreadBranch,
+                                      worktreePath: activeThread.worktreePath,
+                                    },
+                                  });
+                                  if (created._tag !== "Success") return false;
+                                  if (currentRouteThreadKeyRef.current === routeThreadKey) {
+                                    setRemoteChat({ ...profile, key });
+                                    await navigate({
+                                      to: "/$environmentId/$threadId",
+                                      params: buildThreadRouteParams(destination),
+                                    });
+                                  }
+                                  return true;
+                                },
+                              };
+                            },
+                          }}
                           localRoots={() => [
                             ...(activeThread?.worktreePath ? [activeThread.worktreePath] : []),
                             ...(activeProject ? [activeProject.workspaceRoot] : []),
@@ -3961,7 +4018,7 @@ export default function ChatView(props: ChatViewProps) {
                           servers={siteServers}
                           remote={remoteProfile}
                           select={(profile) =>
-                            setRemoteChat(profile ? { key: routeThreadKey, ...profile } : null)
+                            setRemoteChat(profile ? { ...profile, key: routeThreadKey } : null)
                           }
                           setTools={async (tools) => {
                             if (isLocalDraftThread) {

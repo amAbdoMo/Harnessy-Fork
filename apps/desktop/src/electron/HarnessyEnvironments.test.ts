@@ -6,7 +6,13 @@ import * as NodePath from "node:path";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import { expect, it, vi } from "vite-plus/test";
-import { codexCloudArguments, manageEnvironment, readCloudTurn } from "./HarnessyEnvironments.ts";
+import {
+  describeCloudQuota,
+  cloudFailure,
+  codexCloudArguments,
+  manageEnvironment,
+  readCloudTurn,
+} from "./HarnessyEnvironments.ts";
 
 const api = vi.hoisted(() => ({
   fetch: vi.fn(),
@@ -289,3 +295,65 @@ onWindows("preserves existing CRLF in a Windows checkout", () =>
     expect(await NodeFSP.readFile(file, "utf8")).toBe("new\r\n");
   }),
 );
+
+it("blocks depleted ordinary usage, shows resets and never includes raw provider errors", () => {
+  const limits = {
+    primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1798747194 },
+    secondary: { usedPercent: 61, windowDurationMins: 10080 },
+  };
+  const result = describeCloudQuota({
+    ordinaryUsageAllowed: false,
+    rateLimits: { ...limits, rateLimitReachedType: "workspace_owner_credits_depleted" },
+  });
+  expect(result.blocked).toBe(true);
+  expect(result.quota).toMatch(/5h 100% used.*resets.*7d 61% used.*Workspace credits depleted/);
+  expect(
+    describeCloudQuota({
+      ordinaryUsageAllowed: true,
+      rateLimits: { ...limits, primary: { usedPercent: 20 } },
+    }).blocked,
+  ).toBe(false);
+  expect(describeCloudQuota({ ordinaryUsageAllowed: false }).blocked).toBe(true);
+  expect(() => describeCloudQuota({})).toThrow("Nothing sent");
+  expect(cloudFailure("rate limit reached: private")).not.toContain("private");
+  expect(cloudFailure("403 Forbidden")).toContain("Access denied");
+  expect(() =>
+    readCloudTurn('{"type":"turn.failed","error":{"message":"usage limit reached"}}'),
+  ).toThrow("usage limit reached");
+});
+it("returns ordered Cloud turns only for the requested local thread", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "hy-history-"));
+  try {
+    const turn = (threadKey: string, n: number) => ({
+      threadKey,
+      id: String(n),
+      createdAt: String(n),
+      prompt: "only " + n,
+      reply: "result " + n,
+      name: "Cloud",
+      task: id,
+      profile: "default",
+    });
+    await NodeFSP.writeFile(
+      NodePath.join(dir, "harnessy-cloud.bin"),
+      JSON.stringify([
+        {
+          id: "default",
+          name: "Cloud",
+          tasks: [{ id, turns: [turn("a", 3), turn("b", 2), turn("a", 1)] }],
+        },
+      ]),
+    );
+    const result = await manageEnvironment(dir, dir, {
+      action: "history",
+      profile: "",
+      threadKey: "a",
+    });
+    expect(result.turns?.map((x) => x.id)).toEqual(["1", "3"]);
+    expect(
+      await manageEnvironment(dir, dir, { action: "history", profile: "", threadKey: "other" }),
+    ).toEqual({ turns: [] });
+  } finally {
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});

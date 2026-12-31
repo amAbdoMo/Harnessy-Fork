@@ -3,6 +3,8 @@ import * as Schema from "effect/Schema";
 export const HarnessyRequest = Schema.Struct({
   action: Schema.Literals([
     "list",
+    "quota",
+    "history",
     "save",
     "forget",
     "send",
@@ -17,6 +19,7 @@ export const HarnessyRequest = Schema.Struct({
     "publish",
   ]),
   profile: Schema.String,
+  threadKey: Schema.optionalKey(Schema.String),
   name: Schema.optionalKey(Schema.String),
   credential: Schema.optionalKey(Schema.String),
   text: Schema.optionalKey(Schema.String),
@@ -31,7 +34,21 @@ export const HarnessyRequest = Schema.Struct({
   revision: Schema.optionalKey(Schema.String),
 });
 export type HarnessyRequest = typeof HarnessyRequest.Type;
+export const HarnessyCloudTurn = Schema.Struct({
+  id: Schema.String,
+  task: Schema.String,
+  profile: Schema.String,
+  name: Schema.String,
+  createdAt: Schema.String,
+  prompt: Schema.String,
+  reply: Schema.String,
+});
+export type HarnessyCloudTurn = typeof HarnessyCloudTurn.Type;
 export const HarnessyResult = Schema.Struct({
+  turns: Schema.optionalKey(Schema.Array(HarnessyCloudTurn)),
+  blocked: Schema.optionalKey(Schema.Boolean),
+  quota: Schema.optionalKey(Schema.String),
+  uncertain: Schema.optionalKey(Schema.Boolean),
   directory: Schema.optionalKey(Schema.String),
   repository: Schema.optionalKey(Schema.String),
   reviewId: Schema.optionalKey(Schema.String),

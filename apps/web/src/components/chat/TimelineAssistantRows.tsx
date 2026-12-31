@@ -10,7 +10,7 @@ import { APP_BASE_NAME } from "~/branding";
 import { use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
-import { GitForkIcon, ReplyIcon } from "lucide-react";
+import { CloudIcon, GitForkIcon, ReplyIcon } from "lucide-react";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
@@ -44,7 +44,16 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   return (
     <>
       <div className="relative min-w-0 px-1 py-0.5">
-        <MessageAuthorHeading>{APP_BASE_NAME}</MessageAuthorHeading>
+        <MessageAuthorHeading>{row.message.cloudProfile ?? APP_BASE_NAME}</MessageAuthorHeading>
+        {row.message.cloudProfile && (
+          <div
+            aria-hidden="true"
+            className="mb-1 flex items-center gap-1.5 text-xs text-muted-foreground"
+          >
+            <CloudIcon className="size-3.5" />
+            {row.message.cloudProfile}
+          </div>
+        )}
         <div data-thread-find-text="true">
           <AssistantCitationSource
             messageId={row.message.id}

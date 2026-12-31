@@ -1,6 +1,19 @@
-import type { HarnessyRequest, HarnessyResult, ThreadToolOverrides } from "@t3tools/contracts";
+import { ComposerSurface } from "./ComposerSurface";
+import type {
+  HarnessyCloudTurn,
+  HarnessyRequest,
+  HarnessyResult,
+  ThreadToolOverrides,
+} from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { ChevronDownIcon, CloudIcon, GlobeIcon, MonitorIcon, ServerIcon } from "lucide-react";
+import {
+  ArrowUpIcon,
+  ChevronDownIcon,
+  CloudIcon,
+  GlobeIcon,
+  MonitorIcon,
+  ServerIcon,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { randomUUID } from "../../lib/utils";
 import { Button } from "../ui/button";
@@ -29,6 +42,16 @@ function siteTools(tools: ThreadToolOverrides | undefined, site: string) {
 }
 
 interface Props {
+  thread?:
+    | {
+        turns: readonly HarnessyCloudTurn[];
+        refresh: () => void;
+        start: (
+          prompt: string,
+          profile: Profile,
+        ) => { key: string; finish: (completed: boolean) => Promise<boolean> };
+      }
+    | undefined;
   bridge: Bridge | undefined;
   tools: ThreadToolOverrides | undefined;
   servers: Readonly<Record<string, { enabled: boolean }>>;
@@ -43,6 +66,7 @@ interface Props {
 
 export function HarnessyEnvironment({
   bridge,
+  thread,
   tools,
   servers,
   disabled,
@@ -54,6 +78,8 @@ export function HarnessyEnvironment({
   handoff,
 }: Props) {
   const gt = useGT();
+  const [sending, setSending] = useState(false);
+  const last = thread?.turns.at(-1);
   const [profiles, setProfiles] = useState<readonly Profile[]>([defaultProfile]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -98,7 +124,7 @@ export function HarnessyEnvironment({
           }}
         >
           <MenuTrigger
-            disabled={disabled || pending}
+            disabled={disabled || pending || sending}
             render={<ComposerControl size="xs" className="max-w-[68%]" />}
           >
             <Icon />
@@ -160,6 +186,17 @@ export function HarnessyEnvironment({
             )}
           </MenuPopup>
         </Menu>
+        {!remote && last && bridge && (
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={disabled || pending}
+            onClick={() => pick({ id: last.profile, name: last.name })}
+          >
+            <CloudIcon />
+            {gt("Resume Cloud")}
+          </Button>
+        )}
         {!remote && site && (
           <span
             className={site === live ? "font-medium text-destructive" : "text-muted-foreground"}
@@ -180,6 +217,9 @@ export function HarnessyEnvironment({
         <CloudComposer
           key={remote.id}
           profile={remote}
+          thread={thread}
+          onSending={setSending}
+          disabled={disabled}
           bridge={bridge}
           select={pick}
           localRoots={localRoots}
@@ -193,12 +233,16 @@ export function HarnessyEnvironment({
 
 function CloudComposer({
   profile,
+  thread,
+  onSending,
+  disabled,
   bridge,
   select,
   readDraft,
   localRoots,
   handoff,
-}: Pick<Props, "select" | "readDraft" | "handoff" | "localRoots"> & {
+}: Pick<Props, "select" | "readDraft" | "handoff" | "localRoots" | "thread" | "disabled"> & {
+  onSending: (sending: boolean) => void;
   profile: Profile;
   bridge: Bridge;
 }) {
@@ -211,7 +255,13 @@ function CloudComposer({
   const [busy, setBusy] = useState(!adding);
   const [forget, setForget] = useState(false);
   const [text, setText] = useState("");
-  const [task, setTask] = useState("");
+  const [selection, setTask] = useState<string | null>(null);
+  const linked = thread?.turns.findLast((turn) => turn.profile === profile.id);
+  const task = selection ?? linked?.task ?? "";
+  const [limits, setLimits] = useState<HarnessyResult & { checked?: number }>({});
+  const [uncertain, setUncertain] = useState(false);
+  const submitted = useRef(false);
+  const [refreshCount, refreshQuota] = useState(0);
   const [revision, setRevision] = useState("");
   const [paths, setPaths] = useState<string[]>([]);
   const [account, setAccount] = useState("");
@@ -220,6 +270,11 @@ function CloudComposer({
   const lastRequest = useRef({ payload: "", request: "" });
   const current = data.tasks?.find((row) => row.id === task);
   const vps = data.files !== undefined;
+  const direct = !!data.tasks && !vps;
+  const checking = direct && limits.checked !== refreshCount;
+  const inTimeline =
+    !!current &&
+    thread?.turns.some((turn) => turn.task === current.id && turn.profile === profile.id);
   const connectionFailed = gt("Connection failed.");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the encrypted desktop history or gateway when a profile opens.
   useEffect(() => {
@@ -243,8 +298,35 @@ function CloudComposer({
     };
   }, [adding, bridge, profile.id, connectionFailed]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Only direct profiles use the Windows CLI account. Check again in Electron before dispatch.
+  useEffect(() => {
+    if (!direct) return;
+    let active = true;
+    void bridge({ action: "quota", profile: profile.id })
+      .then((result) => {
+        if (active) setLimits({ ...result, checked: refreshCount });
+      })
+      .catch(() => {
+        if (active) setLimits({ error: connectionFailed, checked: refreshCount });
+      });
+    return () => {
+      active = false;
+    };
+  }, [bridge, profile.id, direct, refreshCount, connectionFailed]);
+  const cannotSend =
+    disabled ||
+    busy ||
+    !text.trim() ||
+    (vps ? !revision || !paths.length : checking || !!limits.error || limits.blocked || uncertain);
   async function act(action: HarnessyRequest["action"], decision?: string) {
-    if (busy) return;
+    if (busy || submitted.current || (action === "send" && cannotSend)) return;
+    const sending = action === "send";
+    const session = sending && !vps ? thread?.start(text, profile) : undefined;
+    if (sending) {
+      submitted.current = true;
+      onSending(true);
+    }
+    let completed = false;
     setBusy(true);
     setNotice("");
     const payload = JSON.stringify([text, revision, paths, account]);
@@ -258,6 +340,7 @@ function CloudComposer({
         ...(action === "send"
           ? {
               text,
+              ...(session ? { threadKey: session.key } : {}),
               ...(vps ? { paths, revision, account, request: lastRequest.current.request } : {}),
             }
           : {}),
@@ -275,7 +358,12 @@ function CloudComposer({
         return;
       }
       if (result.error) {
-        setNotice(result.error);
+        if (result.blocked) setLimits({ ...result, checked: refreshCount });
+        if (result.uncertain) {
+          setUncertain(true);
+          refreshQuota((n) => n + 1);
+        }
+        setNotice(result.blocked ? "" : result.error);
         return;
       }
       if (action === "save") {
@@ -283,6 +371,7 @@ function CloudComposer({
         return;
       }
       if (action === "forget") {
+        thread?.refresh();
         select(null);
         return;
       }
@@ -294,10 +383,20 @@ function CloudComposer({
         setPreview(result);
         return;
       }
+      if (action === "sync") {
+        refreshQuota((n) => n + 1);
+        thread?.refresh();
+      }
       if (action === "send") {
+        completed = true;
         setText("");
         lastRequest.current = { payload: "", request: "" };
         setTask(vps ? "" : (result.notice ?? ""));
+      }
+      if (session) {
+        if (!(await session.finish(true)))
+          setNotice(gt("Saved in Cloud history. Could not open a local thread. Do not resend."));
+        refreshQuota((n) => n + 1);
       }
       if (action !== "send" || vps) setNotice(result.notice ?? "");
 
@@ -307,8 +406,14 @@ function CloudComposer({
       if (next.error) setNotice(next.error);
       else setData(next);
     } catch {
+      if (sending && !vps) setUncertain(true);
       setNotice(gt("Check Cloud history before trying again."));
     } finally {
+      if (!completed && session) await session.finish(false);
+      if (sending) {
+        onSending(false);
+        submitted.current = false;
+      }
       setBusy(false);
     }
   }
@@ -399,9 +504,9 @@ function CloudComposer({
     );
   }
   const approved = preview.decision === "approved";
-  return (
+  const body = (
     <div
-      className="mt-1 max-h-[48dvh] space-y-2 overflow-auto rounded-2xl border bg-card p-3 shadow-sm"
+      className="relative z-10 max-h-[48dvh] space-y-2 overflow-auto rounded-2xl p-3"
       aria-busy={busy}
     >
       {adding ? (
@@ -459,6 +564,7 @@ function CloudComposer({
               <MenuPopup side="top" align="start" width="content">
                 <MenuItem
                   onClick={() => {
+                    setNotice("");
                     setTask("");
                     setPreview({});
                   }}
@@ -493,8 +599,8 @@ function CloudComposer({
             )}
           </div>
           {current && (
-            <div className="space-y-2">
-              {current.answer && (
+            <div className={vps ? "space-y-2" : "flex flex-wrap items-center gap-2"}>
+              {current.answer && !inTimeline && (
                 <div className="max-h-48 overflow-auto whitespace-pre-wrap text-sm wrap-anywhere">
                   {current.answer}
                 </div>
@@ -575,7 +681,12 @@ function CloudComposer({
                 </>
               )}
               {current.answer && (
-                <Button size="xs" disabled={busy} onClick={() => void act("prepareLocal")}>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void act("prepareLocal")}
+                >
                   {gt("Continue on this PC")}
                 </Button>
               )}
@@ -655,19 +766,47 @@ function CloudComposer({
                   </div>
                 </div>
               ) : (
-                <p className="text-muted-foreground">
-                  {gt("Uses your Windows Codex sign-in. Only the message below is sent.")}
-                </p>
+                <>
+                  <p
+                    role={limits.error || limits.blocked ? "alert" : undefined}
+                    className={
+                      limits.error || limits.blocked
+                        ? "text-destructive wrap-anywhere"
+                        : "text-muted-foreground wrap-anywhere"
+                    }
+                  >
+                    {checking
+                      ? gt("Checking Codex usage…")
+                      : (limits.error ??
+                        limits.quota ??
+                        gt("Uses your Windows Codex sign-in. Only the message below is sent."))}
+                  </p>
+                  {thread && !current && (
+                    <p className="text-muted-foreground">
+                      {gt("Only this message goes to Cloud. Replies stay on this PC.")}
+                    </p>
+                  )}
+                </>
               )}
-              <Textarea
-                rows={3}
-                disabled={busy}
-                aria-label={gt("Cloud message")}
-                value={text}
-                placeholder={current ? gt("Continue this Cloud chat…") : gt("Describe the task…")}
-                onChange={(e) => setText(e.target.value)}
-              />
-              <div className="flex flex-wrap justify-between gap-2">
+              <div className="text-sm">
+                <Textarea
+                  unstyled={!vps}
+                  rows={2}
+                  onKeyDown={(e) => {
+                    if (!vps && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (!e.repeat && !cannotSend) void act("send");
+                    }
+                  }}
+                  disabled={busy}
+                  aria-label={gt("Cloud message")}
+                  value={text}
+                  placeholder={current ? gt("Continue this Cloud chat…") : gt("Describe the task…")}
+                  onChange={(e) => setText(e.target.value)}
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <Button
                   size="xs"
                   variant="ghost"
@@ -676,11 +815,8 @@ function CloudComposer({
                 >
                   {gt("Copy local draft text")}
                 </Button>
-                <Button
-                  size="xs"
-                  disabled={busy || !text.trim() || (vps && (!revision || !paths.length))}
-                  onClick={() => void act("send")}
-                >
+                <Button size="xs" disabled={cannotSend} onClick={() => void act("send")}>
+                  {!vps && <ArrowUpIcon />}
                   {vps ? gt("Queue on VPS") : gt("Send to Codex Cloud")}
                 </Button>
               </div>
@@ -688,11 +824,30 @@ function CloudComposer({
           )}
         </>
       )}
+      {uncertain && (
+        <Button
+          size="xs"
+          variant="outline"
+          onClick={() => {
+            setUncertain(false);
+            setNotice("");
+          }}
+        >
+          {gt("I checked Cloud history")}
+        </Button>
+      )}
       {(busy || notice) && (
         <p role="status" className="wrap-anywhere">
           {busy ? gt("Working…") : notice}
         </p>
       )}
     </div>
+  );
+  return (
+    <ComposerSurface.Shell>
+      <ComposerSurface.Host>
+        <ComposerSurface.Main>{body}</ComposerSurface.Main>
+      </ComposerSurface.Host>
+    </ComposerSurface.Shell>
   );
 }

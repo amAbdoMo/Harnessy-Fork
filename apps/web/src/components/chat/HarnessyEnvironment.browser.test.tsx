@@ -2,7 +2,7 @@ import "~/index.css";
 import type { HarnessyRequest, HarnessyResult, ThreadToolOverrides } from "@t3tools/contracts";
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { HarnessyEnvironment } from "./HarnessyEnvironment";
 
@@ -166,4 +166,30 @@ it("shows the verified local diff and target before applying, lets you switch fo
     directory: "D:/code/sample",
   });
   await expect.element(screen.getByText("Applied to D:/code/sample.")).toBeVisible();
+});
+
+it("blocks Cloud when depleted, refreshes without submitting and stops Enter after uncertain delivery", async () => {
+  let blocked = true;
+  const bridge = vi.fn(async (input: HarnessyRequest): Promise<HarnessyResult> => {
+    if (input.action === "quota")
+      return { blocked, quota: blocked ? "Workspace credits depleted" : "5h available" };
+    if (input.action === "send") return { uncertain: true, error: "Check history before retrying" };
+    return { tasks: [] };
+  });
+  await using screen = await render(<Fixture bridge={bridge} />);
+  await choose(/^Codex Cloud$/);
+  const text = screen.getByRole("textbox", { name: "Cloud message" });
+  const submit = screen.getByRole("button", { name: "Send to Codex Cloud" });
+  await text.fill("Keep my prompt");
+  await expect.element(screen.getByText("Workspace credits depleted")).toBeVisible();
+  await expect.element(submit).toBeDisabled();
+  blocked = false;
+  await screen.getByRole("button", { name: "Refresh" }).click();
+  await expect.element(submit).toBeEnabled();
+  await text.click();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(screen.getByText("Check history before retrying")).toBeVisible();
+  await expect.element(text).toHaveValue("Keep my prompt");
+  await expect.element(submit).toBeDisabled();
+  expect(bridge.mock.calls.filter(([input]) => input.action === "send")).toHaveLength(1);
 });

@@ -4,9 +4,10 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import * as Electron from "electron";
-import type { HarnessyRequest, HarnessyResult } from "@t3tools/contracts";
+import type { HarnessyCloudTurn, HarnessyRequest, HarnessyResult } from "@t3tools/contracts";
 
 const endpoint = "https://harnessy.abdom.me/harnessy-cloud/v1";
 type Conversation = {
@@ -15,6 +16,7 @@ type Conversation = {
   status: string;
   answer: string;
   replyLength?: number;
+  turns?: Array<HarnessyCloudTurn & { threadKey: string }>;
 };
 type Profile = {
   id: string;
@@ -47,7 +49,11 @@ class Notice extends Schema.TaggedError<Notice>()("HarnessyCloudNotice", {
 }) {}
 const isNotice = Schema.is(Notice);
 const notice = (message: string) => new Notice({ message });
-const unsure = "Delivery unclear. Check Cloud history before sending again.";
+const unsure =
+  "Cloud delivery could not be confirmed. Check Codex Cloud history before sending again. No automatic retry.";
+const quotaUnknown =
+  "Could not verify usage for the Windows Codex sign-in. Check your connection and CLI login, then refresh. Nothing sent.";
+const loginRequired = "Sign in to the Windows Codex CLI with ChatGPT, then refresh. Nothing sent.";
 const digest = (patch: string) => NodeCrypto.createHash("sha256").update(patch).digest("hex");
 
 async function post<T>(grant: string, body: Record<string, unknown>): Promise<T> {
@@ -97,6 +103,157 @@ export function codexCloudArguments(environment?: string, thread?: string) {
   ];
 }
 
+type WindowLimit = { usedPercent?: number; windowDurationMins?: number; resetsAt?: number };
+type QuotaResponse = {
+  ordinaryUsageAllowed?: boolean;
+  rateLimits?: {
+    primary?: WindowLimit | null;
+    secondary?: WindowLimit | null;
+    rateLimitReachedType?: string | null;
+  };
+};
+export function describeCloudQuota(response: QuotaResponse) {
+  const limits = response.rateLimits;
+  const windows = [limits?.primary, limits?.secondary].filter(
+    (value): value is WindowLimit =>
+      typeof value?.usedPercent === "number" &&
+      Number.isFinite(value.usedPercent) &&
+      value.usedPercent >= 0,
+  );
+  const reason = limits?.rateLimitReachedType;
+  const exhausted = windows.some((w) => Number(w.usedPercent) >= 100);
+  if (typeof response.ordinaryUsageAllowed !== "boolean" && !reason && !exhausted)
+    throw notice(quotaUnknown);
+  const blocked =
+    response.ordinaryUsageAllowed === false ||
+    !!reason ||
+    (exhausted && response.ordinaryUsageAllowed !== true);
+  const detail = windows.map((w) => {
+    const mins = w.windowDurationMins;
+    const label =
+      mins === 10080
+        ? "7d"
+        : mins && mins % 60 === 0
+          ? mins / 60 + "h"
+          : mins
+            ? mins + "m"
+            : "Usage";
+    const reset =
+      w.resetsAt && Number.isFinite(w.resetsAt)
+        ? new Intl.DateTimeFormat(undefined, {
+            month: "short",
+            day: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+          }).format(w.resetsAt * 1000)
+        : "";
+    return label + " " + w.usedPercent + "% used" + (reset ? " · resets " + reset : "");
+  });
+  const status =
+    reason === "workspace_owner_credits_depleted"
+      ? "Workspace credits depleted. Contact the workspace owner."
+      : blocked
+        ? "Codex usage is unavailable. Check your plan and limits."
+        : exhausted
+          ? "Included quota used. Additional usage may consume credits."
+          : "";
+  return { blocked, quota: ["Windows Codex", ...detail, status].filter(Boolean).join(" · ") };
+}
+
+function windowsEnv(home: string) {
+  return {
+    SystemRoot: "C:/Windows",
+    USERPROFILE: home,
+    APPDATA: NodePath.join(home, "AppData/Roaming"),
+    LOCALAPPDATA: NodePath.join(home, "AppData/Local"),
+    TEMP: NodeOS.tmpdir(),
+    TMP: NodeOS.tmpdir(),
+    CODEX_HOME: NodePath.join(home, ".codex"),
+  };
+}
+
+function checkCloudQuota(cli: string, home: string, cwd: string) {
+  return new Promise<ReturnType<typeof describeCloudQuota>>((resolve, reject) => {
+    const child = NodeChildProcess.spawn(cli, ["app-server", "--stdio"], {
+      cwd,
+      env: windowsEnv(home),
+      windowsHide: true,
+      stdio: ["pipe", "pipe", "ignore"],
+      timeout: 15000,
+    });
+    let buffer = "",
+      finished = false,
+      initialized = false;
+    function finish(value?: ReturnType<typeof describeCloudQuota>, message = quotaUnknown) {
+      if (finished) return;
+      finished = true;
+      child.stdin.end();
+      if (value) resolve(value);
+      else reject(notice(message));
+    }
+    function send(method: string, params: object, id?: number) {
+      child.stdin.write(JSON.stringify({ id, method, params }) + "\n");
+    }
+    child.once("error", () => finish());
+    child.once("close", () => finish());
+    child.stdin.on("error", () => finish());
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (part: string) => {
+      if (finished) return;
+      buffer += part;
+      if (buffer.length > 1048576) return finish();
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.trim() || finished) continue;
+        try {
+          const msg = JSON.parse(line) as {
+            id?: number;
+            error?: { message?: string };
+            result?: QuotaResponse;
+          };
+          if (msg.id !== 1 && msg.id !== 2) continue;
+          if (msg.error)
+            return finish(
+              undefined,
+              /authenticat|sign.in|not logged|login required|401/i.test(msg.error.message ?? "")
+                ? loginRequired
+                : quotaUnknown,
+            );
+          if (msg.id === 1 && !initialized) {
+            initialized = true;
+            send("initialized", {});
+            send("account/rateLimits/read", {}, 2);
+          } else if (msg.id === 2 && initialized && msg.result)
+            return finish(describeCloudQuota(msg.result));
+        } catch {
+          return finish();
+        }
+      }
+    });
+    send(
+      "initialize",
+      {
+        clientInfo: { name: "harnessy_cloud", version: "1.0.0" },
+        capabilities: { experimentalApi: true },
+      },
+      1,
+    );
+  });
+}
+
+export function cloudFailure(raw: string) {
+  if (/workspace_owner_credits_depleted|workspace credits (?:are )?depleted/i.test(raw))
+    return "Workspace credits depleted. Contact the workspace owner.";
+  if (/usage_limit_reached|usage limit|rate.limit|quota exceeded|429 Too Many Requests/i.test(raw))
+    return "Codex usage limit reached. Refresh to check reset times.";
+  if (/unauthorized|not logged|sign.in required|401 Unauthorized/i.test(raw))
+    return "Windows Codex sign-in expired. Sign in again.";
+  if (/permission.denied|RpcStatus \{ code: 7|403 Forbidden/i.test(raw))
+    return "Access denied. Check the Windows account, workspace and Cloud environment.";
+  return "";
+}
+
 function run(file: string, args: string[], cwd: string, input = "", home?: string) {
   return new Promise<string>((resolve, reject) => {
     const child = NodeChildProcess.execFile(
@@ -104,26 +261,16 @@ function run(file: string, args: string[], cwd: string, input = "", home?: strin
       args,
       {
         cwd,
-        ...(home
-          ? {
-              env: {
-                SystemRoot: "C:/Windows",
-                USERPROFILE: home,
-                APPDATA: NodePath.join(home, "AppData/Roaming"),
-                LOCALAPPDATA: NodePath.join(home, "AppData/Local"),
-                TEMP: NodeOS.tmpdir(),
-                TMP: NodeOS.tmpdir(),
-                CODEX_HOME: NodePath.join(home, ".codex"),
-              },
-            }
-          : {}),
+        ...(home ? { env: windowsEnv(home) } : {}),
         windowsHide: true,
         timeout: 900000,
         maxBuffer: 8 * 1024 * 1024,
         encoding: "utf8",
       },
-      (error, stdout) => {
-        if (error) reject(new Error());
+      (error, stdout, stderr) => {
+        if (error && home)
+          reject(notice([cloudFailure(stdout + "\n" + stderr), unsure].filter(Boolean).join(" ")));
+        else if (error) reject(new Error());
         else resolve(stdout);
       },
     );
@@ -143,7 +290,8 @@ export function readCloudTurn(output: string, previous?: string) {
       item?: { type: string; phase?: string; text?: string };
     };
     if (event.type === "thread.started") id = event.thread_id ?? "";
-    if (event.type === "turn.failed" || event.type === "error") throw notice(unsure);
+    if (event.type === "turn.failed" || event.type === "error")
+      throw notice([cloudFailure(line), unsure].filter(Boolean).join(" "));
     if (
       event.type === "item.completed" &&
       event.item?.type === "agent_message" &&
@@ -378,6 +526,18 @@ async function readProfiles(file: string): Promise<Profile[]> {
   }
 }
 
+// Navigating unrelated local chats should not decrypt every saved Cloud transcript.
+const threadIndex = new Map<string, Set<string>>();
+function rememberThreads(file: string, profiles: Profile[]) {
+  threadIndex.set(
+    file,
+    new Set(
+      profiles.flatMap((p) =>
+        p.tasks.flatMap((t) => (t.turns ?? []).map((turn) => turn.threadKey)),
+      ),
+    ),
+  );
+}
 let writes = Promise.resolve();
 function update(file: string, edit: (profiles: Profile[]) => void) {
   const write = writes.then(async () => {
@@ -389,6 +549,7 @@ function update(file: string, edit: (profiles: Profile[]) => void) {
         flag: "wx",
       });
       await NodeFSP.rename(tmp, file);
+      rememberThreads(file, profiles);
     } finally {
       await NodeFSP.rm(tmp, { force: true });
     }
@@ -402,8 +563,26 @@ async function execute(
   home: string,
   input: HarnessyRequest,
 ): Promise<HarnessyResult> {
-  const profiles = await readProfiles(file);
   const { action, profile, task, sha } = input;
+  if (
+    action === "history" &&
+    input.threadKey &&
+    threadIndex.get(file)?.has(input.threadKey) === false
+  )
+    return { turns: [] };
+  const profiles = await readProfiles(file);
+  if (!threadIndex.has(file)) rememberThreads(file, profiles);
+  if (action === "history") {
+    if (!input.threadKey) throw notice("Choose a thread.");
+    const turns = profiles
+      .flatMap((p) =>
+        p.tasks.flatMap((t) =>
+          (t.turns ?? []).filter((turn) => turn.threadKey === input.threadKey),
+        ),
+      )
+      .sort((x, y) => x.createdAt.localeCompare(y.createdAt));
+    return { turns };
+  }
   if (action === "list") return { profiles: profiles.map(({ id, name }) => ({ id, name })) };
   if (action === "save") {
     let name = input.name?.trim() ?? "";
@@ -450,13 +629,24 @@ async function execute(
     input.action === "applyLocal";
   const grant = selected.grant;
   if (!grant) {
-    if (action === "sync") return { tasks: selected.tasks };
+    if (action === "sync")
+      return {
+        tasks: selected.tasks.map(({ id, title, answer, status }) => ({
+          id,
+          title,
+          answer,
+          status,
+        })),
+      };
     if (isLocal) {
       const chat = selected.tasks.find((row) => row.id === task);
       if (!chat || chat.status !== "completed") throw notice("Select a completed Cloud task.");
       return localHandoff(input, directPatch(chat));
     }
-    if (action !== "send" || (task && !selected.tasks.some((row) => row.id === task)))
+    if (
+      (action !== "send" && action !== "quota") ||
+      (task && !selected.tasks.some((row) => row.id === task))
+    )
       throw notice("Unknown Cloud chat.");
     const cli = NodePath.join(
       home,
@@ -465,30 +655,61 @@ async function execute(
     await NodeFSP.access(cli).catch(() => {
       throw notice("Install the Windows Codex CLI with npm and sign in first.");
     });
+    const usage = await checkCloudQuota(cli, home, NodeOS.tmpdir());
+    if (action === "quota") return usage;
+    if (usage.blocked) return { ...usage, error: usage.quota + " Nothing sent." };
     const args = codexCloudArguments(selected.environment, task);
     const cwd = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "harnessy-cli-"));
-    const output = await run(cli, args, cwd, text, home).finally(() =>
-      NodeFSP.rmdir(cwd).catch(() => {}),
-    );
-    const turn = readCloudTurn(output, task);
-    await update(file, (rows) => {
-      const row = rows.find((p) => p.id === profile);
-      if (!row) throw notice(unsure);
-      const previous = row.tasks.find((t) => t.id === turn.id);
-      const answer = ((previous?.answer ?? "") + "\n\n› " + text + "\n\n" + turn.answer)
-        .trim()
-        .slice(-64000);
-      row.tasks = [
-        {
-          id: turn.id,
-          title: previous?.title ?? text.slice(0, 100),
-          answer,
-          replyLength: turn.answer.trimEnd().length,
-          status: "completed",
-        },
-        ...row.tasks.filter((t) => t.id !== turn.id),
-      ].slice(0, 20);
-    });
+    const createdAt = DateTime.formatIso(DateTime.nowUnsafe());
+    let turn: ReturnType<typeof readCloudTurn>;
+    try {
+      turn = readCloudTurn(await run(cli, args, cwd, text, home), task);
+    } catch (error) {
+      return { ...usage, uncertain: true, error: isNotice(error) ? error.message : unsure };
+    } finally {
+      await NodeFSP.rmdir(cwd).catch(() => {});
+    }
+    try {
+      await update(file, (rows) => {
+        const row = rows.find((p) => p.id === profile);
+        if (!row) throw notice(unsure);
+        const previous = row.tasks.find((t) => t.id === turn.id);
+        const answer = ((previous?.answer ?? "") + "\n\n› " + text + "\n\n" + turn.answer)
+          .trim()
+          .slice(-64000);
+        row.tasks = [
+          {
+            id: turn.id,
+            title: previous?.title ?? text.slice(0, 100),
+            answer,
+            replyLength: turn.answer.trimEnd().length,
+            turns: input.threadKey
+              ? [
+                  ...(previous?.turns ?? []),
+                  {
+                    threadKey: input.threadKey,
+                    id: NodeCrypto.randomUUID(),
+                    task: turn.id,
+                    profile,
+                    name: row.name,
+                    createdAt,
+                    prompt: text,
+                    reply: turn.answer.slice(-64000),
+                  },
+                ].slice(-30)
+              : (previous?.turns ?? []),
+            status: "completed",
+          },
+          ...row.tasks.filter((t) => t.id !== turn.id),
+        ].slice(0, 20);
+      });
+    } catch {
+      return {
+        uncertain: true,
+        error:
+          "Codex completed the task but Windows could not save it. Check Cloud history. Do not resend.",
+      };
+    }
     return { notice: turn.id };
   }
   if (action === "head") {
@@ -576,7 +797,7 @@ export async function manageEnvironment(
   home: string,
   input: HarnessyRequest,
 ): Promise<HarnessyResult> {
-  const lock = input.action !== "list" && input.action !== "sync";
+  const lock = !["list", "sync", "history", "quota"].includes(input.action);
   if (lock && active.has(input.profile))
     return { error: "An action is already running in this environment." };
   if (lock) active.add(input.profile);
@@ -584,7 +805,13 @@ export async function manageEnvironment(
     return await execute(NodePath.join(directory, "harnessy-cloud.bin"), home, input);
   } catch (error) {
     return {
-      error: isNotice(error) ? error.message : lock ? unsure : "Check your Cloud connection.",
+      error: isNotice(error)
+        ? error.message
+        : input.action === "quota"
+          ? quotaUnknown
+          : lock
+            ? unsure
+            : "Check your Cloud connection.",
     };
   } finally {
     if (lock) active.delete(input.profile);

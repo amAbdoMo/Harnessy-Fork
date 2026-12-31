@@ -11,6 +11,9 @@ import {
   RunId,
   ThreadId,
   WS_METHODS,
+  type HarnessyCloudTurn,
+  type HarnessyRequest,
+  type HarnessyResult,
   type IssueDetail,
   type IssueRef,
   type OrchestrationV2ProviderThread,
@@ -57,7 +60,7 @@ import {
   threadWithQuestion,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
-import { act, fakeTimers, render } from "../../test/render";
+import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 
 const PNG = Uint8Array.from(
   atob(
@@ -1522,3 +1525,103 @@ it("picking /clear while editing a queued message does not arm a fresh session",
     .element(page.getByText("Your next message starts a fresh session"))
     .not.toBeInTheDocument();
 });
+
+it.each(["new", "existing"] as const)(
+  "Cloud composer sends into the %s thread without local dispatch",
+  async (kind) => {
+    const style = document.createElement("style");
+    style.textContent = stylesheet;
+    document.head.append(style);
+    using _style = { [Symbol.dispose]: () => style.remove() };
+    await page.viewport(1280, 800);
+    const thread = threadWithHistory("cloud-test-" + kind, 1);
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const draftId = DraftId.make("draft-cloud-new");
+    if (kind === "new")
+      useComposerDraftStore
+        .getState()
+        .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+          threadId: ThreadId.make("draft-cloud"),
+        });
+    const router = getRouter(
+      createMemoryHistory({
+        initialEntries: [
+          kind === "new" ? "/draft/" + draftId : "/" + ENVIRONMENT_ID + "/" + thread.id,
+        ],
+      }),
+    );
+    const turns: HarnessyCloudTurn[] = [];
+    const sends: HarnessyRequest[] = [];
+    const bridge = async (input: HarnessyRequest): Promise<HarnessyResult> => {
+      if (input.action === "history") return { turns: [...turns] };
+      if (input.action === "quota") return { blocked: false, quota: "5h 20% used" };
+      if (input.action === "send") {
+        sends.push(input);
+        turns.push({
+          id: String(sends.length),
+          profile: "default",
+          name: "Codex Cloud",
+          task: "cloud-1",
+          prompt: input.text!,
+          reply: "Result **number " + sends.length + "**",
+          createdAt: "2026-12-31T23:30:00Z",
+        });
+        return { notice: "cloud-1" };
+      }
+      return {
+        tasks: turns.length
+          ? [{ id: "cloud-1", title: "Demo", answer: "Combined transcript", status: "completed" }]
+          : [],
+      };
+    };
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+    await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+    await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+    using _bridge = stubGlobal("desktopBridge", {
+      harnessyEnvironment: bridge,
+      getLocalEnvironmentEnabled: () => true,
+      getLocalEnvironmentBootstraps: () => [],
+      getWindowZoomFactor: () => 1,
+    });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:01.000Z",
+    });
+    await userEvent.click(page.getByTestId("composer-editor"));
+    await userEvent.keyboard("unsent local");
+    await page.getByRole("button", { name: /Environment Local/ }).click();
+    await page.getByRole("menuitem", { name: "Codex Cloud" }).click();
+    const box = page.getByRole("textbox", { name: "Cloud message" });
+    await expect.element(page.getByText("5h 20% used")).toBeVisible();
+    await box.fill("Cloud only");
+    await userEvent.keyboard("{Enter}");
+    if (kind === "new") {
+      await vi.waitFor(() =>
+        expect(dispatchedCommands().some((command) => command.type === "thread.create")).toBe(true),
+      );
+      const created = dispatchedCommands().find((command) => command.type === "thread.create");
+      expect(created?.title).toContain("Cloud only");
+      expect(sends[0]?.threadKey).toContain(created?.threadId);
+    } else {
+      await expect.element(page.getByText("number 1", { exact: true })).toBeVisible();
+      await expect.element(page.getByText("Combined transcript")).not.toBeInTheDocument();
+      await page.getByRole("button", { name: /Environment Codex Cloud/ }).click();
+      await page.getByRole("menuitem", { name: /Return to chat/ }).click();
+      await expect.element(page.getByTestId("composer-editor")).toHaveTextContent("unsent local");
+      await page.getByRole("button", { name: "Resume Cloud" }).click();
+      await expect.element(page.getByText("5h 20% used")).toBeVisible();
+      await box.fill("Follow up");
+      await userEvent.keyboard("{Enter}");
+      await expect.element(page.getByText("number 2", { exact: true })).toBeVisible();
+      expect(sends[1]?.task).toBe("cloud-1");
+      expect(sends[0]?.threadKey).toContain(thread.id);
+    }
+    expect(sends[0]?.text).toBe("Cloud only");
+    expect(dispatchedCommands().some((command) => command.type === "message.dispatch")).toBe(false);
+  },
+);
