@@ -36,6 +36,7 @@ interface Props {
   remote: Profile | null;
   select: (profile: Profile | null) => void;
   setTools: (tools: ThreadToolOverrides) => Promise<boolean>;
+  localRoots: () => readonly string[];
   readDraft: () => string;
   handoff: (text: string) => void;
 }
@@ -49,6 +50,7 @@ export function HarnessyEnvironment({
   select,
   setTools,
   readDraft,
+  localRoots,
   handoff,
 }: Props) {
   const gt = useGT();
@@ -180,6 +182,7 @@ export function HarnessyEnvironment({
           profile={remote}
           bridge={bridge}
           select={pick}
+          localRoots={localRoots}
           readDraft={readDraft}
           handoff={handoff}
         />
@@ -193,8 +196,12 @@ function CloudComposer({
   bridge,
   select,
   readDraft,
+  localRoots,
   handoff,
-}: Pick<Props, "select" | "readDraft" | "handoff"> & { profile: Profile; bridge: Bridge }) {
+}: Pick<Props, "select" | "readDraft" | "handoff" | "localRoots"> & {
+  profile: Profile;
+  bridge: Bridge;
+}) {
   const gt = useGT();
   const adding = profile.id === "codex" || profile.id === "vps";
   const [name, setName] = useState("");
@@ -208,6 +215,7 @@ function CloudComposer({
   const [revision, setRevision] = useState("");
   const [paths, setPaths] = useState<string[]>([]);
   const [account, setAccount] = useState("");
+  const [local, setLocal] = useState<HarnessyResult | null>(null);
   const [preview, setPreview] = useState<HarnessyResult>({});
   const lastRequest = useRef({ payload: "", request: "" });
   const current = data.tasks?.find((row) => row.id === task);
@@ -253,10 +261,19 @@ function CloudComposer({
               ...(vps ? { paths, revision, account, request: lastRequest.current.request } : {}),
             }
           : {}),
+        ...(action === "prepareLocal" ? { roots: localRoots() } : {}),
+        ...(action === "applyLocal" && local?.reviewId && local.directory
+          ? { reviewId: local.reviewId, directory: local.directory }
+          : {}),
         ...(task ? { task } : {}),
         ...(current?.patch_sha256 ? { sha: current.patch_sha256 } : {}),
         ...(decision ? { text: decision } : {}),
       });
+      if (action === "prepareLocal" || action === "chooseLocal" || action === "applyLocal") {
+        if (result.error || result.applied || result.reviewId) setLocal(result);
+        else setNotice(result.notice ?? "");
+        return;
+      }
       if (result.error) {
         setNotice(result.error);
         return;
@@ -283,7 +300,7 @@ function CloudComposer({
         setTask(vps ? "" : (result.notice ?? ""));
       }
       if (action !== "send" || vps) setNotice(result.notice ?? "");
-      if (action === "apply") return;
+
       const next =
         action === "sync" ? result : await bridge({ action: "sync", profile: profile.id });
       setPreview({});
@@ -294,6 +311,92 @@ function CloudComposer({
     } finally {
       setBusy(false);
     }
+  }
+  if (local) {
+    return (
+      <div
+        className="mt-1 max-h-[52dvh] space-y-3 overflow-auto rounded-2xl border bg-card p-3 shadow-sm"
+        aria-busy={busy}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <strong>{gt("Continue on this PC")}</strong>
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => {
+              setLocal(null);
+              setNotice("");
+            }}
+          >
+            {gt("Back to Cloud")}
+          </Button>
+        </div>
+        {local.error && (
+          <p role="alert" className="wrap-anywhere text-destructive">
+            {local.error}
+          </p>
+        )}
+        {local.applied && (
+          <p role="status" className="wrap-anywhere">
+            {local.notice}
+          </p>
+        )}
+        {local.reviewId && (
+          <>
+            <div className="space-y-1 wrap-anywhere">
+              <p className="font-medium">
+                {local.repository} · {local.directory}
+              </p>
+              <p className="font-mono text-muted-foreground">{local.revision}</p>
+            </div>
+            <pre
+              className="max-h-[24dvh] overflow-auto rounded-lg bg-muted p-2 font-mono"
+              dir="ltr"
+            >
+              {Array.from(
+                (local.patch ?? "").matchAll(/[^\n]*\n|[^\n]+$/g),
+                ({ 0: line, index: offset }) => (
+                  <span
+                    key={offset}
+                    className={
+                      line.startsWith("+")
+                        ? "text-diff-addition-foreground"
+                        : line.startsWith("-")
+                          ? "text-destructive"
+                          : undefined
+                    }
+                  >
+                    {line}
+                  </span>
+                ),
+              )}
+            </pre>
+            <p className="font-mono text-muted-foreground wrap-anywhere">
+              {shaLabel} {local.sha}
+            </p>
+          </>
+        )}
+        {!local.applied && local.repository && (
+          <div className="flex flex-wrap justify-between gap-2">
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void act("chooseLocal")}
+            >
+              {gt("Choose another folder")}
+            </Button>
+            {local.reviewId && (
+              <Button size="xs" disabled={busy} onClick={() => void act("applyLocal")}>
+                {gt("Apply locally")}
+              </Button>
+            )}
+          </div>
+        )}
+        {(notice || busy) && <p role="status">{busy ? gt("Working…") : notice}</p>}
+      </div>
+    );
   }
   const approved = preview.decision === "approved";
   return (
@@ -453,9 +556,9 @@ function CloudComposer({
                         size="xs"
                         variant="outline"
                         disabled={busy}
-                        onClick={() => void act("apply")}
+                        onClick={() => void act("prepareLocal")}
                       >
-                        {gt("Apply locally")}
+                        {gt("Continue on this PC")}
                       </Button>
                     )}
                     {approved && data.canPublish && !current.publication && (
@@ -470,6 +573,11 @@ function CloudComposer({
                     )}
                   </div>
                 </>
+              )}
+              {current.answer && (
+                <Button size="xs" disabled={busy} onClick={() => void act("prepareLocal")}>
+                  {gt("Continue on this PC")}
+                </Button>
               )}
               {(current.answer || preview.patch) && (
                 <Button

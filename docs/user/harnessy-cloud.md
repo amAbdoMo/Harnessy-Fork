@@ -9,9 +9,17 @@ In a regular Windows chat, open **Local** above the message box to choose an env
 - **Codex Cloud** uses the Windows npm installation of Codex and its normal sign-in. Use **Add Codex environment** to save a name and environment ID. Start a new task or select a previous task to continue it. Keep the desktop running while it collects the reply.
 - **Connect VPS project** accepts a device invitation or token for harnessy.abdom.me. The worker can finish a queued task with the PC off. Reopen the project and choose **Refresh** to see the result. Select **New task** to start another.
 
-**Copy local draft text** copies just the text into the Cloud message box for review. Files, local MCP connections and previous local messages stay on the PC. **Continue in local draft** appends the displayed result to the existing chat draft for you to review and send. For an approved VPS patch, **Apply locally** checks the selected repository, origin, exact base commit and clean Git status before confirmation. It leaves the changes uncommitted.
+**Copy local draft text** copies just the text into the Cloud message box for review. Files, local MCP connections and previous local messages stay on the PC. **Continue in local draft** appends the displayed result to the existing chat draft for you to review and send.
 
 Saved connections and the last 20 Codex conversations per environment are encrypted on this PC. **Forget** removes a saved profile and its local history. Revoke the device separately on the gateway. The default Codex profile remains available.
+
+## Continue on this PC
+
+Open a completed Codex Cloud task, or open an approved VPS patch. Select **Continue on this PC** to preview the changes. Harnessy checks the active checkout and projects on this PC for a unique GitHub origin and base commit match. If prompted, choose the root of your local checkout. **Choose another folder** lets you change the destination.
+
+Review the folder, base commit and diff. Select **Apply locally** and confirm in the Windows dialog. Harnessy rechecks the patch and working tree before writing. Changes stay unstaged and uncommitted. **Back to Cloud** leaves the review screen without undoing applied changes.
+
+For direct Codex Cloud, include a separate `Repository: owner/repository` line and the full 40-character base commit in the latest request or answer. Ask for one unified Git diff with `diff --git` headers between separate `BEGIN_PATCH` and `END_PATCH` lines. A single fenced diff also works. If a reply has no usable patch, use **Continue in local draft** or request a new diff. Use a clean checkout at the exact commit. Harnessy will not switch branches or stash edits for you.
 
 ## Temporary Cloud window
 

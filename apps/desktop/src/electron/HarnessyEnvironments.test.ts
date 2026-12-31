@@ -137,3 +137,155 @@ it.runIf(HostProcess.Platform.defaultValue() === "win32")(
     }
   },
 );
+
+const onWindows = it.runIf(HostProcess.Platform.defaultValue() === "win32");
+async function withCloudCheckout(
+  check: (fixture: {
+    git: (...args: string[]) => string;
+    base: string;
+    file: string;
+    save: (answer: string, replyLength?: number) => Promise<void>;
+    transcript: string;
+    prepare: () => ReturnType<typeof manageEnvironment>;
+    apply: () => ReturnType<typeof manageEnvironment>;
+    patch: string;
+    reviewId: string;
+  }) => Promise<void>,
+) {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "hy-handoff-"));
+  try {
+    const repo = NodePath.join(dir, "checkout");
+    await NodeFSP.mkdir(repo);
+    const git = (...args: string[]) =>
+      NodeChildProcess.execFileSync(
+        "C:/Program Files/Git/cmd/git.exe",
+        [
+          "-c",
+          "commit.gpgsign=false",
+          "-c",
+          "user.name=Test",
+          "-c",
+          "user.email=test@example.org",
+          ...args,
+        ],
+        { cwd: repo, encoding: "utf8", windowsHide: true },
+      ).trim();
+    git("init", "-q");
+    git("config", "core.autocrlf", "false");
+    git("remote", "add", "origin", "git@github.com:Example/Pilot.git");
+    const file = NodePath.join(repo, "add.js");
+    await NodeFSP.writeFile(file, "old\n");
+    git("add", "add.js");
+    git("commit", "-qm", "base");
+    const base = git("rev-parse", "HEAD");
+    git("config", "core.autocrlf", "true");
+    const patch =
+      "diff --git a/add.js b/add.js\n--- a/add.js\n+++ b/add.js\n@@ -1 +1 @@\n-old\n+new\n";
+    const transcript =
+      "› Fix example/pilot at commit " +
+      base +
+      ".\n\nBefore 0/8, after 8/8\nBEGIN_PATCH\n" +
+      patch +
+      "END_PATCH";
+    const save = (answer: string, replyLength?: number) =>
+      NodeFSP.writeFile(
+        NodePath.join(dir, "harnessy-cloud.bin"),
+        JSON.stringify([
+          {
+            id: "default",
+            name: "Codex Cloud",
+            tasks: [{ id, status: "completed", answer, replyLength }],
+          },
+        ]),
+      );
+    const task = { profile: "default", task: id };
+    const prepare = () =>
+      manageEnvironment(dir, dir, { ...task, action: "prepareLocal", roots: [dir, repo, repo] });
+    api.showOpenDialog.mockReset().mockResolvedValue({ canceled: true, filePaths: [] });
+    api.showMessageBox.mockReset().mockResolvedValue({ response: 0 });
+    await save(transcript);
+    const preview = await prepare();
+    expect(preview).toMatchObject({
+      repository: "example/pilot",
+      revision: base,
+      patch,
+      directory: await NodeFSP.realpath(repo),
+    });
+    expect(api.showOpenDialog).not.toHaveBeenCalled();
+    expect(git("status", "--porcelain")).toBe("");
+    const apply = () =>
+      manageEnvironment(dir, dir, {
+        ...task,
+        action: "applyLocal",
+        directory: preview.directory!,
+        reviewId: preview.reviewId!,
+      });
+    await check({
+      git,
+      base,
+      file,
+      save,
+      transcript,
+      prepare,
+      apply,
+      patch,
+      reviewId: preview.reviewId!,
+    });
+  } finally {
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+}
+
+onWindows("binds a direct handoff to the latest reply and exact patch", () =>
+  withCloudCheckout(async ({ base, patch, save, transcript, reviewId, prepare, apply }) => {
+    const reply =
+      "Repository: example/pilot\nBase: " + base + "\n\x60\x60\x60diff\n" + patch + "\x60\x60\x60";
+    await save("› Compare src/index.ts and lib/demo.js.\n\n" + reply, reply.length);
+    expect((await prepare()).reviewId).toBe(reviewId);
+    await save(transcript.replace("+new", "+changed"));
+    expect((await apply()).error).toContain("changed");
+    expect(api.showMessageBox).not.toHaveBeenCalled();
+    await save(transcript + "\n\n› next\n\nThere is no patch");
+    expect((await prepare()).error).toContain("unified Git diff");
+    await save(transcript.replace("at commit", "and other/pilot at commit"));
+    expect((await prepare()).error).toContain("unified Git diff");
+    await save(transcript.replaceAll("add.js", "../add.js"));
+    expect((await prepare()).error).toBeTruthy();
+    await save(transcript.replace("-old", "-conflict"));
+    expect((await prepare()).error).toBeTruthy();
+    await save(transcript);
+  }),
+);
+onWindows("refuses a different origin or base and respects cancellation", () =>
+  withCloudCheckout(async ({ git, apply, base }) => {
+    git("remote", "set-url", "origin", "https://github.com/example/wrong.git");
+    expect((await apply()).error).toContain("origin");
+    git("remote", "set-url", "origin", "https://github.com/example/pilot.git");
+    git("commit", "--allow-empty", "-qm", "other");
+    expect((await apply()).error).toContain("Base commit mismatch");
+    git("checkout", "-q", "--detach", base);
+    expect((await apply()).notice).toBe("Cancelled");
+    expect(git("status", "--porcelain")).toBe("");
+  }),
+);
+onWindows("applies only the approved patch without staging or changing LF", () =>
+  withCloudCheckout(async ({ git, apply, file, base }) => {
+    api.showMessageBox.mockResolvedValue({ response: 1 });
+    expect((await apply()).applied).toBe(true);
+    expect(await NodeFSP.readFile(file, "utf8")).toBe("new\n");
+    expect(git("diff", "--cached", "--name-only")).toBe("");
+    expect(git("rev-parse", "HEAD")).toBe(base);
+    expect((await apply()).error).toContain("clean working tree");
+  }),
+);
+onWindows("preserves existing CRLF in a Windows checkout", () =>
+  withCloudCheckout(async ({ git, apply, file }) => {
+    api.showMessageBox.mockResolvedValue({ response: 1 });
+    await NodeFSP.unlink(file);
+    git("checkout-index", "-f", "-u", "--", "add.js");
+    expect(await NodeFSP.readFile(file, "utf8")).toBe("old\r\n");
+    expect(git("status", "--porcelain")).toBe("");
+    expect(await apply()).toMatchObject({ applied: true });
+    expect(await NodeFSP.readFile(file, "utf8")).toBe("new\r\n");
+  }),
+);

@@ -31,6 +31,7 @@ function Fixture({
           update(next);
           return true;
         }}
+        localRoots={() => ["C:/projects/sample"]}
         readDraft={() => "Private draft"}
         handoff={(text) => {
           handoff?.(text);
@@ -114,4 +115,55 @@ it("pins selected VPS files and reuses a request key only for an identical manua
     paths: ["add.js"],
     request: expect.stringMatching(/^[a-f0-9]{32}$/),
   });
+});
+
+it("shows the verified local diff and target before applying, lets you switch folders or go back", async () => {
+  const bridge = vi.fn(async (input: HarnessyRequest): Promise<HarnessyResult> => {
+    if (input.action === "prepareLocal" || input.action === "chooseLocal")
+      return {
+        patch:
+          "diff --git a/add.js b/add.js\n--- a/add.js\n+++ b/add.js\n@@ -1 +1 @@\n-return a - b;\n+return a + b;\n",
+        directory: input.action === "prepareLocal" ? "C:/projects/sample" : "D:/code/sample",
+        repository: "example/sample",
+        revision: "1".repeat(40),
+        reviewId: input.action === "prepareLocal" ? "first" : "second",
+        sha: "2".repeat(64),
+      };
+    if (input.action === "applyLocal")
+      return { applied: true, notice: "Applied to D:/code/sample." };
+    return {
+      tasks: [
+        { id: "one", title: "Fix addition", status: "completed", answer: "One patch ready." },
+      ],
+    };
+  });
+  await using screen = await render(<Fixture bridge={bridge} />);
+  await choose(/^Codex Cloud$/);
+  await screen.getByRole("button", { name: "New task" }).click();
+  await page.getByRole("menuitem", { name: /Fix addition/ }).click();
+  const start = screen.getByRole("button", { name: "Continue on this PC" });
+  await start.click();
+  await expect.element(screen.getByText(/C:\/projects\/sample/)).toBeVisible();
+  await expect.element(screen.getByText("+return a + b;")).toBeVisible();
+  expect(bridge).toHaveBeenCalledWith({
+    profile: "default",
+    task: "one",
+    action: "prepareLocal",
+    roots: ["C:/projects/sample"],
+  });
+
+  await screen.getByRole("button", { name: "Back to Cloud" }).click();
+  expect(bridge.mock.calls.some(([input]) => input.action === "applyLocal")).toBe(false);
+  await start.click();
+  await screen.getByRole("button", { name: "Choose another folder" }).click();
+  await expect.element(screen.getByText(/D:\/code\/sample/)).toBeVisible();
+  await screen.getByRole("button", { name: "Apply locally" }).click();
+  expect(bridge).toHaveBeenLastCalledWith({
+    profile: "default",
+    task: "one",
+    action: "applyLocal",
+    reviewId: "second",
+    directory: "D:/code/sample",
+  });
+  await expect.element(screen.getByText("Applied to D:/code/sample.")).toBeVisible();
 });

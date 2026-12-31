@@ -9,7 +9,13 @@ import * as Electron from "electron";
 import type { HarnessyRequest, HarnessyResult } from "@t3tools/contracts";
 
 const endpoint = "https://harnessy.abdom.me/harnessy-cloud/v1";
-type Conversation = { id: string; title: string; status: string; answer: string };
+type Conversation = {
+  id: string;
+  title: string;
+  status: string;
+  answer: string;
+  replyLength?: number;
+};
 type Profile = {
   id: string;
   name: string;
@@ -151,52 +157,210 @@ export function readCloudTurn(output: string, previous?: string) {
   return { id, answer };
 }
 
-async function applyPatch(repository: string, revision: string, patch: string) {
-  const folder = await Electron.dialog.showOpenDialog({
-    title: "Select the local checkout of " + repository,
-    properties: ["openDirectory"],
-  });
-  const cwd = folder.filePaths[0];
-  if (folder.canceled || !cwd) return { notice: "Cancelled" };
-  const git = (args: string[], input?: string) =>
-    run("C:/Program Files/Git/cmd/git.exe", ["-c", "core.fsmonitor=false", ...args], cwd, input);
-  const check = async () => {
-    const remote = (await git(["remote", "get-url", "origin"]))
-      .trim()
-      .replace(/\.git$/i, "")
-      .toLowerCase();
-    if (
-      !["https://github.com/", "git@github.com:", "ssh://git@github.com/"].some(
-        (prefix) => remote === prefix + repository.toLowerCase(),
-      ) ||
-      (await git(["rev-parse", "--show-prefix"])).trim() ||
-      (await git(["rev-parse", "HEAD"])).trim() !== revision ||
-      (await git(["status", "--porcelain", "--untracked-files=normal"])).trim()
+type LocalPatch = { repository: string; revision: string; patch: string };
+
+function directPatch(conversation: Conversation): LocalPatch {
+  // Old profiles stored the prompt and reply in one transcript. Never reuse an older turn's patch.
+  const latest = conversation.answer.split("\n\n› ").at(-1) ?? "";
+  const turn = latest.replace(/\r\n/g, "\n");
+  const split = turn.indexOf("\n\n");
+  const response =
+    conversation.replyLength === undefined
+      ? split < 0
+        ? ""
+        : turn.slice(split + 2)
+      : conversation.answer.slice(-conversation.replyLength).replace(/\r\n/g, "\n");
+  const hint =
+    "Ask Codex for one unified Git diff between BEGIN_PATCH and END_PATCH lines, with a separate Repository: owner/repo line and the full 40-character base commit.";
+  if (!response || conversation.replyLength === 0) throw notice(hint);
+  const marked = Array.from(response.matchAll(/^BEGIN_PATCH[ \t]*\n([\s\S]*?)^END_PATCH[ \t]*$/gm));
+  const fenced = Array.from(
+    response.matchAll(/^\x60{3}(?:diff|patch)[ \t]*\n([\s\S]*?)^\x60{3}[ \t]*$/gm),
+  );
+  const body =
+    marked[0]?.[1] ?? fenced[0]?.[1] ?? (response.startsWith("diff --git ") ? response : "");
+  if (
+    !body ||
+    marked.length + fenced.length > 1 ||
+    !body.startsWith("diff --git ") ||
+    response.split(/^diff --git /m).length !== body.split(/^diff --git /m).length
+  )
+    throw notice(hint);
+  const patch = body.endsWith("\n") ? body : body + "\n";
+  const context = turn.replace(body, "");
+  const revisions = new Set(
+    Array.from(context.matchAll(/\b[0-9a-f]{40}\b/gi), (m) => m[0].toLowerCase()),
+  );
+  // An explicit repository label disambiguates paths such as src/index.ts in the request.
+  const labels = Array.from(context.matchAll(/^(?:repository|repo):[ \t]*(.+)$/gim), (m) => m[1]);
+  const repositoryText = labels.length ? labels.join("\n") : context;
+  const repos = new Set(
+    Array.from(
+      repositoryText.matchAll(
+        /(?:^|[\s\x60(<]|github\.com[/:])([a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100})(?=$|[\s\x60)>:,]|\/(?:commit|tree|blob)\/)/gim,
+      ),
+      (m) =>
+        m[1]!
+          .replace(/\.$/, "")
+          .replace(/\.git$/i, "")
+          .toLowerCase(),
+    ).filter((name) => !/^\d+\/\d+$/.test(name)),
+  );
+  const [repository] = repos;
+  const [revision] = revisions;
+  if (!repository || !revision || repos.size !== 1 || revisions.size !== 1) throw notice(hint);
+  if (
+    /[\x00\r\u202a-\u202e\u2066-\u2069]|^(?:GIT binary patch|Binary files |rename |copy |old mode |new mode |(?:new file|deleted file) mode (?!100(?:644|755)))/m.test(
+      patch,
     )
-      throw notice(
-        "Choose the matching repository at the exact base commit with a clean working tree.",
-      );
-    await git(["apply", "--check", "-"], patch);
+  )
+    throw notice(
+      "Only ordinary text file changes are supported. Review this response in a local draft.",
+    );
+  return { repository, revision, patch };
+}
+
+function gitAt(cwd: string, args: string[], input?: string) {
+  return run(
+    "C:/Program Files/Git/cmd/git.exe",
+    [
+      "-c",
+      "core.fsmonitor=false",
+      "-c",
+      "core.hooksPath=NUL",
+      "-c",
+      "apply.whitespace=nowarn",
+      ...args,
+    ],
+    cwd,
+    input,
+  );
+}
+
+async function matchesRepository(cwd: string, repository: string) {
+  if (!/^[a-z]:[\\/]/i.test(cwd)) return false;
+  await NodeFSP.access(NodePath.join(cwd, ".git"));
+  const remote = (await gitAt(cwd, ["config", "--get", "remote.origin.url"]))
+    .trim()
+    .replace(/\.git$/i, "")
+    .toLowerCase();
+  return (
+    ["https://github.com/", "git@github.com:", "ssh://git@github.com/"].some(
+      (prefix) => remote === prefix + repository.toLowerCase(),
+    ) && !(await gitAt(cwd, ["rev-parse", "--show-prefix"])).trim()
+  );
+}
+
+async function findCheckout(roots: readonly string[], repository: string, revision: string) {
+  const seen = new Set<string>();
+  const matches: string[] = [];
+  for (const path of roots.slice(0, 64)) {
+    if (!/^[a-z]:[\\/]/i.test(path)) continue;
+    try {
+      const root = await NodeFSP.realpath(path);
+      const key = root.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (
+        (await matchesRepository(root, repository)) &&
+        (await gitAt(root, ["rev-parse", "HEAD"])).trim() === revision
+      )
+        matches.push(root);
+      if (matches.length > 1) return undefined;
+    } catch {
+      continue;
+    }
+  }
+  return matches[0];
+}
+
+async function localHandoff(
+  input: HarnessyRequest,
+  { repository, revision, patch }: LocalPatch,
+): Promise<HarnessyResult> {
+  const preparing = input.action === "prepareLocal" || input.action === "chooseLocal";
+  let target =
+    input.action === "prepareLocal"
+      ? await findCheckout(input.roots ?? [], repository, revision)
+      : input.action === "applyLocal"
+        ? input.directory
+        : undefined;
+  if (!target && input.action !== "applyLocal") {
+    const folder = await Electron.dialog.showOpenDialog({
+      title: "Select the local checkout of " + repository,
+      properties: ["openDirectory"],
+    });
+    if (folder.canceled || !folder.filePaths[0]) return { notice: "Cancelled" };
+    target = folder.filePaths[0];
+  }
+  if (!target || !/^[a-z]:[\\/]/i.test(target))
+    throw notice("Choose a local Git checkout on this PC.");
+  const cwd = await NodeFSP.realpath(target).catch(() => {
+    throw notice("This checkout is no longer available.");
+  });
+  const sha = digest(patch);
+  const reviewId = digest(
+    JSON.stringify([input.profile, input.task, repository, revision, sha, cwd]),
+  );
+  if (input.action === "applyLocal" && input.reviewId !== reviewId)
+    throw notice("The target or patch changed. Preview it again.");
+  const git = (args: string[], body?: string) => gitAt(cwd, args, body);
+  const check = async () => {
+    if (!(await matchesRepository(cwd, repository).catch(() => false)))
+      throw notice("Choose the repository with GitHub origin " + repository + ".");
+    const head = (await git(["rev-parse", "HEAD"])).trim();
+    if (head !== revision)
+      throw notice("Base commit mismatch. Expected " + revision + " but found " + head + ".");
+    if ((await git(["status", "--porcelain", "--untracked-files=normal"])).trim())
+      throw notice("Choose a clean working tree. Your local edits were left untouched.");
+    const stats = await git(["apply", "--numstat", "-z", "-"], patch);
+    if (!stats || stats.split("\0").some((line) => line && !/^\d+\t\d+\t[^\t\r\n]+$/.test(line)))
+      throw notice("Only text patches can be applied here.");
+    const paths = stats
+      .split("\0")
+      .filter(Boolean)
+      .map((line) => line.split("\t")[2]!);
+    const eols = await git(["--literal-pathspecs", "ls-files", "--eol", "-z", "--", ...paths]);
+    // Git for Windows can otherwise rewrite an entire LF checkout when core.autocrlf is true.
+    const formats = new Set(
+      eols
+        .split("\0")
+        .map((row) => row.match(/^i\/lf\s+w\/(lf|crlf|mixed)\s+attr\/\s*\t/)?.[1])
+        .filter(Boolean),
+    );
+    if (formats.has("mixed") || formats.size > 1)
+      throw notice("The target files have mixed line endings. Review this patch manually.");
+    const args = formats.size
+      ? ["-c", formats.has("lf") ? "core.autocrlf=false" : "core.autocrlf=true"]
+      : [];
+    await git([...args, "apply", "--check", "--index", "-"], patch);
+    return args;
   };
   try {
     await check();
+    if (preparing) return { directory: cwd, repository, revision, sha, reviewId, patch };
     const confirm = await Electron.dialog.showMessageBox({
       type: "question",
       buttons: ["Cancel", "Apply patch"],
       cancelId: 0,
       defaultId: 0,
       message: "Apply the reviewed patch to " + repository + "?",
-      detail: cwd + "\n" + revision + "\nSHA-256 " + digest(patch),
+      detail: cwd + "\n" + revision + "\nSHA-256 " + sha + "\nChanges will stay uncommitted.",
     });
     if (confirm.response !== 1) return { notice: "Cancelled" };
-    await check();
-    await git(["apply", "-"], patch);
-    return { notice: "Applied to " + cwd + ". Review the local changes before committing." };
+    const args = await check();
+    await git([...args, "apply", "-"], patch);
+    return {
+      applied: true,
+      notice: "Applied to " + cwd + ". Review the local changes before committing.",
+    };
   } catch (error) {
-    if (isNotice(error)) throw error;
-    throw notice(
-      "Could not verify or apply the patch. Check local Git status and the base revision.",
-    );
+    return {
+      repository,
+      error: isNotice(error)
+        ? error.message
+        : "Could not verify or apply the patch. Check Git for Windows, local Git status and patch conflicts.",
+    };
   }
 }
 
@@ -280,9 +444,18 @@ async function execute(
   const text = input.text?.trim() ?? "";
   if (action === "send" && (!text || text.length > 32000))
     throw notice("Check your message length.");
+  const isLocal =
+    input.action === "prepareLocal" ||
+    input.action === "chooseLocal" ||
+    input.action === "applyLocal";
   const grant = selected.grant;
   if (!grant) {
     if (action === "sync") return { tasks: selected.tasks };
+    if (isLocal) {
+      const chat = selected.tasks.find((row) => row.id === task);
+      if (!chat || chat.status !== "completed") throw notice("Select a completed Cloud task.");
+      return localHandoff(input, directPatch(chat));
+    }
     if (action !== "send" || (task && !selected.tasks.some((row) => row.id === task)))
       throw notice("Unknown Cloud chat.");
     const cli = NodePath.join(
@@ -306,7 +479,13 @@ async function execute(
         .trim()
         .slice(-64000);
       row.tasks = [
-        { id: turn.id, title: previous?.title ?? text.slice(0, 100), answer, status: "completed" },
+        {
+          id: turn.id,
+          title: previous?.title ?? text.slice(0, 100),
+          answer,
+          replyLength: turn.answer.trimEnd().length,
+          status: "completed",
+        },
         ...row.tasks.filter((t) => t.id !== turn.id),
       ].slice(0, 20);
     });
@@ -370,7 +549,12 @@ async function execute(
     return { decision: text };
   }
   if (preview.decision !== "approved") throw notice("Approve this patch first.");
-  if (action === "apply") return applyPatch(data.repository, match.revision, preview.patch);
+  if (isLocal || action === "apply")
+    return localHandoff(input, {
+      repository: data.repository,
+      revision: match.revision,
+      patch: preview.patch,
+    });
   if (action === "publish" && data.can_publish) {
     const confirm = await Electron.dialog.showMessageBox({
       type: "question",

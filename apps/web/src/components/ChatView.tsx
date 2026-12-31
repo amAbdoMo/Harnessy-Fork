@@ -295,6 +295,7 @@ import {
   usePrimaryEnvironment,
 } from "../state/environments";
 import {
+  readProjects,
   resolveThreadDetailRef,
   useEnvironmentSupportsServerBrowser,
   useProject,
@@ -3949,6 +3950,13 @@ export default function ChatView(props: ChatViewProps) {
                             isPreparingWorktree
                           }
                           bridge={cloudBridge}
+                          localRoots={() => [
+                            ...(activeThread?.worktreePath ? [activeThread.worktreePath] : []),
+                            ...(activeProject ? [activeProject.workspaceRoot] : []),
+                            ...readProjects()
+                              .filter((p) => p.environmentId === environmentId)
+                              .map((p) => p.workspaceRoot),
+                          ]}
                           tools={siteTools}
                           servers={siteServers}
                           remote={remoteProfile}
