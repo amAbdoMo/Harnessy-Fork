@@ -1,4 +1,6 @@
 import {
+  HarnessyRequest,
+  HarnessyResult,
   ContextMenuItemSchema,
   ContextMenuSource,
   DesktopAppBrandingSchema,
@@ -47,6 +49,7 @@ import * as ElectronShell from "../../electron/ElectronShell.ts";
 import * as ElectronTheme from "../../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as Electron from "electron";
+import { manageEnvironment } from "../../electron/HarnessyEnvironments.ts";
 import { msg } from "gt-i18n";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
 import { safariPermissionCheck } from "../../preview/BrowserImport/SafariPermission.ts";
@@ -371,6 +374,18 @@ export const showContextMenu = DesktopIpc.makeIpcMethod({
       source: Option.fromNullishOr(input.source),
     });
     return Option.getOrNull(selectedItemId);
+  }),
+});
+
+export const harnessyEnvironment = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.HARNESSY_ENVIRONMENT_CHANNEL,
+  payload: HarnessyRequest,
+  result: HarnessyResult,
+  handler: Effect.fn("desktop.ipc.window.harnessyEnvironment")(function* (input) {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    return yield* Effect.promise(() =>
+      manageEnvironment(environment.stateDir, environment.homeDirectory, input),
+    );
   }),
 });
 

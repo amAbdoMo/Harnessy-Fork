@@ -1,4 +1,64 @@
 import * as Schema from "effect/Schema";
+
+export const HarnessyRequest = Schema.Struct({
+  action: Schema.Literals([
+    "list",
+    "save",
+    "forget",
+    "send",
+    "head",
+    "sync",
+    "preview",
+    "review",
+    "apply",
+    "publish",
+  ]),
+  profile: Schema.String,
+  name: Schema.optionalKey(Schema.String),
+  credential: Schema.optionalKey(Schema.String),
+  text: Schema.optionalKey(Schema.String),
+  task: Schema.optionalKey(Schema.String),
+  sha: Schema.optionalKey(Schema.String),
+  paths: Schema.optionalKey(Schema.Array(Schema.String)),
+  account: Schema.optionalKey(Schema.String),
+  request: Schema.optionalKey(Schema.String),
+  revision: Schema.optionalKey(Schema.String),
+});
+export type HarnessyRequest = typeof HarnessyRequest.Type;
+export const HarnessyResult = Schema.Struct({
+  revision: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
+  notice: Schema.optionalKey(Schema.String),
+  profiles: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+  ),
+  tasks: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        title: Schema.String,
+        status: Schema.String,
+        decision: Schema.optional(Schema.String),
+        answer: Schema.optional(Schema.String),
+        revision: Schema.optional(Schema.String),
+        patch_sha256: Schema.optional(Schema.String),
+        account: Schema.optional(Schema.String),
+        publication: Schema.optional(Schema.String),
+        pr_number: Schema.optional(Schema.Number),
+      }),
+    ),
+  ),
+  files: Schema.optionalKey(Schema.Array(Schema.String)),
+  maxFiles: Schema.optionalKey(Schema.Number),
+  accounts: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ name: Schema.String, available: Schema.Boolean })),
+  ),
+  canPublish: Schema.optionalKey(Schema.Boolean),
+  patch: Schema.optionalKey(Schema.String),
+  sha: Schema.optionalKey(Schema.String),
+  decision: Schema.optionalKey(Schema.String),
+});
+export type HarnessyResult = typeof HarnessyResult.Type;
 import type { DatabaseMigrationProgress } from "./server.ts";
 import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
 
@@ -1215,6 +1275,7 @@ export interface DesktopBridge {
   receiveProviderAuthCallback: (authorizationUrl: string) => Promise<string>;
   cancelProviderAuthCallback: (authorizationUrl: string) => Promise<void>;
   startFileDrag: (input: { environmentId: EnvironmentId; path: string }) => Promise<boolean>;
+  harnessyEnvironment?: (request: HarnessyRequest) => Promise<HarnessyResult>;
   openExternal: (url: string) => Promise<boolean>;
   /** Reads http(s) media in the main process, outside renderer CORS and CSP; null on network failure. */
   readMedia: (url: string) => Promise<DesktopMediaRead | null>;

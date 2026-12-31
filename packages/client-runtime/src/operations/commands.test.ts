@@ -288,6 +288,7 @@ describe("V2 environment commands", () => {
             modelSelection: v2Projection.thread.modelSelection,
             runtimeMode: "full-access",
             interactionMode: "default",
+            toolOverrides: { mcpServers: { dev_abdom_me: true, abdo_mohamed: false } },
             branch: "feature",
             worktreePath: "/workspace/project-worktrees/feature",
             createdAt: "2026-06-20T00:00:00.000Z",
@@ -298,6 +299,7 @@ describe("V2 environment commands", () => {
       expect(launches[0]).toMatchObject({
         threadId: v2ThreadId,
         title: "Continue here",
+        toolOverrides: { mcpServers: { dev_abdom_me: true, abdo_mohamed: false } },
         generateTitle: true,
         workspaceStrategy: {
           type: "existing_worktree",

@@ -2285,6 +2285,9 @@ export const layerWsRpc = (
                       ...(projectCheckStartedAt && { projectCheckStartedAt }),
                       commandId: input.commandId,
                       ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
+                      ...(input.toolOverrides === undefined
+                        ? {}
+                        : { toolOverrides: input.toolOverrides }),
                       ...(input.reuseExistingThread === undefined
                         ? {}
                         : { reuseExistingThread: input.reuseExistingThread }),
