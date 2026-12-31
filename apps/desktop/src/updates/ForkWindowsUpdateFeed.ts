@@ -1,10 +1,19 @@
+// @effect-diagnostics nodeBuiltinImport:off -- The loopback updater streams byte ranges directly into Node HTTP responses.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
+import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
+
+class WindowsUpdateListenerError extends Schema.TaggedError<WindowsUpdateListenerError>()(
+  "WindowsUpdateListenerError",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 // The installer embeds this marker. The desktop replaces it with a fresh loopback URL at startup.
 export const FORK_WINDOWS_UPDATE_MARKER = "http://127.0.0.1/harnessy-windows-updates/";
@@ -91,7 +100,7 @@ export function serveForkWindowsUpdates(directory: string) {
             });
           });
         }),
-      catch: (cause) => cause,
+      catch: (cause) => new WindowsUpdateListenerError({ cause }),
     }),
     ({ close }) => Effect.sync(close),
   ).pipe(Effect.map(({ url }) => url));

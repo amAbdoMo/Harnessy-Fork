@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Publication needs a Node streaming hash and an exclusive file handle for the manifest lock.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -89,7 +90,9 @@ async function publish(artifacts: string, state: string) {
       await lock.close();
       await NodeFSP.rm(lockPath);
     }
-    console.log(`Harnessy Windows ${release.version} is available from the private update feed.`);
+    process.stdout.write(
+      `Harnessy Windows ${release.version} is available from the private update feed.\n`,
+    );
   } finally {
     await Promise.all(
       names.map((name) => NodeFSP.rm(NodePath.join(staging, name), { force: true })),
@@ -101,8 +104,8 @@ async function publish(artifacts: string, state: string) {
 if (import.meta.main) {
   const [, , artifacts, state] = process.argv;
   if (!artifacts || !state) {
-    console.error(
-      "Usage: node scripts/publish-fork-windows-update.ts <artifact directory> <fork userdata>",
+    process.stderr.write(
+      "Usage: node scripts/publish-fork-windows-update.ts <artifact directory> <fork userdata>\n",
     );
     process.exitCode = 1;
   } else {
