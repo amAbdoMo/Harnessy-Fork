@@ -876,7 +876,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     ProjectCloud: createNativeStackScreen({
       screen: ProjectCloudScreen,
-      options: modalRoute({ header: "solid" }),
+      options: pageRoute(),
     }),
     ConnectOnboarding: createNativeStackScreen({
       screen: ConnectOnboardingRouteScreen,

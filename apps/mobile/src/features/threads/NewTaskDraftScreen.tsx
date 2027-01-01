@@ -1,3 +1,6 @@
+import { DestinationMenu } from "../cloud/DestinationMenu";
+import { CloudConversation, type CloudDraft } from "../cloud/ProjectCloudScreen";
+import { siteOverrides, type Site } from "../cloud/destinations";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
@@ -170,6 +173,8 @@ export function NewTaskDraftScreen(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
+  const [cloudDraft, setCloudDraft] = useState<CloudDraft>();
+  const [target, setTarget] = useState<{ key: string | null; value: Site | "cloud" | "local" }>();
   const [creationMetadata] = useState(makeTurnCommandMetadata);
   const projects = useProjects();
   const flow = useNewTaskFlow();
@@ -179,6 +184,10 @@ export function NewTaskDraftScreen(props: {
   const currentRoute = useRoute();
   const flowKey = newTaskFlowKey(currentRoute);
   const { getShare, isLoading: isIncomingShareInboxLoading } = useIncomingShare();
+  const destination = target?.key === flow.draftKey ? target.value : "local";
+  const selectDestination = (value: Site | "cloud" | "local") =>
+    setTarget({ key: flow.draftKey, value });
+  const site = destination === "local" || destination === "cloud" ? null : destination;
   const { projectScopes, selectedProject, selectedProjectKey, setProject } = flow;
   // selectedProject falls back to the environment's first project; remember only a chosen one.
   useRememberThreadProject(
@@ -706,12 +715,15 @@ export function NewTaskDraftScreen(props: {
       return null;
     }
 
-    const message = flow.buildPendingTaskMessage(creationMetadata, {
+    const pending = flow.buildPendingTaskMessage(creationMetadata, {
       currentCheckoutBranch: queuesInsteadOfStarting ? null : flow.currentCheckoutBranchName,
     });
-    if (!message) {
+    if (!pending || destination === "cloud" || (site && !flow.siteServers[site]?.enabled))
       return null;
-    }
+    const message =
+      site && pending.creation
+        ? { ...pending, creation: { ...pending.creation, toolOverrides: siteOverrides(site) } }
+        : pending;
     // Persist locally before clearing or leaving the draft; server setup runs on the thread.
     flow.setSubmitting(true);
     const queued = await settlePromise(() => enqueueThreadOutboxMessage(message));
@@ -750,16 +762,18 @@ export function NewTaskDraftScreen(props: {
   if (!selectedProject) return null;
 
   const setupBlockReason =
-    isIncomingShareReady && !isImportingShare
-      ? cloneBlocksStart
-        ? gt("Wait for the project clone to finish.")
-        : flow.submitting
-          ? gt("Starting the thread…")
-          : flow.workspaceMode === "worktree" &&
-              (!flow.isGitRepoKnown || (flow.isGitRepo && !flow.selectedBranchName))
-            ? gt("Choose a base branch before creating a worktree.")
-            : null
-      : gt("Wait for shared content to finish importing.");
+    site && !flow.siteServers[site]?.enabled
+      ? gt("Choose environment")
+      : isIncomingShareReady && !isImportingShare
+        ? cloneBlocksStart
+          ? gt("Wait for the project clone to finish.")
+          : flow.submitting
+            ? gt("Starting the thread…")
+            : flow.workspaceMode === "worktree" &&
+                (!flow.isGitRepoKnown || (flow.isGitRepo && !flow.selectedBranchName))
+              ? gt("Choose a base branch before creating a worktree.")
+              : null
+        : gt("Wait for shared content to finish importing.");
   const chooseProject = () => {
     if (isComposerInteractionLocked) {
       return;
@@ -941,69 +955,88 @@ export function NewTaskDraftScreen(props: {
   const startsNewWorktree = flow.workspaceMode === "worktree";
   const offersRepositoryChoice =
     startsNewWorktree && (flow.worktreeRepositoryChoices?.length ?? 0) > 0;
+  const destinationControl = (
+    <DestinationMenu
+      value={destination}
+      servers={flow.siteServers}
+      disabled={isComposerInteractionLocked}
+      onSelect={selectDestination}
+    />
+  );
   const workspaceControls = (
     <View className="flex-row flex-wrap items-center gap-x-1 px-2">
-      <ComposerInlineControl
-        accessibilityHint={
-          flow.workspaceMode === "local"
-            ? gt("Switches to a new worktree")
-            : gt("Switches to the current checkout")
-        }
-        accessibilityLabel={workspaceLabel}
-        disabled={isComposerInteractionLocked || !(flow.isGitRepo || flow.tracksGitRepositories)}
-        renderIcon={(size) => (
-          <NewTaskWorkspaceIcon
-            workspaceMode={flow.workspaceMode}
-            worktreePath={flow.selectedWorktreePath}
-            size={size}
-          />
-        )}
-        label={workspaceLabel}
-        maxWidth="100%"
-        onPress={() => flow.setWorkspaceMode(flow.workspaceMode === "local" ? "worktree" : "local")}
-        showChevron={false}
-      />
-
-      {offersRepositoryChoice ? (
-        <View className="min-w-0 shrink">
+      {destinationControl}
+      {flow.canChooseWorkspace ? (
+        <>
           <ComposerInlineControl
-            accessibilityHint={gt("Chooses the repositories the new worktree holds")}
-            accessibilityLabel={gt("Repositories in the new worktree: {selection}", {
-              selection: flow.worktreeRepositorySelection.label,
-            })}
-            chevronDirection="right"
-            disabled={isComposerInteractionLocked}
-            icon="folder.badge.plus"
-            label={flow.worktreeRepositorySelection.label}
-            maxWidth="100%"
-            onPress={() => openContextPicker("NewTaskRepositories")}
-            {...(flow.worktreeRepositorySelection.needsChoice ? { tone: "warning" as const } : {})}
-          />
-        </View>
-      ) : null}
-      {startsNewWorktree && !flow.isGitRepo ? (
-        <View className="min-h-8 min-w-0 shrink justify-center px-2">
-          <Text className="text-sm text-foreground-muted" numberOfLines={1}>
-            <T>Each repository starts from its own default branch</T>
-          </Text>
-        </View>
-      ) : (
-        <View className="min-w-0 shrink">
-          <ComposerInlineControl
-            accessibilityLabel={
-              startsNewWorktree
-                ? gt("Base branch: {branch}", { branch: selectedBranchLabel })
-                : gt("Branch: {branch}", { branch: selectedBranchLabel })
+            accessibilityHint={
+              flow.workspaceMode === "local"
+                ? gt("Switches to a new worktree")
+                : gt("Switches to the current checkout")
             }
-            chevronDirection="right"
-            disabled={isComposerInteractionLocked || !flow.isGitRepo}
-            icon="arrow.triangle.branch"
-            label={showBranchLoading ? gt("Loading branches…") : selectedBranchLabel}
+            accessibilityLabel={workspaceLabel}
+            disabled={
+              isComposerInteractionLocked || !(flow.isGitRepo || flow.tracksGitRepositories)
+            }
+            renderIcon={(size) => (
+              <NewTaskWorkspaceIcon
+                workspaceMode={flow.workspaceMode}
+                worktreePath={flow.selectedWorktreePath}
+                size={size}
+              />
+            )}
+            label={workspaceLabel}
             maxWidth="100%"
-            onPress={() => openContextPicker("NewTaskBranch")}
+            onPress={() =>
+              flow.setWorkspaceMode(flow.workspaceMode === "local" ? "worktree" : "local")
+            }
+            showChevron={false}
           />
-        </View>
-      )}
+
+          {offersRepositoryChoice ? (
+            <View className="min-w-0 shrink">
+              <ComposerInlineControl
+                accessibilityHint={gt("Chooses the repositories the new worktree holds")}
+                accessibilityLabel={gt("Repositories in the new worktree: {selection}", {
+                  selection: flow.worktreeRepositorySelection.label,
+                })}
+                chevronDirection="right"
+                disabled={isComposerInteractionLocked}
+                icon="folder.badge.plus"
+                label={flow.worktreeRepositorySelection.label}
+                maxWidth="100%"
+                onPress={() => openContextPicker("NewTaskRepositories")}
+                {...(flow.worktreeRepositorySelection.needsChoice
+                  ? { tone: "warning" as const }
+                  : {})}
+              />
+            </View>
+          ) : null}
+          {startsNewWorktree && !flow.isGitRepo ? (
+            <View className="min-h-8 min-w-0 shrink justify-center px-2">
+              <Text className="text-sm text-foreground-muted" numberOfLines={1}>
+                <T>Each repository starts from its own default branch</T>
+              </Text>
+            </View>
+          ) : (
+            <View className="min-w-0 shrink">
+              <ComposerInlineControl
+                accessibilityLabel={
+                  startsNewWorktree
+                    ? gt("Base branch: {branch}", { branch: selectedBranchLabel })
+                    : gt("Branch: {branch}", { branch: selectedBranchLabel })
+                }
+                chevronDirection="right"
+                disabled={isComposerInteractionLocked || !flow.isGitRepo}
+                icon="arrow.triangle.branch"
+                label={showBranchLoading ? gt("Loading branches…") : selectedBranchLabel}
+                maxWidth="100%"
+                onPress={() => openContextPicker("NewTaskBranch")}
+              />
+            </View>
+          )}
+        </>
+      ) : null}
     </View>
   );
 
@@ -1034,10 +1067,22 @@ export function NewTaskDraftScreen(props: {
         </View>
       ) : null}
       {viewportHeight < SHORT_DRAFT_VIEWPORT_HEIGHT ? contextControls : null}
-      {flow.canChooseWorkspace ? workspaceControls : null}
+      {workspaceControls}
     </View>
   );
 
+  if (destination === "cloud") {
+    return (
+      <ThreadScreenFallback header={<AppBar title={gt("New thread")} onBack={goBack} />}>
+        <CloudConversation
+          initialDraft={cloudDraft}
+          onLeave={setCloudDraft}
+          servers={flow.siteServers}
+          onSelect={selectDestination}
+        />
+      </ThreadScreenFallback>
+    );
+  }
   if (!flow.selectedModel) {
     return (
       <ThreadScreenFallback header={<AppBar title={gt("New thread")} onBack={goBack} />}>
@@ -1057,6 +1102,7 @@ export function NewTaskDraftScreen(props: {
                 </T>
               )}
             </Text>
+            {destinationControl}
             <ComposerEditor
               draftKey={flow.draftKey}
               value={flow.prompt}

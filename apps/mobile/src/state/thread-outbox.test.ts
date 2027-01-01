@@ -322,6 +322,13 @@ describe("thread outbox", () => {
     });
     const selectedMessage = {
       ...legacyMessage,
+      creation: {
+        projectId: ProjectId.make("project"),
+        workspaceMode: "local",
+        branch: null,
+        worktreePath: null,
+        toolOverrides: { mcpServers: { dev_abdom_me: true, abdo_mohamed: false } },
+      },
       modelSelection: {
         instanceId: ProviderInstanceId.make("codex"),
         model: "gpt-5.4",

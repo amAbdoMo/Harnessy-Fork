@@ -5,6 +5,7 @@ import {
   type ChatAttachment,
   type ModelSelection,
   type OrchestrationMessageContext,
+  type ThreadToolOverrides,
   type ProjectId,
   type ProviderInteractionMode,
   type RuntimeMode,
@@ -21,6 +22,7 @@ import type { UploadedMobileAttachment } from "./attachmentUpload";
 
 export interface ProjectThreadStartTurnSpec {
   readonly projectId: ProjectId;
+  readonly toolOverrides?: ThreadToolOverrides;
   readonly projectCwd: string;
   readonly threadId: string;
   readonly commandId: string;
@@ -66,6 +68,7 @@ export function buildProjectThreadStartTurnInput(spec: ProjectThreadStartTurnSpe
     bootstrap: {
       createThread: {
         projectId: spec.projectId,
+        ...(spec.toolOverrides ? { toolOverrides: spec.toolOverrides } : {}),
         title,
         modelSelection: spec.modelSelection,
         runtimeMode: spec.runtimeMode,

@@ -2,15 +2,17 @@
 
 ## Work from Android with your PC off
 
-In **Chats**, tap your project, describe the change and tap the send arrow. The app gets the latest commit for you. Codex receives your message and the files shown below it. Tap those names to change the selection or choose an account. A project with one or two allowed files selects them by default when they fit the project limit. For larger projects, tap **Choose files** first.
+Start a **New thread**. Choose **Codex Cloud** in the project picker, or tap **Local** above the message box and choose **Codex Cloud · VPS project**. Check the project name, type your request and send. Your phone uses its saved project connection even when the PC is off. Local drafts and attachments stay separate.
 
-If you connected on Build 39, open **Harnessy Cloud** once to load the project name. Your saved connection still works. Each message starts a new change request. You can leave the app while the worker runs. Reopen the project to check progress. If delivery is unclear, check the history before sending again.
+Tap **+** to choose files or an available account. For projects with one or two allowed files, both are included by default if they fit the project limit. For larger projects, choose files before sending. The worker uses the latest commit. Only files in the connected VPS project are available here.
+
+Each message starts a separate change request. Find it by title alongside your other **Chats** to check progress. If delivery is uncertain, check the history before sending again. For WordPress, choose **Local** and select the enabled Dev or Live site on the paired computer. That computer must be online to run the task.
 
 Tap **View patch** to review a result. Approval records your decision and leaves the repository unchanged. On Windows, connect to the same project with a separate invitation and open the approved patch to **Continue on this PC**.
 
 ### Connect a phone once
 
-Open **Chats → Harnessy Cloud → Scan QR code** and scan the worker invitation inside Harnessy. The phone exchanges it automatically and saves its own project key in secure storage. If camera access is unavailable, paste the code starting with **hi\_** into **Project invitation** and tap **Connect project**. Invitations expire after five minutes and work once. Keep them private.
+Open **New thread → Codex Cloud → Scan QR code** and scan the worker invitation inside Harnessy. The phone exchanges it automatically and saves its own project key in secure storage. If camera access is unavailable, paste the code starting with **hi\_** into **Project invitation** and tap **Connect project**. Invitations expire after five minutes and work once. Keep them private.
 
 On the worker, from the active release directory, run the following for the pilot project. Use a new device name for each invitation.
 

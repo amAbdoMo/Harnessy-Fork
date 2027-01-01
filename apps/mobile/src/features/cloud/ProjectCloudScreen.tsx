@@ -1,11 +1,22 @@
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
-import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
+import { type StaticScreenProps, useIsFocused, useNavigation } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Alert, AppState, Keyboard, Linking, Pressable, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useComposerTextRole } from "../settings/appearance/useScaledTextRole";
 
+import { ComposerEditor } from "../../components/ComposerEditor";
+import {
+  ComposerSurface,
+  useComposerChrome,
+  useComposerBottomInset,
+  useComposerTextStyle,
+} from "../../components/ComposerSurface";
+import { ComposerActionButton, ComposerInlineControl } from "../../components/ComposerToolbar";
+import { ScreenContent } from "../../components/ui/ScreenContent";
+import { DestinationMenu } from "./DestinationMenu";
+import type { Site } from "./destinations";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -19,7 +30,6 @@ import {
   initialSelection,
   invitationCode,
   rememberRepository,
-  savedRepository,
   loadPatch,
   queueTask,
   reviewPatch,
@@ -29,39 +39,6 @@ import {
   type CloudProject,
   type CloudTask,
 } from "./projectGateway";
-
-export function ProjectCloudEntry() {
-  const navigation = useNavigation();
-  const gt = useGT();
-  const [name, setName] = useState<string | null>(null);
-  useFocusEffect(
-    useCallback(() => {
-      let active = true;
-      void savedRepository().then(
-        (repository) => {
-          if (active) setName(repository);
-        },
-        () => {},
-      );
-      return () => {
-        active = false;
-      };
-    }, []),
-  );
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={() => navigation.navigate("ProjectCloud")}
-      className="mx-3 my-1 min-h-[48px] flex-row items-center gap-3 rounded-2xl bg-subtle px-4 py-2 active:opacity-70"
-    >
-      <SymbolView name="cloud" size={21} tintColorClassName="accent-primary-text" />
-      <Text numberOfLines={1} className="flex-1 font-t3-medium">
-        {name?.split("/").at(-1) || gt("Harnessy Cloud")}
-      </Text>
-      <SymbolView name="chevron.right" size={16} tintColorClassName="accent-foreground-muted" />
-    </Pressable>
-  );
-}
 
 function Choice({
   label,
@@ -92,21 +69,62 @@ function Choice({
   );
 }
 
-export function ProjectCloudScreen() {
+export function ProjectCloudScreen({
+  route,
+}: StaticScreenProps<{ taskId?: string; repository?: string }>) {
   const gt = useGT();
   const navigation = useNavigation();
-  const insets = useSafeAreaInsets();
+  const back = () => navigation.goBack();
+  return (
+    <View className="flex-1">
+      <AppBar
+        title={
+          route.params.taskId
+            ? (route.params.repository?.split("/").at(-1) ?? gt("Codex Cloud"))
+            : gt("New thread")
+        }
+        onBack={back}
+      />
+      <ScreenContent surface="canvas">
+        <CloudConversation {...route.params} servers={{}} onSelect={back} />
+      </ScreenContent>
+    </View>
+  );
+}
+
+export type CloudDraft = {
+  text: string;
+  account: string;
+  selection: string[] | undefined;
+  repository: string;
+};
+
+export function CloudConversation(props: {
+  initialDraft?: CloudDraft | undefined;
+  onLeave?: (draft: CloudDraft | undefined) => void;
+  taskId?: string;
+  repository?: string;
+  servers: Readonly<Record<string, { enabled: boolean }>>;
+  onSelect: (value: Site | "local" | "cloud") => void;
+}) {
+  const gt = useGT();
+  const [id, setId] = useState(props.taskId);
+  const [sent, setSent] = useState("");
+  const chrome = useComposerChrome();
+  const bottomInset = useComposerBottomInset();
+  const textStyle = useComposerTextStyle(useComposerTextRole());
   const [code, setCode] = useState("");
   const [token, setToken] = useState("");
   const [project, setProject] = useState<CloudProject>();
-  const [selection, setSelection] = useState<string[]>();
+  const [selection, setSelection] = useState(props.initialDraft?.selection);
   const paths = selection ?? (project ? initialSelection(project) : []);
   const [options, setOptions] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [, requestCamera] = useCameraPermissions();
   const focused = useIsFocused();
-  const [account, setAccount] = useState("");
-  const [draft, setDraft] = useState("");
+  const [account, setAccount] = useState(props.initialDraft?.account ?? "");
+  const [draft, setDraft] = useState(props.initialDraft?.text ?? "");
+  const [height, setHeight] = useState(0);
   const [busy, setBusy] = useState(true);
   const [notice, setNotice] = useState("");
   const [patch, setPatch] = useState<CloudPatch>();
@@ -145,6 +163,12 @@ export function ProjectCloudScreen() {
 
   async function refresh(key: string) {
     const data = await syncProject(key);
+    if (props.initialDraft && !project && props.initialDraft.repository !== data.repository) {
+      setDraft("");
+      setAccount("");
+      setSelection(undefined);
+      props.onLeave?.(undefined);
+    }
     setProject(data);
     setUncertain(false);
     setPatch(undefined);
@@ -207,6 +231,9 @@ export function ProjectCloudScreen() {
       gt("Disconnect"),
       async () => {
         await forgetProject();
+        props.onLeave?.(undefined);
+        setId(undefined);
+        setSent("");
         setToken("");
         setProject(undefined);
         setPatch(undefined);
@@ -254,7 +281,10 @@ export function ProjectCloudScreen() {
     if (!project || !paths.length || !draft.trim() || blocked || !accountReady) return;
     Keyboard.dismiss();
     void run(async () => {
-      await queueTask(token, paths, draft, account);
+      const submitted = await queueTask(token, paths, draft, account);
+      props.onLeave?.(undefined);
+      setId(submitted.id);
+      setSent(draft.trim());
       setDraft("");
       await refresh(token).catch(() => setNotice(gt("Task queued. You can close the app.")));
     }, true);
@@ -277,7 +307,8 @@ export function ProjectCloudScreen() {
   const blocked = busy || uncertain;
   const accountReady =
     !account || project?.accounts?.some((a) => a.name === account && a.available);
-  const pending = project?.tasks.some((task) => isRunning(task.status));
+  const task = project?.tasks.find((row) => row.id === id);
+  const pending = task && isRunning(task.status);
   const updateHistory = useEffectEvent(async (isActive: () => boolean) => {
     if (!token || lock.current || AppState.currentState !== "active") return;
     const data = await syncProject(token).catch(() => null);
@@ -307,38 +338,17 @@ export function ProjectCloudScreen() {
     };
   }, [focused, pending, patch, options, uncertain, busy]);
 
+  const openOptions = () => {
+    Keyboard.dismiss();
+    setOptions(true);
+  };
+  const chat = !id && !options && !scanning;
+  const repo = project?.repository.split("/").at(-1);
   return (
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
-      <View collapsable={false} className="flex-1 bg-sheet">
-        <AppBar
-          title={project?.repository.split("/").at(-1) || gt("Harnessy Cloud")}
-          subtitle={
-            project ? [gt("Codex Cloud"), project.repository.split("/")[0]].join(" · ") : undefined
-          }
-          onClose={() => {
-            if (patch) setPatch(undefined);
-            else if (options) setOptions(false);
-            else if (scanning) setScanning(false);
-            else navigation.goBack();
-          }}
-          actions={
-            token && !patch
-              ? [
-                  {
-                    accessibilityLabel: gt("Disconnect project"),
-                    icon: "xmark.circle.fill",
-                    overflowOnly: true,
-                    disabled: busy,
-                    onPress: disconnect,
-                    destructive: true,
-                  },
-                ]
-              : []
-          }
-          refresh={{ accessibilityLabel: gt("Refresh tasks"), disabled: busy, onPress: restore }}
-        />
+      <View className="flex-1">
         <ScreenScrollView
-          key={patch?.id ?? (options ? "options" : "tasks")}
+          key={patch?.id ?? (options ? "options" : (id ?? "draft"))}
           className="flex-1"
           keyboardShouldPersistTaps="handled"
           contentInsetAdjustmentBehavior="automatic"
@@ -346,7 +356,8 @@ export function ProjectCloudScreen() {
             gap: 14,
             paddingHorizontal: 18,
             paddingTop: 16,
-            paddingBottom: insets.bottom + 16,
+            paddingBottom: 16,
+            ...(chat && project ? { flexGrow: 1, justifyContent: "center" } : {}),
           }}
         >
           {notice ? (
@@ -412,11 +423,7 @@ export function ProjectCloudScreen() {
           ) : null}
           {patch ? (
             <View className="gap-3">
-              <Button
-                label={gt("Back to tasks")}
-                disabled={busy}
-                onPress={() => setPatch(undefined)}
-              />
+              <Button label={gt("Back")} disabled={busy} onPress={() => setPatch(undefined)} />
               <Text selectable textRole="caption" className="text-foreground-muted">
                 {patch.sha}
               </Text>
@@ -483,137 +490,188 @@ export function ProjectCloudScreen() {
                 </View>
               ) : null}
               <Button
+                label={gt("Disconnect project")}
+                tone="text"
+                disabled={busy}
+                onPress={disconnect}
+              />
+              <Button
                 fullWidth
                 tone="primary"
                 label={gt("Done")}
                 onPress={() => setOptions(false)}
               />
             </View>
+          ) : task ? (
+            <TaskRow
+              row={task}
+              message={sent}
+              busy={blocked}
+              onPreview={() =>
+                void run(async () => {
+                  setPatch(await loadPatch(token, task));
+                })
+              }
+              onCancel={() =>
+                confirm(gt("Cancel task?"), task.title, gt("Cancel task"), async () => {
+                  await cancelTask(token, task.id);
+                  await refresh(token);
+                })
+              }
+            />
+          ) : id ? (
+            <Text className="text-foreground-muted">{sent || gt("Codex Cloud")}</Text>
           ) : project ? (
-            <View>
-              {!project.tasks.length ? (
-                <Text className="text-foreground-muted">{gt("No tasks yet")}</Text>
-              ) : null}
-              {project.tasks.map((row) => (
-                <TaskRow
-                  key={row.id}
-                  row={row}
-                  busy={blocked}
-                  onPreview={() =>
-                    void run(async () => {
-                      setPatch(await loadPatch(token, row));
-                    })
-                  }
-                  onCancel={() =>
-                    confirm(gt("Cancel task?"), row.title, gt("Cancel task"), async () => {
-                      await cancelTask(token, row.id);
-                      await refresh(token);
-                    })
-                  }
-                />
-              ))}
+            <View className="items-center gap-2">
+              <Text className="text-center text-2xl font-t3-medium tracking-tight">
+                {gt("What should we work on?")}
+              </Text>
+              <ComposerInlineControl
+                icon="folder"
+                label={repo ?? project.repository}
+                onPress={openOptions}
+                maxWidth="100%"
+              />
             </View>
           ) : null}
+          {!patch && !options && (id || notice) && !busy ? (
+            <Button label={gt("Refresh tasks")} tone="text" onPress={restore} />
+          ) : null}
+          {token && !project && !busy ? (
+            <Button label={gt("Disconnect project")} onPress={disconnect} />
+          ) : null}
         </ScreenScrollView>
-        {project && !patch && !options ? (
-          <View className="px-3 pt-2" style={{ paddingBottom: Math.max(insets.bottom, 10) }}>
-            <View className="rounded-3xl bg-subtle px-2">
-              <View className="flex-row items-end gap-1">
-                <AppTextInput
-                  multiline
-                  editable={!busy}
-                  value={draft}
-                  onChangeText={setDraft}
-                  accessibilityLabel={gt("Cloud task")}
-                  placeholder={gt("Describe the change…")}
-                  className="max-h-32 min-h-[52px] flex-1 border-0 bg-transparent px-2"
+        <View className="px-3" style={{ paddingBottom: bottomInset }}>
+          {chat ? (
+            <>
+              <View className="flex-row items-center px-1">
+                <DestinationMenu
+                  value="cloud"
+                  servers={props.servers}
+                  disabled={busy}
+                  onSelect={(value) => {
+                    if (project)
+                      props.onLeave?.({
+                        text: draft,
+                        account,
+                        selection,
+                        repository: project.repository,
+                      });
+                    props.onSelect(value);
+                  }}
                 />
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={gt("Send message")}
-                  disabled={blocked || !paths.length || !draft.trim() || !accountReady}
-                  onPress={submit}
-                  className="mt-1 size-[48px] items-center justify-center rounded-full bg-primary disabled:opacity-40"
-                >
-                  <SymbolView
-                    name="arrow.up"
-                    size={23}
-                    tintColorClassName="accent-primary-foreground"
-                  />
-                </Pressable>
+                {project && (!paths.length || project.accounts?.length) ? (
+                  <View className="min-w-0 shrink">
+                    <ComposerInlineControl
+                      icon="slider.horizontal.3"
+                      label={!paths.length ? gt("Choose files") : account || gt("Automatic")}
+                      tone={!paths.length || !accountReady ? "warning" : undefined}
+                      onPress={openOptions}
+                      disabled={busy}
+                      maxWidth="100%"
+                    />
+                  </View>
+                ) : null}
               </View>
-              <Pressable
-                accessibilityRole="button"
-                disabled={busy}
-                onPress={() => {
-                  Keyboard.dismiss();
-                  setOptions(true);
-                }}
-                className="min-h-[48px] flex-row items-center gap-2 px-2"
-              >
-                <SymbolView
-                  name="slider.horizontal.3"
-                  size={17}
-                  tintColorClassName="accent-icon-muted"
-                />
-                <Text textRole="footnote" className="flex-1 text-foreground-muted">
-                  {paths.length ? paths.join(", ") : gt("Choose files")}
-                </Text>
-                {account ? <Text textRole="caption">{account}</Text> : null}
-                <SymbolView name="chevron.right" size={14} tintColorClassName="accent-icon-muted" />
-              </Pressable>
-            </View>
-          </View>
-        ) : null}
+              {project ? (
+                <ComposerSurface
+                  animateLayout={false}
+                  style={{
+                    borderRadius: chrome.borderRadius,
+                    overflow: "hidden",
+                    paddingVertical: chrome.paddingVertical,
+                  }}
+                >
+                  <View className="flex-row items-center">
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={gt("Choose files")}
+                      disabled={busy}
+                      onPress={openOptions}
+                      className="size-[48px] items-center justify-center rounded-full active:bg-subtle"
+                    >
+                      <SymbolView name="plus" size={22} tintColorClassName="accent-icon" />
+                    </Pressable>
+                    <View className="min-w-0 flex-1 justify-center min-h-[48px]">
+                      <ComposerEditor
+                        value={draft}
+                        onChangeText={setDraft}
+                        editable={!busy}
+                        placeholder={gt("Ask anything")}
+                        multiline
+                        style={{
+                          height: Math.max(
+                            44,
+                            Math.min(textStyle.lineHeight * 4 + 12, height + 12),
+                          ),
+                        }}
+                        textStyle={textStyle}
+                        contentInsetVertical={6}
+                        singleLineCentered={height <= textStyle.lineHeight * 1.5}
+                        onContentSizeChange={(size) => setHeight(size.height)}
+                        onSubmit={submit}
+                        submitTitle={gt("Send message")}
+                      />
+                    </View>
+                    <ComposerActionButton
+                      size={chrome.controlSize}
+                      icon="arrow.up"
+                      accessibilityLabel={gt("Send message")}
+                      disabled={blocked || !paths.length || !draft.trim() || !accountReady}
+                      onPress={submit}
+                    />
+                  </View>
+                </ComposerSurface>
+              ) : null}
+            </>
+          ) : id && !patch ? (
+            <Button
+              label={gt("New thread")}
+              disabled={busy}
+              onPress={() => {
+                setSent("");
+                setId(undefined);
+              }}
+            />
+          ) : null}
+        </View>
       </View>
     </KeyboardAvoidingView>
   );
 }
 
-function isRunning(status: string) {
+export function isRunning(status: string) {
   return ["queued", "fetching", "requesting", "verifying"].includes(status);
 }
 
 function TaskRow({
   row,
+  message,
   busy,
   onPreview,
   onCancel,
 }: {
   row: CloudTask;
+  message: string;
   busy: boolean;
   onPreview: () => void;
   onCancel: () => void;
 }) {
   const gt = useGT();
   const [expanded, setExpanded] = useState(false);
-  const status =
-    row.decision === "approved"
-      ? gt("Approved")
-      : row.decision === "rejected"
-        ? gt("Rejected")
-        : row.status === "queued"
-          ? gt("Queued")
-          : isRunning(row.status)
-            ? gt("Working")
-            : row.status === "ready"
-              ? gt("Review changes")
-              : row.status === "uncertain"
-                ? gt("Delivery uncertain")
-                : row.status === "cancelled"
-                  ? gt("Cancelled")
-                  : gt("Failed");
+  const status = cloudStatus(row, gt);
   return (
-    <View className="py-1">
+    <View className="gap-4 py-1">
+      <View className="max-w-[90%] self-end rounded-3xl bg-subtle px-4 py-3">
+        <Text selectable>{message || row.title}</Text>
+      </View>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded }}
         onPress={() => setExpanded(!expanded)}
         className="gap-1 py-2 active:opacity-70"
       >
-        <Text numberOfLines={expanded ? undefined : 2} className="font-t3-medium">
-          {row.title}
-        </Text>
+        <Text className="font-t3-medium">{gt("Codex Cloud")}</Text>
         <View className="flex-row items-center gap-2">
           <Text textRole="footnote" className="flex-1 text-foreground-muted">
             {status}
@@ -632,7 +690,7 @@ function TaskRow({
             .join(" · ")}
         </Text>
       ) : null}
-      {row.status === "ready" && (expanded || !row.decision) ? (
+      {row.status === "ready" ? (
         <Button label={gt("View patch")} disabled={busy} onPress={onPreview} />
       ) : null}
       {row.status === "queued" || row.status === "fetching" ? (
@@ -640,4 +698,21 @@ function TaskRow({
       ) : null}
     </View>
   );
+}
+export function cloudStatus(row: CloudTask, gt: ReturnType<typeof useGT>) {
+  return row.decision === "approved"
+    ? gt("Approved")
+    : row.decision === "rejected"
+      ? gt("Rejected")
+      : row.status === "queued"
+        ? gt("Queued")
+        : isRunning(row.status)
+          ? gt("Working")
+          : row.status === "ready"
+            ? gt("Review changes")
+            : row.status === "uncertain"
+              ? gt("Delivery uncertain")
+              : row.status === "cancelled"
+                ? gt("Cancelled")
+                : gt("Failed");
 }

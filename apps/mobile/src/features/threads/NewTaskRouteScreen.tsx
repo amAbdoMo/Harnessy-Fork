@@ -393,6 +393,14 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
               : {}),
           }}
         >
+          {!routeShareId && !routeDraftId && !searchText.trim() ? (
+            <NavigationRow
+              title={gt("Codex Cloud")}
+              subtitle={gt("VPS project")}
+              leading={<SymbolView name="cloud" size={22} tintColorClassName="accent-icon-muted" />}
+              onPress={() => navigation.navigate("ProjectCloud", {})}
+            />
+          ) : null}
           {scratchOption !== null && listScopes.length > 0 ? (
             Platform.OS === "android" ? (
               <View collapsable={false} className="overflow-hidden rounded-[28px] bg-grouped-card">

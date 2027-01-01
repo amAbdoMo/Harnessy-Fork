@@ -1214,6 +1214,7 @@ export function createThreadOutboxDelivery(): {
       environmentId: queuedMessage.environmentId,
       input: buildProjectThreadStartTurnInput({
         projectId: creation.projectId,
+        ...(creation.toolOverrides ? { toolOverrides: creation.toolOverrides } : {}),
         projectCwd,
         threadId: queuedMessage.threadId,
         commandId: queuedMessage.commandId,

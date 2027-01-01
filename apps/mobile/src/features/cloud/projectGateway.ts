@@ -15,6 +15,9 @@ const digest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
 const task = Schema.Struct({
   id: taskId,
   title: Schema.String,
+  created: Schema.optional(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 253402300799 })),
+  ),
   path: Schema.String,
   revision,
   status: Schema.String,

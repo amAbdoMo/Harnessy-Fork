@@ -58,6 +58,7 @@ const state = vi.hoisted(() => ({
   },
   config: {
     shellThreadFamilies: false,
+    settings: { codexAutoSwitchNearLimit: false },
     providers: [{ instanceId: "codex", driver: "codex", models: [] }],
     environment: { capabilities: {} },
   },
@@ -261,6 +262,31 @@ beforeEach(() => {
 });
 
 describe("queued PR checkout", () => {
+  it("delivers only the chosen WordPress site override when the project thread starts", async () => {
+    setOperateGrant("secondary", true);
+    const toolOverrides = { mcpServers: { abdo_mohamed: false, dev_abdom_me: true } };
+    await state.manager.enqueue(
+      message({
+        threadId: ThreadId.make("new-site-thread"),
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        creation: {
+          projectId: ProjectId.make("project"),
+          projectCwd: "/repo",
+          workspaceMode: "local",
+          branch: null,
+          worktreePath: null,
+          toolOverrides,
+        },
+      }),
+    );
+    await runDrain();
+    expect(state.start).toHaveBeenCalledOnce();
+    expect(state.start.mock.calls[0]?.[0].input.bootstrap.createThread.toolOverrides).toEqual(
+      toolOverrides,
+    );
+    expect(remaining()).toEqual([]);
+  });
+
   const queuedPullRequest = () =>
     message({
       threadId: ThreadId.make("new-pr-thread"),

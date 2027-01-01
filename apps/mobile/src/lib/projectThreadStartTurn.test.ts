@@ -1,3 +1,4 @@
+import { siteOverrides } from "../features/cloud/destinations";
 import { ProjectId, ProviderInstanceId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -56,6 +57,17 @@ describe("project thread title", () => {
     } satisfies ProjectThreadStartTurnSpec;
     const input = buildProjectThreadStartTurnInput(spec);
 
+    expect(input.bootstrap.createThread.toolOverrides).toBeUndefined();
+    for (const site of ["abdo_mohamed", "dev_abdom_me"] as const) {
+      const launch = buildProjectThreadStartTurnInput({
+        ...spec,
+        toolOverrides: siteOverrides(site),
+      });
+      expect(launch.bootstrap.createThread.toolOverrides?.mcpServers).toEqual({
+        abdo_mohamed: site === "abdo_mohamed",
+        dev_abdom_me: site === "dev_abdom_me",
+      });
+    }
     expect(input.titleSeed).toBe(title);
     expect(input.bootstrap.createThread.title).toBe(input.titleSeed);
     expect(input.message.attachments).toEqual(uploadedAttachments);
