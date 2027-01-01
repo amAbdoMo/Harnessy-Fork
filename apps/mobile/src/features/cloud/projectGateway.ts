@@ -7,6 +7,7 @@ import { randomHex } from "../../lib/uuid";
 const endpoint = "https://harnessy.abdom.me/harnessy-cloud/v1";
 const storageKey = "harnessy.project.v1";
 const deviceToken = /^hc_[A-Za-z0-9_-]{43}$/;
+const labelKey = storageKey + ".repository";
 const invitation = /^hi_[A-Za-z0-9_-]{43}$/;
 const revision = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/));
 const taskId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{32}$/));
@@ -75,9 +76,20 @@ async function request<T>(token: string, body: Record<string, unknown>, schema: 
   }
 }
 
+export function invitationCode(value: string) {
+  const code = value.trim().replace(/^harnessy-cloud:v1\|https:\/\/harnessy\.abdom\.me\|/, "");
+  return invitation.test(code) ? code : null;
+}
+
+export function initialSelection(project: Pick<CloudProject, "files" | "max_files">) {
+  return project.files.length <= Math.min(2, project.max_files) ? [...project.files] : [];
+}
+
 export async function connectProject(code: string) {
+  const value = invitationCode(code);
+  if (!value) throw new GatewayError({ message: "auth" });
   const token = (
-    await request(code.trim(), { action: "redeem" }, Schema.Struct({ token: Schema.String }))
+    await request(value, { action: "redeem" }, Schema.Struct({ token: Schema.String }))
   ).token;
   if (!deviceToken.test(token)) throw new GatewayError({ message: "auth" });
   await SecureStore.setItemAsync(storageKey, token, {
@@ -86,13 +98,23 @@ export async function connectProject(code: string) {
   return token;
 }
 export const savedProject = () => SecureStore.getItemAsync(storageKey);
-export const forgetProject = () => SecureStore.deleteItemAsync(storageKey);
+export const savedRepository = () => SecureStore.getItemAsync(labelKey);
+export async function rememberRepository(repository: string) {
+  if ((await savedRepository()) !== repository) {
+    await SecureStore.setItemAsync(labelKey, repository, {
+      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+    });
+  }
+}
+export async function forgetProject() {
+  await SecureStore.deleteItemAsync(labelKey);
+  await SecureStore.deleteItemAsync(storageKey);
+}
 export const syncProject = (token: string) => request(token, { action: "sync" }, project);
-export const latestCommit = (token: string) =>
+const latestCommit = (token: string) =>
   request(token, { action: "head" }, Schema.Struct({ revision }));
-export function queueTask(
+export async function queueTask(
   token: string,
-  base: string,
   paths: readonly string[],
   instruction: string,
   account: string,
@@ -100,6 +122,10 @@ export function queueTask(
   const text = instruction.trim();
   if (!text || text.includes("\0") || new TextEncoder().encode(text).length > 4096)
     throw new GatewayError({ message: "instruction" });
+  const { revision: base } = await latestCommit(token).catch((error: unknown) => {
+    if (isGatewayError(error) && error.message !== "offline") throw error;
+    throw new GatewayError({ message: "headOffline" });
+  });
   return request(
     token,
     {

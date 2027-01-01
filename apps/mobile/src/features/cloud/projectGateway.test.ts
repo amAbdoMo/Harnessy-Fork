@@ -4,7 +4,10 @@ import {
   cancelTask,
   connectProject,
   forgetProject,
-  latestCommit,
+  initialSelection,
+  invitationCode,
+  rememberRepository,
+  savedRepository,
   loadPatch,
   queueTask,
   reviewPatch,
@@ -59,6 +62,8 @@ it("exchanges only invitations, stores only a device grant, and forgets it", asy
     headers: { Authorization: "Bearer " + code },
     body: JSON.stringify({ action: "redeem" }),
   });
+  await rememberRepository("demo/test");
+  expect(await savedRepository()).toBe("demo/test");
   await forgetProject();
   expect(vault.size).toBe(0);
 });
@@ -75,8 +80,7 @@ it("loads gateway history without a desktop and sends only the selected paths an
     .mockResolvedValueOnce(Response.json({ revision }))
     .mockResolvedValueOnce(Response.json({ id }));
   expect((await syncProject(token)).tasks).toEqual([row]);
-  const head = await latestCommit(token);
-  await queueTask(token, head.revision, ["add.js"], "  fix  ", "");
+  await queueTask(token, ["add.js"], "  fix  ", "");
   expect(JSON.parse(send.mock.calls[2]?.[1].body)).toEqual({
     action: "submit",
     instruction: "fix",
@@ -86,12 +90,14 @@ it("loads gateway history without a desktop and sends only the selected paths an
   });
 });
 it("never retries a lost submission or silently reroutes a pinned account", async () => {
-  send.mockRejectedValueOnce(new Error("offline"));
-  await expect(queueTask(token, revision, ["add.js"], "fix", "Work1")).rejects.toThrow();
-  expect(send).toHaveBeenCalledTimes(1);
-  expect(JSON.parse(send.mock.calls[0]?.[1].body).account).toBe("Work1");
-  expect(() => queueTask(token, revision, ["add.js"], "é".repeat(2049), "")).toThrow();
-  expect(send).toHaveBeenCalledTimes(1);
+  send
+    .mockResolvedValueOnce(Response.json({ revision }))
+    .mockRejectedValueOnce(new Error("offline"));
+  await expect(queueTask(token, ["add.js"], "fix", "Work1")).rejects.toThrow();
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(send.mock.calls[1]?.[1].body).account).toBe("Work1");
+  await expect(queueTask(token, ["add.js"], "é".repeat(2049), "")).rejects.toThrow();
+  expect(send).toHaveBeenCalledTimes(2);
 });
 it("checks patch bytes and identity, then reviews only that digest", async () => {
   for (const bad of [{ patch: patch + "!" }, { id: "b".repeat(32) }, { sha: "c".repeat(64) }]) {
@@ -117,4 +123,30 @@ it("checks patch bytes and identity, then reviews only that digest", async () =>
 it("fails closed on a revoked grant", async () => {
   send.mockResolvedValueOnce(new Response("", { status: 401 }));
   await expect(cancelTask(token, id)).rejects.toMatchObject({ message: "auth" });
+});
+
+it("accepts plain and worker QR invitations only for the pinned host", () => {
+  expect(invitationCode(code)).toBe(code);
+  expect(invitationCode("harnessy-cloud:v1|https://harnessy.abdom.me|" + code)).toBe(code);
+  for (const invalid of [
+    token,
+    "https://example.org/" + code,
+    "harnessy-cloud:v1|https://example.org|" + code,
+  ]) {
+    expect(invitationCode(invalid)).toBeNull();
+  }
+});
+it("defaults to a visible small file set and never guesses a subset", () => {
+  const files = ["add.js", "multiply.js"];
+  expect(initialSelection({ files, max_files: 8 })).toEqual(files);
+  expect(initialSelection({ files, max_files: 1 })).toEqual([]);
+  expect(initialSelection({ files: [...files, "other.js"], max_files: 8 })).toEqual([]);
+});
+it("never submits on a failed revision lookup", async () => {
+  send.mockRejectedValueOnce(new Error("offline"));
+  await expect(queueTask(token, ["add.js"], "fix", "")).rejects.toMatchObject({
+    message: "headOffline",
+  });
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(send.mock.calls[0]?.[1].body)).toEqual({ action: "head" });
 });

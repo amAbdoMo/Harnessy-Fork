@@ -2,20 +2,21 @@
 
 ## Work from Android with your PC off
 
-Open **Chats → Harnessy Cloud**. **Open Codex in browser** opens Codex with the browser’s own sign-in. To use a GitHub project inside Harnessy instead, request a separate invitation from the VPS worker. This works over the internet even when the desktop connection is reconnecting.
+In **Chats**, tap your project, describe the change and tap the send arrow. The app gets the latest commit for you. Codex receives your message and the files shown below it. Tap those names to change the selection or choose an account. A project with one or two allowed files selects them by default when they fit the project limit. For larger projects, tap **Choose files** first.
+
+If you connected on Build 39, open **Harnessy Cloud** once to load the project name. Your saved connection still works. Each message starts a new change request. You can leave the app while the worker runs. Reopen the project to check progress. If delivery is unclear, check the history before sending again.
+
+Tap **View patch** to review a result. Approval records your decision and leaves the repository unchanged. On Windows, connect to the same project with a separate invitation and open the approved patch to **Continue on this PC**.
+
+### Connect a phone once
+
+Open **Chats → Harnessy Cloud → Scan QR code** and scan the worker invitation inside Harnessy. The phone exchanges it automatically and saves its own project key in secure storage. If camera access is unavailable, paste the code starting with **hi\_** into **Project invitation** and tap **Connect project**. Invitations expire after five minutes and work once. Keep them private.
 
 On the worker, from the active release directory, run the following for the pilot project. Use a new device name for each invitation.
 
 ```sh
 env/bin/python3 gateway.py invite phone-01 pilot https://harnessy.abdom.me
 ```
-
-Paste just the single-use code starting with **hi\_** into **Project invitation** within five minutes. Tap **Connect project**. The phone stores its own project key in secure storage. Never share the code in a chat.
-
-1. Verify the repository, choose the files and optionally choose an account if the worker offers several.
-2. Tap **Get latest commit**, describe your change, then **Run in Codex Cloud**. Check the file list and commit before you send.
-3. Once queued, the task continues on the worker. Reopen **Harnessy Cloud** or use **More actions → Refresh tasks**. If delivery is unclear, check the project history before you submit again.
-4. Open **View patch** and review the exact diff. Approval records a final decision. It does not publish a pull request or modify the repository. On Windows, connect the same VPS project with a separate invitation and open the approved patch to **Continue on this PC**.
 
 **Disconnect project** removes the key from the phone. To revoke it on the worker, run **env/bin/python3 gateway.py revoke phone-01** with the device name you used. Your desktop pairing is independent. Local chats, files and PC-hosted MCP tools still need a reachable desktop.
 
