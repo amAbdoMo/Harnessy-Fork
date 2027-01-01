@@ -52,7 +52,7 @@ export function ProjectCloudEntry() {
     <Pressable
       accessibilityRole="button"
       onPress={() => navigation.navigate("ProjectCloud")}
-      className="mx-3 my-1 min-h-12 flex-row items-center gap-3 rounded-2xl bg-subtle px-4 py-2 active:opacity-70"
+      className="mx-3 my-1 min-h-[48px] flex-row items-center gap-3 rounded-2xl bg-subtle px-4 py-2 active:opacity-70"
     >
       <SymbolView name="cloud" size={21} tintColorClassName="accent-primary-text" />
       <Text numberOfLines={1} className="flex-1 font-t3-medium">
@@ -80,7 +80,7 @@ function Choice({
       accessibilityState={{ checked, disabled }}
       disabled={disabled}
       onPress={onPress}
-      className="min-h-12 flex-row items-center gap-3 rounded-xl bg-subtle px-3 py-2 active:opacity-70"
+      className="min-h-[48px] flex-row items-center gap-3 rounded-xl bg-subtle px-3 py-2 active:opacity-70"
     >
       <SymbolView
         name={checked ? "checkmark.circle.fill" : "circle"}
@@ -526,14 +526,14 @@ export function ProjectCloudScreen() {
                   onChangeText={setDraft}
                   accessibilityLabel={gt("Cloud task")}
                   placeholder={gt("Describe the change…")}
-                  className="max-h-32 min-h-14 flex-1 border-0 bg-transparent px-2"
+                  className="max-h-32 min-h-[52px] flex-1 border-0 bg-transparent px-2"
                 />
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={gt("Send message")}
                   disabled={blocked || !paths.length || !draft.trim() || !accountReady}
                   onPress={submit}
-                  className="mb-1.5 size-11 items-center justify-center rounded-full bg-primary disabled:opacity-40"
+                  className="mt-1 size-[48px] items-center justify-center rounded-full bg-primary disabled:opacity-40"
                 >
                   <SymbolView
                     name="arrow.up"
@@ -549,7 +549,7 @@ export function ProjectCloudScreen() {
                   Keyboard.dismiss();
                   setOptions(true);
                 }}
-                className="min-h-11 flex-row items-center gap-2 px-2"
+                className="min-h-[48px] flex-row items-center gap-2 px-2"
               >
                 <SymbolView
                   name="slider.horizontal.3"
