@@ -43,6 +43,22 @@ it("pins named environments on start and thread IDs on resume", () => {
   ]);
   expect(() => codexCloudArguments("--help")).toThrow();
   expect(() => codexCloudArguments(undefined, "bad")).toThrow();
+  expect(codexCloudArguments("env_1", undefined, "gpt-6.3-astra", "high")).toEqual([
+    "exec",
+    "--cloud",
+    "--json",
+    "--ignore-user-config",
+    "--skip-git-repo-check",
+    "--model",
+    "gpt-6.3-astra",
+    "--effort",
+    "high",
+    "--env",
+    "env_1",
+    "-",
+  ]);
+  expect(() => codexCloudArguments("env_1", undefined, "--bad")).toThrow();
+  expect(() => codexCloudArguments("env_1", undefined, "gpt-6.3-astra", "bogus")).toThrow();
 });
 it("rejects incomplete, failed and mismatched Cloud turns", () => {
   const lines = [

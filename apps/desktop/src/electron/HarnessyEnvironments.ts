@@ -7,9 +7,71 @@ import * as NodePath from "node:path";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import * as Electron from "electron";
-import type { HarnessyCloudTurn, HarnessyRequest, HarnessyResult } from "@t3tools/contracts";
+import type {
+  HarnessyCloudModel,
+  HarnessyCloudTurn,
+  HarnessyRequest,
+  HarnessyResult,
+} from "@t3tools/contracts";
 
 const endpoint = "https://harnessy.abdom.me/harnessy-cloud/v1";
+const CLOUD_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]);
+const DEFAULT_CLOUD_MODELS: readonly HarnessyCloudModel[] = [
+  {
+    id: "gpt-6.3-astra",
+    name: "GPT-6.3-Astra",
+    efforts: ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"],
+    defaultEffort: "low",
+  },
+  {
+    id: "gpt-6.2-astra",
+    name: "GPT-6.2-Astra",
+    efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
+    defaultEffort: "low",
+  },
+  {
+    id: "gpt-6.2-sol",
+    name: "GPT-6.2-Sol",
+    efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
+    defaultEffort: "medium",
+  },
+  {
+    id: "gpt-6.1-terra",
+    name: "GPT-6.1 Terra",
+    efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
+    defaultEffort: "low",
+  },
+  {
+    id: "gpt-6.1-sol",
+    name: "GPT-6.1-Sol",
+    efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
+    defaultEffort: "medium",
+  },
+  {
+    id: "gpt-6-astra",
+    name: "GPT-6-Astra",
+    efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
+    defaultEffort: "low",
+  },
+  {
+    id: "gpt-6-sol",
+    name: "GPT-6-Sol",
+    efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
+    defaultEffort: "medium",
+  },
+  {
+    id: "gpt-6-luna",
+    name: "GPT-6-Luna",
+    efforts: ["low", "medium", "high", "xhigh", "max"],
+    defaultEffort: "medium",
+  },
+  {
+    id: "gpt-5.6-luna",
+    name: "GPT-5.6-Luna",
+    efforts: ["low", "medium", "high", "xhigh", "max"],
+    defaultEffort: "medium",
+  },
+];
 type Conversation = {
   id: string;
   title: string;
@@ -29,14 +91,24 @@ type Snapshot = {
   repository: string;
   files: string[];
   max_files: number;
+  models?: Array<{
+    id: string;
+    name: string;
+    efforts: string[];
+    default_effort?: string;
+  }>;
   accounts?: { name: string; available: boolean }[];
   can_publish: boolean;
   tasks: Array<
     Conversation & {
+      created?: number;
+      path?: string;
       revision: string;
       decision: string | null;
       publication: string | null;
       account: string | null;
+      model?: string | null;
+      effort?: string | null;
       pr_number: number | null;
       patch_sha256: string | null;
     }
@@ -87,10 +159,18 @@ async function post<T>(grant: string, body: Record<string, unknown>): Promise<T>
   return JSON.parse(Buffer.concat(chunks).toString("utf8")) as T;
 }
 
-export function codexCloudArguments(environment?: string, thread?: string) {
+export function codexCloudArguments(
+  environment?: string,
+  thread?: string,
+  model?: string,
+  effort?: string,
+) {
   if (thread && !uuid.test(thread)) throw notice("Unknown Cloud chat.");
   if (environment && !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(environment))
     throw notice("Enter the saved Codex environment ID.");
+  if (model && !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(model))
+    throw notice("Choose a valid Codex model.");
+  if (effort && !CLOUD_EFFORTS.has(effort)) throw notice("Choose a valid reasoning effort.");
   return [
     "exec",
     ...(thread ? ["resume"] : []),
@@ -98,6 +178,8 @@ export function codexCloudArguments(environment?: string, thread?: string) {
     "--json",
     "--ignore-user-config",
     "--skip-git-repo-check",
+    ...(model ? ["--model", model] : []),
+    ...(effort ? ["--effort", effort] : []),
     ...(thread ? [thread] : environment ? ["--env", environment] : []),
     "-",
   ];
@@ -172,8 +254,45 @@ function windowsEnv(home: string) {
   };
 }
 
+type RawModelListItem = {
+  id?: string;
+  model?: string;
+  displayName?: string;
+  name?: string;
+  hidden?: boolean;
+  defaultReasoningEffort?: string;
+  supportedReasoningEfforts?: Array<string | { reasoningEffort?: string }>;
+};
+
+function normalizeCodexModels(
+  items: readonly RawModelListItem[] | undefined,
+): HarnessyCloudModel[] {
+  const models: HarnessyCloudModel[] = [];
+  for (const item of items ?? []) {
+    if (item.hidden) continue;
+    const id = (item.id ?? item.model ?? "").trim();
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(id)) continue;
+    const efforts = (item.supportedReasoningEfforts ?? [])
+      .map((entry) => (typeof entry === "string" ? entry : (entry.reasoningEffort ?? "")))
+      .filter((effort) => CLOUD_EFFORTS.has(effort));
+    const defaultEffort =
+      item.defaultReasoningEffort && CLOUD_EFFORTS.has(item.defaultReasoningEffort)
+        ? item.defaultReasoningEffort
+        : undefined;
+    models.push({
+      id,
+      name: (item.displayName ?? item.name ?? id).trim() || id,
+      efforts,
+      ...(defaultEffort ? { defaultEffort } : {}),
+    });
+  }
+  return models.length ? models : [...DEFAULT_CLOUD_MODELS];
+}
+
 function checkCloudQuota(cli: string, home: string, cwd: string) {
-  return new Promise<ReturnType<typeof describeCloudQuota>>((resolve, reject) => {
+  return new Promise<
+    ReturnType<typeof describeCloudQuota> & { models: readonly HarnessyCloudModel[] }
+  >((resolve, reject) => {
     const child = NodeChildProcess.spawn(cli, ["app-server", "--stdio"], {
       cwd,
       env: windowsEnv(home),
@@ -184,18 +303,32 @@ function checkCloudQuota(cli: string, home: string, cwd: string) {
     let buffer = "",
       finished = false,
       initialized = false;
-    function finish(value?: ReturnType<typeof describeCloudQuota>, message = quotaUnknown) {
+    let quotaResult: ReturnType<typeof describeCloudQuota> | undefined;
+    let modelsResult: readonly HarnessyCloudModel[] | undefined;
+    function finish(
+      value?: ReturnType<typeof describeCloudQuota> & { models: readonly HarnessyCloudModel[] },
+      message = quotaUnknown,
+    ) {
       if (finished) return;
       finished = true;
       child.stdin.end();
       if (value) resolve(value);
       else reject(notice(message));
     }
+    function tryResolve() {
+      if (quotaResult && modelsResult) {
+        finish({ ...quotaResult, models: modelsResult });
+      }
+    }
     function send(method: string, params: object, id?: number) {
       child.stdin.write(JSON.stringify({ id, method, params }) + "\n");
     }
     child.once("error", () => finish());
-    child.once("close", () => finish());
+    child.once("close", () =>
+      quotaResult
+        ? finish({ ...quotaResult, models: modelsResult ?? DEFAULT_CLOUD_MODELS })
+        : finish(),
+    );
     child.stdin.on("error", () => finish());
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (part: string) => {
@@ -210,9 +343,19 @@ function checkCloudQuota(cli: string, home: string, cwd: string) {
           const msg = JSON.parse(line) as {
             id?: number;
             error?: { message?: string };
-            result?: QuotaResponse;
+            result?: QuotaResponse & {
+              data?: RawModelListItem[];
+              models?: RawModelListItem[];
+            };
           };
-          if (msg.id !== 1 && msg.id !== 2) continue;
+          if (msg.id !== 1 && msg.id !== 2 && msg.id !== 3) continue;
+          if (msg.id === 3) {
+            modelsResult = msg.error
+              ? DEFAULT_CLOUD_MODELS
+              : normalizeCodexModels(msg.result?.data ?? msg.result?.models);
+            tryResolve();
+            continue;
+          }
           if (msg.error)
             return finish(
               undefined,
@@ -224,8 +367,11 @@ function checkCloudQuota(cli: string, home: string, cwd: string) {
             initialized = true;
             send("initialized", {});
             send("account/rateLimits/read", {}, 2);
-          } else if (msg.id === 2 && initialized && msg.result)
-            return finish(describeCloudQuota(msg.result));
+            send("model/list", {}, 3);
+          } else if (msg.id === 2 && initialized && msg.result) {
+            quotaResult = describeCloudQuota(msg.result);
+            tryResolve();
+          }
         } catch {
           return finish();
         }
@@ -603,7 +749,15 @@ async function execute(
       .sort((x, y) => x.createdAt.localeCompare(y.createdAt));
     return { turns };
   }
-  if (action === "list") return { profiles: profiles.map(({ id, name }) => ({ id, name })) };
+  if (action === "list")
+    return {
+      profiles: profiles.map(({ id, name, grant }) => ({
+        id,
+        name,
+        kind: grant ? ("vps" as const) : ("codex" as const),
+        ...(grant ? { repository: name.replace(/^VPS · /, "") } : {}),
+      })),
+    };
   if (action === "save") {
     let name = input.name?.trim() ?? "";
     const credential = input.credential?.trim() ?? "";
@@ -629,7 +783,16 @@ async function execute(
         throw notice("This name is already saved. Forget the previous connection first.");
       rows.push(entry);
     });
-    return { profiles: [{ id, name }] };
+    return {
+      profiles: [
+        {
+          id,
+          name,
+          kind: profile === "vps" ? ("vps" as const) : ("codex" as const),
+          ...(profile === "vps" ? { repository: name.replace(/^VPS · /, "") } : {}),
+        },
+      ],
+    };
   }
   const selected = profiles.find((row) => row.id === profile);
   if (!selected) throw notice("Choose a saved environment.");
@@ -651,6 +814,8 @@ async function execute(
   if (!grant) {
     if (action === "sync")
       return {
+        models: [...DEFAULT_CLOUD_MODELS],
+        supportsOptions: true,
         tasks: selected.tasks.map(({ id, title, answer, status }) => ({
           id,
           title,
@@ -676,9 +841,9 @@ async function execute(
       throw notice("Install the Windows Codex CLI with npm and sign in first.");
     });
     const usage = await checkCloudQuota(cli, home, NodeOS.tmpdir());
-    if (action === "quota") return usage;
+    if (action === "quota") return { ...usage, supportsOptions: true };
     if (usage.blocked) return { ...usage, error: usage.quota + " Nothing sent." };
-    const args = codexCloudArguments(selected.environment, task);
+    const args = codexCloudArguments(selected.environment, task, input.model, input.effort);
     const cwd = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "harnessy-cli-"));
     const createdAt = DateTime.formatIso(DateTime.nowUnsafe());
     let turn: ReturnType<typeof readCloudTurn>;
@@ -745,6 +910,8 @@ async function execute(
       instruction: text,
       request: input.request,
       ...(input.account ? { account: input.account } : {}),
+      ...(input.model ? { model: input.model } : {}),
+      ...(input.effort ? { effort: input.effort } : {}),
     });
     return { notice: "Queued" };
   }
@@ -752,9 +919,18 @@ async function execute(
   if (selected.name !== "VPS · " + data.repository)
     throw notice("Repository changed. Reconnect the project.");
   if (action === "sync") {
+    const models = (data.models ?? []).map((m) => ({
+      id: m.id,
+      name: m.name,
+      efforts: m.efforts,
+      ...(m.default_effort ? { defaultEffort: m.default_effort } : {}),
+    }));
     return {
+      repository: data.repository,
       files: data.files,
       maxFiles: data.max_files,
+      models: models.length ? models : [...DEFAULT_CLOUD_MODELS],
+      supportsOptions: models.length > 0,
       accounts: (data.accounts ?? []).map((a) => ({
         name: a.name,
         available: a.available === true,
@@ -764,9 +940,13 @@ async function execute(
         id: t.id,
         title: t.title,
         status: t.status,
+        ...(typeof t.created === "number" ? { created: t.created } : {}),
+        ...(t.path ? { path: t.path } : {}),
         revision: t.revision,
         decision: t.decision ?? "",
         account: t.account ?? "",
+        ...(t.model ? { model: t.model } : {}),
+        ...(t.effort ? { effort: t.effort } : {}),
         publication: t.publication ?? "",
         pr_number: t.pr_number ?? 0,
         patch_sha256: t.patch_sha256 ?? "",

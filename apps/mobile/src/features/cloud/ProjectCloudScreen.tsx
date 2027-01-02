@@ -1,22 +1,45 @@
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { type StaticScreenProps, useIsFocused, useNavigation } from "@react-navigation/native";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Alert, AppState, Keyboard, Linking, Pressable, View } from "react-native";
+import { Alert, AppState, Keyboard, Linking, Platform, Pressable, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { useComposerTextRole } from "../settings/appearance/useScaledTextRole";
 
-import { ComposerEditor } from "../../components/ComposerEditor";
 import {
+  ComposerEditor,
+  type ComposerEditorHandle,
+  type ComposerEditorSelection,
+} from "../../components/ComposerEditor";
+import {
+  COMPOSER_BOTTOM_GUTTER,
   ComposerSurface,
-  useComposerChrome,
+  INLINE_EDITOR_MIN_WIDTH,
+  useCompactComposerEditor,
   useComposerBottomInset,
+  useComposerChrome,
   useComposerTextStyle,
 } from "../../components/ComposerSurface";
 import { ComposerActionButton, ComposerInlineControl } from "../../components/ComposerToolbar";
+import { ProviderIcon } from "../../components/ProviderIcon";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
+import {
+  ComposerDictationButton,
+  ComposerDictationError,
+  ComposerDictationLevelPill,
+  VoiceWaveform,
+} from "../voice-input/ComposerDictationControl";
+import { useVoiceInputController } from "../voice-input/useVoiceInputController";
+import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 import { invalidateCloudHistory, isRunning } from "./cloudHistory";
+import {
+  CloudModelPickerSheet,
+  DEFAULT_CLOUD_MODELS,
+  formatCloudEffortLabel,
+  shortCloudModelLabel,
+} from "./CloudModelPickerSheet";
 import { DestinationMenu } from "./DestinationMenu";
 import type { Site } from "./destinations";
 import { AppBar } from "../../components/ui/AppBar";
@@ -130,6 +153,8 @@ export function ProjectCloudScreen({
 export type CloudDraft = {
   text: string;
   account: string;
+  model?: string;
+  effort?: string;
   selection: string[] | undefined;
   repository: string;
 };
@@ -144,6 +169,7 @@ export function CloudConversation(props: {
   onSelect: (value: Site | "local" | "cloud") => void;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const [id, setId] = useState(props.taskId);
   const [routeTaskId, setRouteTaskId] = useState(props.taskId);
   const [sent, setSent] = useState("");
@@ -158,24 +184,89 @@ export function CloudConversation(props: {
   }
   const chrome = useComposerChrome();
   const bottomInset = useComposerBottomInset();
-  const textStyle = useComposerTextStyle(useComposerTextRole());
+  const bodyText = useComposerTextRole();
+  const textStyle = useComposerTextStyle(bodyText);
+  const firstLineHeight = Math.ceil(bodyText.lineHeight);
+  const editorRef = useRef<ComposerEditorHandle>(null);
+  const [isFocused, setIsFocused] = useState(false);
   const [code, setCode] = useState("");
   const [token, setToken] = useState("");
   const [project, setProject] = useState<CloudProject>();
   const [selection, setSelection] = useState(props.initialDraft?.selection);
   const paths = selection ?? (project ? initialSelection(project) : []);
   const [options, setOptions] = useState(false);
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [, requestCamera] = useCameraPermissions();
   const focused = useIsFocused();
   const [account, setAccount] = useState(props.initialDraft?.account ?? "");
+  const [model, setModel] = useState(props.initialDraft?.model ?? "");
+  const [effort, setEffort] = useState(props.initialDraft?.effort ?? "");
   const [draft, setDraft] = useState(props.initialDraft?.text ?? "");
-  const [height, setHeight] = useState(0);
+  const latestDraft = useRef(draft);
+  const changeDraft = (next: string) => {
+    latestDraft.current = next;
+    setDraft(next);
+  };
+  const [editorSelection, setEditorSelection] = useState<ComposerEditorSelection>({
+    start: draft.length,
+    end: draft.length,
+  });
   const [busy, setBusy] = useState(true);
   const [notice, setNotice] = useState("");
   const [uncertain, setUncertain] = useState(false);
   const lock = useRef(false);
   const uncertainNotice = gt("Delivery is uncertain. Check task history before sending again.");
+
+  const chat = !id && !uncertainSubmit && !options && !scanning;
+  const repo = project?.repository.split("/").at(-1);
+  const blocked = busy || uncertain;
+  const accountReady =
+    !account || project?.accounts?.some((a) => a.name === account && a.available);
+
+  const supportsOptions = Boolean(project?.models?.length);
+  const availableModels = supportsOptions ? project!.models! : DEFAULT_CLOUD_MODELS;
+  const selectedModelEntry = model
+    ? availableModels.find((entry) => entry.id === model)
+    : undefined;
+  const supportedEfforts = selectedModelEntry?.efforts ?? availableModels[0]?.efforts ?? [];
+  const effectiveEffort = effort && supportedEfforts.includes(effort) ? effort : "";
+  const modelLabel = shortCloudModelLabel(selectedModelEntry, gt);
+  const effortLabel = effectiveEffort ? formatCloudEffortLabel(effectiveEffort, gt) : "";
+
+  const compactEditor = useCompactComposerEditor(
+    bodyText,
+    draft,
+    Platform.OS === "ios" && isFocused,
+    { minHeight: 48 },
+  );
+
+  const voiceInput = useVoiceInputController({
+    ownerKey: "harnessy-cloud:draft",
+    label: repo ?? gt("Codex Cloud"),
+    readDraftMessage: () => latestDraft.current,
+    selection: editorSelection,
+    disabled: blocked || !project || !chat,
+    hidden: !focused || !project || !chat || modelPickerOpen,
+    onChangeDraftMessage: changeDraft,
+    onChangeSelection: setEditorSelection,
+  });
+  const voicePresentation = resolveVoiceComposerPresentation(voiceInput.state, messages);
+  const isRecordingDictation = voiceInput.state.phase === "recording";
+  const isSubmissionLocked = blocked || voiceInput.blocksSubmission;
+  const dictationCoversDraft =
+    !voiceInput.draftHadText &&
+    (isRecordingDictation ||
+      voiceInput.state.phase === "transcribing" ||
+      voiceInput.state.phase === "post-processing");
+  const dictationLevelFloats =
+    voiceInput.draftHadText && (isRecordingDictation || voiceInput.state.phase === "transcribing");
+
+  const canSendAfterDictation = Boolean(project && paths.length && !blocked && accountReady);
+  const canSend = canSendAfterDictation && draft.trim().length > 0 && !voiceInput.blocksSubmission;
+  const canTapSend = isRecordingDictation
+    ? canSendAfterDictation && !voiceInput.sendPending
+    : canSend;
 
   async function run(
     action: () => Promise<void>,
@@ -218,8 +309,10 @@ export function CloudConversation(props: {
   async function refresh(key: string) {
     const data = await syncProject(key);
     if (props.initialDraft && !project && props.initialDraft.repository !== data.repository) {
-      setDraft("");
+      changeDraft("");
       setAccount("");
+      setModel("");
+      setEffort("");
       setSelection(undefined);
       props.onLeave?.(undefined);
     }
@@ -297,8 +390,11 @@ export function CloudConversation(props: {
         setPatch(undefined);
         setSelection(undefined);
         setOptions(false);
-        setDraft("");
+        setModelPickerOpen(false);
+        changeDraft("");
         setAccount("");
+        setModel("");
+        setEffort("");
         setUncertain(false);
       },
     );
@@ -336,19 +432,39 @@ export function CloudConversation(props: {
         ],
       );
   }
+
   function submit() {
-    if (!project || !paths.length || !draft.trim() || blocked || !accountReady) return;
-    const prompt = draft.trim();
+    if (
+      !project ||
+      !paths.length ||
+      !latestDraft.current.trim() ||
+      isSubmissionLocked ||
+      !accountReady
+    )
+      return;
     Keyboard.dismiss();
+    const taskOptions =
+      supportsOptions && (model || effectiveEffort)
+        ? {
+            ...(model ? { model } : {}),
+            ...(effectiveEffort ? { effort: effectiveEffort } : {}),
+          }
+        : undefined;
+    let prompt = latestDraft.current.trim();
     void run(
       async () => {
-        const submitted = await queueTask(token, paths, prompt, account);
+        await editorRef.current?.flushPendingInput?.();
+        prompt = latestDraft.current.trim();
+        if (!prompt) return;
+        const submitted = taskOptions
+          ? await queueTask(token, paths, prompt, account, taskOptions)
+          : await queueTask(token, paths, prompt, account);
         props.onLeave?.(undefined);
         props.onTaskChange?.(submitted.id, project.repository);
         setUncertainSubmit(null);
         setId(submitted.id);
         setSent(prompt);
-        setDraft("");
+        changeDraft("");
         invalidateCloudHistory();
         await refresh(token).catch(() => setNotice(gt("Task queued. You can close the app.")));
       },
@@ -357,7 +473,7 @@ export function CloudConversation(props: {
         onUncertain: () => {
           props.onLeave?.(undefined);
           props.onTaskChange?.(undefined);
-          setDraft("");
+          changeDraft("");
           setSent(prompt);
           setUncertainSubmit(prompt);
           invalidateCloudHistory();
@@ -365,6 +481,31 @@ export function CloudConversation(props: {
       },
     );
   }
+
+  const [releasedDictationSend, setReleasedDictationSend] = useState<{
+    readonly token: symbol;
+  } | null>(null);
+  const consumedDictationSend = useRef<object | null>(null);
+  const sendAfterDictation = useEffectEvent(() => {
+    if (canSend) submit();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends from the render where voice dictation committed the transcript and released its lock
+  useEffect(() => {
+    if (
+      !releasedDictationSend ||
+      voiceInput.blocksSubmission ||
+      consumedDictationSend.current === releasedDictationSend
+    ) {
+      return;
+    }
+    consumedDictationSend.current = releasedDictationSend;
+    sendAfterDictation();
+  }, [releasedDictationSend, voiceInput.blocksSubmission]);
+  const handleDictationSend = () => {
+    if (!canSendAfterDictation) return;
+    voiceInput.queueSend(() => setReleasedDictationSend({ token: Symbol() }));
+  };
+
   function review(data: CloudPatch, decision: "approved" | "rejected") {
     const title = decision === "approved" ? gt("Approve patch") : gt("Reject patch");
     confirm(
@@ -381,9 +522,7 @@ export function CloudConversation(props: {
       },
     );
   }
-  const blocked = busy || uncertain;
-  const accountReady =
-    !account || project?.accounts?.some((a) => a.name === account && a.available);
+
   const task = project?.tasks.find((row) => row.id === id);
   const pending = task && isRunning(task.status);
   const updateHistory = useEffectEvent(async (isActive: () => boolean) => {
@@ -397,7 +536,15 @@ export function CloudConversation(props: {
       !uncertain &&
       data.repository === project?.repository
     ) {
-      setProject((previous) => previous && { ...previous, tasks: data.tasks });
+      setProject((previous) =>
+        previous
+          ? {
+              ...previous,
+              tasks: data.tasks,
+              ...(data.models ? { models: data.models } : {}),
+            }
+          : previous,
+      );
     }
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sync active gateway jobs only while their list is visible
@@ -417,10 +564,51 @@ export function CloudConversation(props: {
 
   const openOptions = () => {
     Keyboard.dismiss();
+    setModelPickerOpen(false);
     setOptions(true);
   };
-  const chat = !id && !uncertainSubmit && !options && !scanning;
-  const repo = project?.repository.split("/").at(-1);
+  const openModelPicker = () => {
+    Keyboard.dismiss();
+    setModelPickerOpen(true);
+  };
+
+  const modelControl = (
+    <View className={compactEditor.isExpanded ? "min-w-0 shrink" : "shrink-0"}>
+      <ComposerInlineControl
+        accessibilityLabel={[
+          gt("Model and reasoning settings"),
+          selectedModelEntry?.name ?? gt("Codex default"),
+          effortLabel,
+        ]
+          .filter(Boolean)
+          .join(", ")}
+        size={chrome.controlSize}
+        disabled={isSubmissionLocked}
+        emphasized
+        renderIcon={(size) => <ProviderIcon provider="codex" size={size} />}
+        label={modelLabel}
+        iconOnly={!compactEditor.isExpanded}
+        suffix={
+          effortLabel ? (
+            <Text
+              className={
+                chrome.usesLargeControls
+                  ? "text-sm text-foreground-muted"
+                  : "text-xs text-foreground-muted"
+              }
+              numberOfLines={1}
+            >
+              {effortLabel}
+            </Text>
+          ) : undefined
+        }
+        maxWidth="100%"
+        className="h-[48px] min-w-[48px]"
+        onPress={openModelPicker}
+      />
+    </View>
+  );
+
   return (
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
       <View className="flex-1">
@@ -638,19 +826,42 @@ export function CloudConversation(props: {
             <Button label={gt("Disconnect project")} onPress={disconnect} />
           ) : null}
         </ScreenScrollView>
-        <View className="px-3" style={{ paddingBottom: bottomInset }}>
+        <View
+          className="px-[12px]"
+          style={{ paddingTop: 6, paddingBottom: bottomInset + COMPOSER_BOTTOM_GUTTER }}
+        >
           {chat ? (
-            <>
-              <View className="flex-row items-center px-1">
+            <View className="relative w-full">
+              {dictationLevelFloats ? (
+                <View pointerEvents="none" className="absolute inset-x-0 bottom-full z-10 pb-2">
+                  <ComposerDictationLevelPill audioLevels={voiceInput.audioLevels} />
+                </View>
+              ) : null}
+              {voiceInput.state.phase === "error" ? (
+                <View
+                  pointerEvents={voiceInput.state.errorCode === "no-speech" ? "none" : undefined}
+                  className="absolute inset-x-0 bottom-full z-10 pb-2"
+                >
+                  <ComposerDictationError
+                    floating
+                    error={voiceInput.state.error}
+                    code={voiceInput.state.errorCode}
+                    onDismiss={voiceInput.cancel}
+                  />
+                </View>
+              ) : null}
+              <View className="flex-row flex-wrap items-center gap-x-1 px-2 pb-1">
                 <DestinationMenu
                   value="cloud"
                   servers={props.servers}
-                  disabled={busy}
+                  disabled={isSubmissionLocked}
                   onSelect={(value) => {
                     if (project)
                       props.onLeave?.({
                         text: draft,
                         account,
+                        model,
+                        effort: effectiveEffort,
                         selection,
                         repository: project.repository,
                       });
@@ -664,7 +875,7 @@ export function CloudConversation(props: {
                       label={!paths.length ? gt("Choose files") : account || gt("Automatic")}
                       tone={!paths.length || !accountReady ? "warning" : undefined}
                       onPress={openOptions}
-                      disabled={busy}
+                      disabled={isSubmissionLocked}
                       maxWidth="100%"
                       className="h-[48px] min-w-[48px]"
                     />
@@ -676,53 +887,140 @@ export function CloudConversation(props: {
                   animateLayout={false}
                   style={{
                     borderRadius: chrome.borderRadius,
+                    borderCurve: "circular",
                     overflow: "hidden",
                     paddingVertical: chrome.paddingVertical,
                   }}
                 >
-                  <View className="flex-row items-center">
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={gt("Choose files")}
-                      disabled={busy}
-                      onPress={openOptions}
-                      className="size-[48px] items-center justify-center rounded-full active:bg-subtle"
-                    >
-                      <SymbolView name="plus" size={22} tintColorClassName="accent-icon" />
-                    </Pressable>
-                    <View className="min-w-0 flex-1 justify-center min-h-[48px]">
-                      <ComposerEditor
-                        value={draft}
-                        onChangeText={setDraft}
-                        editable={!busy}
-                        placeholder={gt("Ask anything")}
-                        multiline
-                        style={{
-                          height: Math.max(
-                            48,
-                            Math.min(textStyle.lineHeight * 4 + 12, height + 12),
-                          ),
-                        }}
-                        textStyle={textStyle}
-                        contentInsetVertical={6}
-                        singleLineCentered={height <= textStyle.lineHeight * 1.5}
-                        onContentSizeChange={(size) => setHeight(size.height)}
-                        onSubmit={submit}
-                        submitTitle={gt("Send message")}
+                  <View onLayout={compactEditor.onRowLayout}>
+                    <View className="flex-row items-end">
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={gt("Choose files")}
+                        disabled={isSubmissionLocked}
+                        onPress={openOptions}
+                        className="size-[48px] shrink-0 items-center justify-center rounded-full active:bg-subtle disabled:opacity-50"
+                      >
+                        <SymbolView name="plus" size={22} tintColorClassName="accent-icon" />
+                      </Pressable>
+                      <Animated.View
+                        className="min-w-0 flex-1"
+                        onLayout={compactEditor.onEditorLayout}
+                        style={[
+                          {
+                            minWidth: compactEditor.isExpanded ? 0 : INLINE_EDITOR_MIN_WIDTH,
+                          },
+                          compactEditor.containerStyle,
+                          compactEditor.isExpanded ? { flex: 0, width: 0 } : undefined,
+                        ]}
                       />
+                      {/* TalkBack orders siblings by position; outside this row the editor reads after Send. */}
+                      <Animated.View
+                        accessible={dictationCoversDraft || undefined}
+                        accessibilityLabel={
+                          dictationCoversDraft
+                            ? (voicePresentation.statusLabel ?? gt("Ask anything"))
+                            : undefined
+                        }
+                        style={compactEditor.editorStyle}
+                      >
+                        <View
+                          collapsable={false}
+                          accessibilityElementsHidden={dictationCoversDraft}
+                          importantForAccessibility={
+                            dictationCoversDraft ? "no-hide-descendants" : "auto"
+                          }
+                          pointerEvents={dictationCoversDraft ? "none" : "auto"}
+                          style={{
+                            flex: 1,
+                            minHeight: 0,
+                            opacity: dictationCoversDraft ? 0 : 1,
+                          }}
+                        >
+                          <ComposerEditor
+                            ref={editorRef}
+                            value={draft}
+                            readOnly={isSubmissionLocked}
+                            editable={!isSubmissionLocked}
+                            selection={editorSelection}
+                            onSelectionChange={setEditorSelection}
+                            onChangeText={(text) => {
+                              if (isSubmissionLocked) return;
+                              changeDraft(text);
+                            }}
+                            placeholder={gt("Ask anything")}
+                            multiline
+                            onFocus={() => setIsFocused(true)}
+                            onBlur={() => setIsFocused(false)}
+                            onSubmit={submit}
+                            submitTitle={gt("Send message")}
+                            {...compactEditor.editorProps}
+                            textStyle={textStyle}
+                          />
+                        </View>
+                        {dictationCoversDraft ? (
+                          <View
+                            accessibilityElementsHidden
+                            importantForAccessibility="no-hide-descendants"
+                            pointerEvents="none"
+                            className="absolute inset-x-0 flex-row items-center"
+                            style={
+                              compactEditor.isExpanded
+                                ? {
+                                    top: compactEditor.editorProps.contentInsetVertical,
+                                    height: firstLineHeight,
+                                  }
+                                : { top: 0, bottom: 0 }
+                            }
+                          >
+                            <VoiceWaveform
+                              audioLevels={voiceInput.audioLevels}
+                              height={firstLineHeight}
+                            />
+                          </View>
+                        ) : null}
+                      </Animated.View>
+                      <View
+                        className="min-w-0 shrink flex-row items-center"
+                        style={
+                          compactEditor.isExpanded
+                            ? { flex: 1, justifyContent: "flex-end" }
+                            : undefined
+                        }
+                      >
+                        <Animated.View
+                          key={compactEditor.isExpanded ? "expanded" : "compact"}
+                          className="min-w-0 shrink flex-row items-center"
+                          entering={compactEditor.toolbarControlsEntering}
+                        >
+                          {modelControl}
+                        </Animated.View>
+                        <ComposerDictationButton
+                          size={chrome.controlSize}
+                          state={voiceInput.state}
+                          statusLabel={voicePresentation.statusLabel}
+                          isAvailable={voiceInput.isAvailable}
+                          disabled={isSubmissionLocked}
+                          onStart={voiceInput.start}
+                          onStop={voiceInput.stop}
+                          onCancel={voiceInput.cancel}
+                          className="size-[48px]"
+                        />
+                        <ComposerActionButton
+                          size={chrome.controlSize}
+                          icon="arrow.up"
+                          variant="primary"
+                          accessibilityLabel={gt("Send message")}
+                          disabled={!canTapSend}
+                          onPress={isRecordingDictation ? handleDictationSend : submit}
+                          className="size-[48px]"
+                        />
+                      </View>
                     </View>
-                    <ComposerActionButton
-                      size={chrome.controlSize}
-                      icon="arrow.up"
-                      accessibilityLabel={gt("Send message")}
-                      disabled={blocked || !paths.length || !draft.trim() || !accountReady}
-                      onPress={submit}
-                      className="size-[48px]"
-                    />
                   </View>
                 </ComposerSurface>
               ) : null}
-            </>
+            </View>
           ) : (id || uncertainSubmit) && !patch ? (
             <Button
               label={gt("New thread")}
@@ -739,6 +1037,22 @@ export function CloudConversation(props: {
           ) : null}
         </View>
       </View>
+      {project ? (
+        <CloudModelPickerSheet
+          open={modelPickerOpen}
+          models={availableModels}
+          supportsOptions={supportsOptions}
+          model={model}
+          effort={effectiveEffort}
+          accounts={project.accounts}
+          account={account}
+          busy={isSubmissionLocked}
+          onSelectModel={setModel}
+          onSelectEffort={setEffort}
+          onSelectAccount={setAccount}
+          onClose={() => setModelPickerOpen(false)}
+        />
+      ) : null}
     </KeyboardAvoidingView>
   );
 }
@@ -786,7 +1100,7 @@ function TaskRow({
       </Pressable>
       {expanded ? (
         <Text selectable textRole="caption" className="pb-2 text-foreground-muted">
-          {[row.account, row.path, row.revision.slice(0, 8), row.reason]
+          {[row.model, row.effort, row.account, row.path, row.revision.slice(0, 8), row.reason]
             .filter(Boolean)
             .join(" · ")}
         </Text>
@@ -800,20 +1114,13 @@ function TaskRow({
     </View>
   );
 }
+
 export function cloudStatus(row: CloudTask, gt: ReturnType<typeof useGT>) {
-  return row.decision === "approved"
-    ? gt("Approved")
-    : row.decision === "rejected"
-      ? gt("Rejected")
-      : row.status === "queued"
-        ? gt("Queued")
-        : isRunning(row.status)
-          ? gt("Working")
-          : row.status === "ready"
-            ? gt("Review changes")
-            : row.status === "uncertain"
-              ? gt("Delivery uncertain")
-              : row.status === "cancelled"
-                ? gt("Cancelled")
-                : gt("Failed");
+  if (row.decision) return gt("Patch {decision}", { decision: row.decision });
+  if (row.status === "ready") return gt("Patch ready for review");
+  if (row.status === "queued") return gt("Queued for Codex");
+  if (row.status === "fetching") return gt("Fetching repository");
+  if (row.status === "running") return gt("Codex is working");
+  if (row.status === "cancelled") return gt("Cancelled");
+  return gt("Failed");
 }

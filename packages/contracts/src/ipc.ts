@@ -32,10 +32,19 @@ export const HarnessyRequest = Schema.Struct({
   directory: Schema.optionalKey(Schema.String),
   reviewId: Schema.optionalKey(Schema.String),
   account: Schema.optionalKey(Schema.String),
+  model: Schema.optionalKey(Schema.String),
+  effort: Schema.optionalKey(Schema.String),
   request: Schema.optionalKey(Schema.String),
   revision: Schema.optionalKey(Schema.String),
 });
 export type HarnessyRequest = typeof HarnessyRequest.Type;
+export const HarnessyCloudModel = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  efforts: Schema.Array(Schema.String),
+  defaultEffort: Schema.optional(Schema.String),
+});
+export type HarnessyCloudModel = typeof HarnessyCloudModel.Type;
 export const HarnessyCloudTurn = Schema.Struct({
   synced: Schema.optionalKey(Schema.Boolean),
   id: Schema.String,
@@ -60,19 +69,32 @@ export const HarnessyResult = Schema.Struct({
   error: Schema.optionalKey(Schema.String),
   notice: Schema.optionalKey(Schema.String),
   profiles: Schema.optionalKey(
-    Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        name: Schema.String,
+        kind: Schema.optional(Schema.Literals(["codex", "vps"])),
+        repository: Schema.optional(Schema.String),
+      }),
+    ),
   ),
+  models: Schema.optionalKey(Schema.Array(HarnessyCloudModel)),
+  supportsOptions: Schema.optionalKey(Schema.Boolean),
   tasks: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
         id: Schema.String,
         title: Schema.String,
         status: Schema.String,
+        created: Schema.optional(Schema.Number),
+        path: Schema.optional(Schema.String),
         decision: Schema.optional(Schema.String),
         answer: Schema.optional(Schema.String),
         revision: Schema.optional(Schema.String),
         patch_sha256: Schema.optional(Schema.String),
         account: Schema.optional(Schema.String),
+        model: Schema.optional(Schema.String),
+        effort: Schema.optional(Schema.String),
         publication: Schema.optional(Schema.String),
         pr_number: Schema.optional(Schema.Number),
       }),

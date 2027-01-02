@@ -369,6 +369,7 @@ import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
 import { useCloudHistory } from "./chat/useCloudHistory";
+import { clearPendingVpsSelection, usePendingVpsSelection } from "./chat/useVpsCloudTasks";
 import { HarnessyEnvironment } from "./chat/HarnessyEnvironment";
 import type { ThreadToolOverrides } from "@t3tools/contracts";
 import { ComposerSurface } from "./chat/ComposerSurface";
@@ -3229,9 +3230,28 @@ export default function ChatView(props: ChatViewProps) {
   const [siteDraft, setSiteDraft] = useState<{ key: string; tools: ThreadToolOverrides } | null>(
     null,
   );
-  const [remoteChat, setRemoteChat] = useState<{ key: string; id: string; name: string } | null>(
-    null,
-  );
+  const [remoteChat, setRemoteChat] = useState<{
+    key: string;
+    id: string;
+    name: string;
+    taskId?: string;
+  } | null>(null);
+  const pendingVpsSelection = usePendingVpsSelection();
+  const [appliedVpsNonce, setAppliedVpsNonce] = useState(0);
+  if (pendingVpsSelection && cloudBridge && appliedVpsNonce !== pendingVpsSelection.nonce) {
+    setAppliedVpsNonce(pendingVpsSelection.nonce);
+    setRemoteChat({
+      key: routeThreadKey,
+      id: pendingVpsSelection.profile.id,
+      name: pendingVpsSelection.profile.name,
+      taskId: pendingVpsSelection.taskId,
+    });
+  }
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the sidebar VPS selection bus after ChatView consumes it
+  useEffect(() => {
+    if (!pendingVpsSelection || !cloudBridge) return;
+    clearPendingVpsSelection(pendingVpsSelection.nonce);
+  }, [pendingVpsSelection, cloudBridge]);
   const siteTools =
     isLocalDraftThread && siteDraft?.key === routeThreadKey
       ? siteDraft.tools
@@ -3951,6 +3971,8 @@ export default function ChatView(props: ChatViewProps) {
                       {pickerVisible && (
                         <HarnessyEnvironment
                           key={routeThreadKey}
+                          environmentId={environmentId}
+                          projectId={activeProject?.id}
                           footer={
                             showComposerContextStrip && !remoteProfile ? environmentSlot : null
                           }

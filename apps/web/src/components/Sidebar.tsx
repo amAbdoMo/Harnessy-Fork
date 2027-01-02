@@ -283,6 +283,7 @@ import {
   useDraftTerminalLabels,
   useSidebarDrafts,
 } from "./sidebar/SidebarDraftBlock";
+import { SidebarVpsCloudSection } from "./sidebar/SidebarVpsCloudSection";
 import {
   SidebarProjectFolderHeader,
   sidebarFolderRowId,
@@ -3691,6 +3692,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         routeDraftId={routeDraftIdForRows}
                         onNavigateToDraft={navigateToDraft}
                         onDraftContextMenu={handleDraftContextMenu}
+                      />,
+                      <SidebarVpsCloudSection
+                        key="vps-cloud-tasks"
+                        onSelectTask={() => {
+                          if (routeThreadRef || routeDraftComposer) return;
+                          const first = activeThreads[0] ?? pinnedThreads[0] ?? listedThreads[0];
+                          if (first) {
+                            navigateToThread(scopeThreadRef(first.environmentId, first.id));
+                          } else {
+                            handleNewThreadClick();
+                          }
+                        }}
                       />,
                     ];
                     for (const item of sidebarListItems) {

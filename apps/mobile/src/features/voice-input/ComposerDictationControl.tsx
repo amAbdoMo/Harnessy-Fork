@@ -168,6 +168,7 @@ function VoiceActionButton(props: {
   readonly loading?: boolean;
   readonly onPress: () => void;
   readonly onCancel?: (() => void) | undefined;
+  readonly className?: string;
 }) {
   const { scale } = useAndroidControlSizing();
   const gt = useGT();
@@ -183,6 +184,7 @@ function VoiceActionButton(props: {
       className={cn(
         "size-[44px] shrink-0 items-center justify-center",
         !props.disabled && "active:opacity-70",
+        props.className,
       )}
       accessibilityActions={
         props.onCancel ? [{ name: "cancel", label: gt("Cancel dictation") }] : undefined
@@ -288,6 +290,7 @@ export function ComposerDictationButton(props: {
   readonly onStart: () => void;
   readonly onStop: () => void;
   readonly onCancel: () => void;
+  readonly className?: string;
 }) {
   const gt = useGT();
   const navigation = useNavigation();
@@ -302,6 +305,7 @@ export function ComposerDictationButton(props: {
         accessibilityLabel={gt("Voice")}
         icon="gearshape"
         onPress={closeInspectorSheet ? () => closeInspectorSheet(openVoice) : openVoice}
+        className={props.className}
       />
     );
   }
@@ -336,6 +340,7 @@ export function ComposerDictationButton(props: {
               }
             : props.onStart
       }
+      className={props.className}
     />
   );
 }

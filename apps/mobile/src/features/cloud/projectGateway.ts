@@ -24,14 +24,23 @@ const task = Schema.Struct({
   decision: Schema.NullOr(Schema.String),
   patch_sha256: Schema.NullOr(digest),
   account: Schema.NullOr(Schema.String),
+  model: Schema.optional(Schema.NullOr(Schema.String)),
+  effort: Schema.optional(Schema.NullOr(Schema.String)),
   reason: Schema.NullOr(Schema.String),
   pr_number: Schema.NullOr(Schema.Number),
+});
+const cloudModel = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  efforts: Schema.Array(Schema.String),
+  default_effort: Schema.optional(Schema.String),
 });
 const project = Schema.Struct({
   repository: Schema.String,
   files: Schema.Array(Schema.String),
   max_files: Schema.Int,
   tasks: Schema.Array(task),
+  models: Schema.optional(Schema.Array(cloudModel)),
   accounts: Schema.optional(
     Schema.Array(
       Schema.Struct({
@@ -49,6 +58,7 @@ const preview = Schema.Struct({
 });
 export type CloudProject = typeof project.Type;
 export type CloudTask = typeof task.Type;
+export type CloudModel = typeof cloudModel.Type;
 export type CloudPatch = typeof preview.Type;
 export class GatewayError extends Schema.TaggedError<GatewayError>()("GatewayError", {
   message: Schema.String,
@@ -121,6 +131,7 @@ export async function queueTask(
   paths: readonly string[],
   instruction: string,
   account: string,
+  options?: { readonly model?: string; readonly effort?: string },
 ) {
   const text = instruction.trim();
   if (!text || text.includes("\0") || new TextEncoder().encode(text).length > 4096)
@@ -138,6 +149,8 @@ export async function queueTask(
       instruction: text,
       request: randomHex(16),
       ...(account ? { account } : {}),
+      ...(options?.model ? { model: options.model } : {}),
+      ...(options?.effort ? { effort: options.effort } : {}),
     },
     Schema.Struct({ id: taskId }),
   );

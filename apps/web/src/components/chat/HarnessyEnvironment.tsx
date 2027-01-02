@@ -1,35 +1,119 @@
 import { ComposerSurface } from "./ComposerSurface";
 import type {
+  EnvironmentId,
+  HarnessyCloudModel,
   HarnessyCloudTurn,
   HarnessyRequest,
   HarnessyResult,
+  ProjectId,
   ThreadToolOverrides,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import {
   ArrowUpIcon,
+  CheckIcon,
   ChevronDownIcon,
   CloudIcon,
   GlobeIcon,
   MonitorIcon,
   ServerIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { randomUUID } from "../../lib/utils";
+import { SpeechTextField, TextFieldSpeechControls } from "../../speech/useTextFieldSpeech";
+import { OpenAI } from "../Icons";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Input } from "../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Textarea } from "../ui/textarea";
 import { ComposerControl } from "./ComposerControl";
+import { invalidateVpsCloudTasks } from "./useVpsCloudTasks";
 
 type Bridge = (input: HarnessyRequest) => Promise<HarnessyResult>;
-type Profile = { id: string; name: string };
+type Profile = { id: string; name: string; taskId?: string };
 const shaLabel = "SHA-256";
 const dev = "dev_abdom_me";
 const live = "abdo_mohamed";
 const defaultProfile = { id: "default", name: "Codex Cloud" };
+const DEFAULT_CLOUD_MODELS: readonly HarnessyCloudModel[] = [
+  {
+    id: "gpt-6.3-astra",
+    name: "GPT-6.3-Astra",
+    efforts: ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"],
+    defaultEffort: "low",
+  },
+  {
+    id: "gpt-6.2-astra",
+    name: "GPT-6.2-Astra",
+    efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
+    defaultEffort: "low",
+  },
+  {
+    id: "gpt-6.2-sol",
+    name: "GPT-6.2-Sol",
+    efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
+    defaultEffort: "medium",
+  },
+  {
+    id: "gpt-6.1-terra",
+    name: "GPT-6.1 Terra",
+    efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
+    defaultEffort: "low",
+  },
+  {
+    id: "gpt-6.1-sol",
+    name: "GPT-6.1-Sol",
+    efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
+    defaultEffort: "medium",
+  },
+  {
+    id: "gpt-6-astra",
+    name: "GPT-6-Astra",
+    efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
+    defaultEffort: "low",
+  },
+  {
+    id: "gpt-6-sol",
+    name: "GPT-6-Sol",
+    efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
+    defaultEffort: "medium",
+  },
+  {
+    id: "gpt-6-luna",
+    name: "GPT-6-Luna",
+    efforts: ["low", "medium", "high", "xhigh", "max"],
+    defaultEffort: "medium",
+  },
+  {
+    id: "gpt-5.6-luna",
+    name: "GPT-5.6-Luna",
+    efforts: ["low", "medium", "high", "xhigh", "max"],
+    defaultEffort: "medium",
+  },
+];
+
+function formatCloudEffortLabel(effort: string, gt: ReturnType<typeof useGT>): string {
+  switch (effort) {
+    case "low":
+      return gt("Low");
+    case "medium":
+      return gt("Medium");
+    case "high":
+      return gt("High");
+    case "xhigh":
+      return gt("Extra High");
+    case "max":
+      return gt("Max");
+    case "ultra":
+      return gt("Ultra");
+    case "persistent":
+      return gt("Persistent");
+    default:
+      return effort;
+  }
+}
 
 function siteTools(tools: ThreadToolOverrides | undefined, site: string) {
   const servers = { ...tools?.mcpServers };
@@ -44,6 +128,8 @@ function siteTools(tools: ThreadToolOverrides | undefined, site: string) {
 }
 
 interface Props {
+  environmentId?: EnvironmentId | null | undefined;
+  projectId?: ProjectId | null | undefined;
   footer?: HTMLDivElement | null;
   thread?:
     | {
@@ -69,6 +155,8 @@ interface Props {
 }
 
 export function HarnessyEnvironment({
+  environmentId,
+  projectId,
   footer,
   bridge,
   thread,
@@ -274,6 +362,8 @@ export function HarnessyEnvironment({
         {remote && bridge && (
           <CloudComposer
             key={remote.id}
+            environmentId={environmentId}
+            projectId={projectId}
             profile={remote}
             thread={thread}
             onSending={setSending}
@@ -293,6 +383,8 @@ export function HarnessyEnvironment({
 }
 
 function CloudComposer({
+  environmentId,
+  projectId,
   profile,
   thread,
   onSending,
@@ -303,7 +395,17 @@ function CloudComposer({
   readDraft,
   localRoots,
   handoff,
-}: Pick<Props, "select" | "readDraft" | "handoff" | "localRoots" | "thread" | "disabled"> & {
+}: Pick<
+  Props,
+  | "environmentId"
+  | "projectId"
+  | "select"
+  | "readDraft"
+  | "handoff"
+  | "localRoots"
+  | "thread"
+  | "disabled"
+> & {
   onSending: (sending: boolean) => void;
   onHistoryError: (message: string) => void;
   profile: Profile;
@@ -318,7 +420,12 @@ function CloudComposer({
   const [busy, setBusy] = useState(!adding);
   const [forget, setForget] = useState(false);
   const [text, setText] = useState("");
-  const [selection, setTask] = useState<string | null>(null);
+  const [selection, setTask] = useState<string | null>(profile.taskId ?? null);
+  const [routeTaskId, setRouteTaskId] = useState<string | undefined>(profile.taskId);
+  if (routeTaskId !== profile.taskId) {
+    setRouteTaskId(profile.taskId);
+    if (profile.taskId !== undefined) setTask(profile.taskId);
+  }
   const linked = thread?.turns.findLast((turn) => turn.profile === profile.id);
   const task = selection ?? linked?.task ?? "";
   const [limits, setLimits] = useState<HarnessyResult & { checked?: number }>({});
@@ -328,13 +435,24 @@ function CloudComposer({
   const [revision, setRevision] = useState("");
   const [paths, setPaths] = useState<string[]>([]);
   const [account, setAccount] = useState("");
+  const [model, setModel] = useState("");
+  const [effort, setEffort] = useState("");
   const [local, setLocal] = useState<HarnessyResult | null>(null);
   const [preview, setPreview] = useState<HarnessyResult>({});
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const lastRequest = useRef({ payload: "", request: "" });
   const current = data.tasks?.find((row) => row.id === task);
   const vps = data.files !== undefined;
   const direct = !!data.tasks && !vps;
   const checking = direct && limits.checked !== refreshCount;
+  const availableModels =
+    (limits.models?.length ? limits.models : data.models?.length ? data.models : undefined) ??
+    DEFAULT_CLOUD_MODELS;
+  const canSelectModel = !vps || data.supportsOptions !== false;
+  const selectedModelMeta =
+    availableModels.find((entry) => entry.id === model) ?? availableModels[0];
+  const supportedEfforts = selectedModelMeta?.efforts ?? ["low", "medium", "high", "xhigh"];
+  const effectiveEffort = effort && supportedEfforts.includes(effort) ? effort : "";
   const inTimeline =
     !!current &&
     thread?.turns.some((turn) => turn.task === current.id && turn.profile === profile.id);
@@ -345,9 +463,11 @@ function CloudComposer({
     let active = true;
     void bridge({ action: "sync", profile: profile.id })
       .then((result) => {
-        if (active) {
-          setData(result);
-          setNotice(result.error ?? "");
+        if (!active) return;
+        setData(result);
+        setNotice(result.error ?? "");
+        if (result.files && result.files.length <= Math.min(2, result.maxFiles ?? 2)) {
+          setPaths((currentPaths) => (currentPaths.length > 0 ? currentPaths : [...result.files!]));
         }
       })
       .catch(() => {
@@ -392,10 +512,17 @@ function CloudComposer({
     let completed = false;
     setBusy(true);
     setNotice("");
-    const payload = JSON.stringify([text, revision, paths, account]);
+    const payload = JSON.stringify([text, revision, paths, account, model, effectiveEffort]);
     if (action === "send" && vps && lastRequest.current.payload !== payload)
       lastRequest.current = { payload, request: randomUUID().replaceAll("-", "") };
     try {
+      const sendOptions =
+        (!vps || data.supportsOptions) && (model || effectiveEffort)
+          ? {
+              ...(model ? { model } : {}),
+              ...(effectiveEffort ? { effort: effectiveEffort } : {}),
+            }
+          : {};
       const result = await bridge({
         action,
         profile: profile.id,
@@ -403,6 +530,7 @@ function CloudComposer({
         ...(action === "send"
           ? {
               text,
+              ...sendOptions,
               ...(session ? { threadKey: session.key } : {}),
               ...(vps ? { paths, revision, account, request: lastRequest.current.request } : {}),
             }
@@ -430,10 +558,12 @@ function CloudComposer({
         return;
       }
       if (action === "save") {
+        invalidateVpsCloudTasks();
         select(result.profiles?.[0] ?? null);
         return;
       }
       if (action === "forget") {
+        invalidateVpsCloudTasks();
         thread?.refresh();
         select(null);
         return;
@@ -449,12 +579,17 @@ function CloudComposer({
       if (action === "sync") {
         refreshQuota((n) => n + 1);
         thread?.refresh();
+        if (vps) invalidateVpsCloudTasks();
       }
       if (action === "send") {
         completed = true;
         setText("");
         lastRequest.current = { payload: "", request: "" };
         setTask(vps ? "" : (result.notice ?? ""));
+        if (vps) invalidateVpsCloudTasks();
+      }
+      if (vps && (action === "review" || action === "publish")) {
+        invalidateVpsCloudTasks();
       }
       if (session) {
         if (!(await session.finish(result.turns?.[0])))
@@ -672,6 +807,8 @@ function CloudComposer({
                 <p className="wrap-anywhere">
                   {[
                     current.status,
+                    current.model,
+                    current.effort,
                     current.account,
                     current.revision,
                     current.decision,
@@ -853,38 +990,148 @@ function CloudComposer({
                   )}
                 </>
               )}
-              <div className="text-sm">
-                <Textarea
-                  unstyled={!vps}
-                  rows={2}
-                  onKeyDown={(e) => {
-                    if (!vps && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      if (!e.repeat && !cannotSend) void act("send");
-                    }
-                  }}
-                  disabled={busy}
-                  aria-label={gt("Cloud message")}
-                  value={text}
-                  placeholder={current ? gt("Continue this Cloud chat…") : gt("Describe the task…")}
-                  onChange={(e) => setText(e.target.value)}
-                />
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  disabled={busy || !!text}
-                  onClick={() => setText(readDraft())}
-                >
-                  {gt("Copy local draft text")}
-                </Button>
-                <Button size="xs" disabled={cannotSend} onClick={() => void act("send")}>
-                  {!vps && <ArrowUpIcon />}
-                  {vps ? gt("Queue on VPS") : gt("Send to Codex Cloud")}
-                </Button>
-              </div>
+              {(() => {
+                const modelPickerLabel = [
+                  model
+                    ? (availableModels.find((entry) => entry.id === model)?.name ?? model)
+                    : gt("Codex default"),
+                  effectiveEffort ? formatCloudEffortLabel(effectiveEffort, gt) : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
+                const modelPicker = canSelectModel ? (
+                  <Menu>
+                    <MenuTrigger
+                      disabled={busy}
+                      aria-label={gt("Cloud model and reasoning")}
+                      render={<ComposerControl size="xs" className="max-w-60" />}
+                    >
+                      <OpenAI className="size-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{modelPickerLabel}</span>
+                      <ChevronDownIcon />
+                    </MenuTrigger>
+                    <MenuPopup align="start" side="top" width="content">
+                      <MenuItem
+                        onClick={() => {
+                          setModel("");
+                          setEffort("");
+                        }}
+                      >
+                        <OpenAI className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span className="flex-1">{gt("Codex default")}</span>
+                        {!model && <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" />}
+                      </MenuItem>
+                      {availableModels.map((entry) => (
+                        <MenuItem
+                          key={entry.id}
+                          onClick={() => {
+                            setModel(entry.id);
+                            if (effort && !entry.efforts.includes(effort)) setEffort("");
+                          }}
+                        >
+                          <OpenAI className="size-3.5 shrink-0" aria-hidden="true" />
+                          <span className="flex-1">{entry.name}</span>
+                          {model === entry.id && (
+                            <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" />
+                          )}
+                        </MenuItem>
+                      ))}
+                      {supportedEfforts.length > 0 && (
+                        <>
+                          <MenuSeparator />
+                          <MenuItem onClick={() => setEffort("")}>
+                            <span className="flex-1">{gt("Default effort")}</span>
+                            {!effectiveEffort && (
+                              <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" />
+                            )}
+                          </MenuItem>
+                          {supportedEfforts.map((level) => (
+                            <MenuItem key={level} onClick={() => setEffort(level)}>
+                              <span className="flex-1">{formatCloudEffortLabel(level, gt)}</span>
+                              {effectiveEffort === level && (
+                                <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" />
+                              )}
+                            </MenuItem>
+                          ))}
+                        </>
+                      )}
+                    </MenuPopup>
+                  </Menu>
+                ) : null;
+                const renderComposer = (speechControls?: ReactNode, freezesEditor = false) => (
+                  <>
+                    <div className="text-sm">
+                      <Textarea
+                        ref={textareaRef}
+                        unstyled
+                        rows={2}
+                        onKeyDown={(e) => {
+                          if (
+                            !vps &&
+                            e.key === "Enter" &&
+                            !e.shiftKey &&
+                            !e.nativeEvent.isComposing
+                          ) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (!e.repeat && !cannotSend && !freezesEditor) void act("send");
+                          }
+                        }}
+                        disabled={busy || freezesEditor}
+                        aria-label={gt("Cloud message")}
+                        value={text}
+                        placeholder={current ? gt("Continue this Cloud chat…") : gt("Ask anything")}
+                        onChange={(e) => setText(e.target.value)}
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        {modelPicker}
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          disabled={busy || !!text}
+                          onClick={() => setText(readDraft())}
+                        >
+                          {gt("Copy local draft text")}
+                        </Button>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        {speechControls}
+                        <Button
+                          size="xs"
+                          disabled={cannotSend || freezesEditor}
+                          onClick={() => void act("send")}
+                        >
+                          {!vps && <ArrowUpIcon />}
+                          {vps ? gt("Queue on VPS") : gt("Send to Codex Cloud")}
+                        </Button>
+                      </div>
+                    </div>
+                  </>
+                );
+                if (environmentId) {
+                  return (
+                    <SpeechTextField
+                      environmentId={environmentId}
+                      projectId={projectId}
+                      ownerKey={`harnessy-cloud:${profile.id}`}
+                      text={text}
+                      textareaRef={textareaRef}
+                      onTextChange={setText}
+                      disabled={busy || disabled}
+                    >
+                      {(speech) =>
+                        renderComposer(
+                          <TextFieldSpeechControls speech={speech} disabled={busy || disabled} />,
+                          speech.freezesEditor,
+                        )
+                      }
+                    </SpeechTextField>
+                  );
+                }
+                return renderComposer();
+              })()}
             </>
           )}
         </>

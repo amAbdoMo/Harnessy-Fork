@@ -193,3 +193,42 @@ it("blocks Cloud when depleted, refreshes without submitting and stops Enter aft
   await expect.element(submit).toBeDisabled();
   expect(bridge.mock.calls.filter(([input]) => input.action === "send")).toHaveLength(1);
 });
+
+it("lets the user pick a Codex Cloud model and reasoning effort before sending", async () => {
+  const bridge = vi.fn(async (input: HarnessyRequest): Promise<HarnessyResult> => {
+    if (input.action === "quota") {
+      return {
+        quota: "5h available",
+        models: [
+          {
+            id: "gpt-6.3-astra",
+            name: "GPT-6.3-Astra",
+            efforts: ["low", "medium", "high"],
+            defaultEffort: "low",
+          },
+        ],
+      };
+    }
+    if (input.action === "send") return { notice: "one" };
+    return { tasks: [] };
+  });
+  await using screen = await render(<Fixture bridge={bridge} />);
+  await choose(/^Codex Cloud$/);
+  await screen.getByRole("button", { name: "Cloud model and reasoning" }).click();
+  await page.getByRole("menuitem", { name: "GPT-6.3-Astra" }).click();
+  await screen.getByRole("button", { name: "Cloud model and reasoning" }).click();
+  await page.getByRole("menuitem", { name: "High" }).click();
+  await screen.getByRole("textbox", { name: "Cloud message" }).fill("Use high effort");
+  await screen.getByRole("button", { name: "Send to Codex Cloud" }).click();
+  expect(bridge.mock.calls.filter(([input]) => input.action === "send")).toEqual([
+    [
+      {
+        action: "send",
+        profile: "default",
+        text: "Use high effort",
+        model: "gpt-6.3-astra",
+        effort: "high",
+      },
+    ],
+  ]);
+});
