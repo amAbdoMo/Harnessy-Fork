@@ -4830,7 +4830,6 @@
   "6c43021ec1cd0d05": "\"{title}\" is on another machine. Switch back to {owner} or remove it from the draft.",
   "fe11b21043f9c8ce": "Could not queue task",
   "dfbeddbcc2922297": "The task could not be saved to the outbox.",
-  "139d4fb8f716cad2": "Choose environment",
   "a87c89c0fa9c11b1": "Wait for the project clone to finish.",
   "de06416f37a154f7": "Starting the thread…",
   "885ac12ea424bf58": "Choose a base branch before creating a worktree.",

@@ -1,6 +1,6 @@
 import { DestinationMenu } from "../cloud/DestinationMenu";
 import { CloudConversation, type CloudDraft } from "../cloud/ProjectCloudScreen";
-import { siteOverrides, type Site } from "../cloud/destinations";
+import { isSite, resolveDestination, siteOverrides, type Destination } from "../cloud/destinations";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
@@ -174,7 +174,11 @@ export function NewTaskDraftScreen(props: {
   const gt = useGT();
   const m = useMessages();
   const [cloudDraft, setCloudDraft] = useState<CloudDraft>();
-  const [target, setTarget] = useState<{ key: string | null; value: Site | "cloud" | "local" }>();
+  const [target, setTarget] = useState<{
+    key: string | null;
+    projectKey: string | null;
+    value: Destination;
+  }>();
   const [creationMetadata] = useState(makeTurnCommandMetadata);
   const projects = useProjects();
   const flow = useNewTaskFlow();
@@ -184,11 +188,19 @@ export function NewTaskDraftScreen(props: {
   const currentRoute = useRoute();
   const flowKey = newTaskFlowKey(currentRoute);
   const { getShare, isLoading: isIncomingShareInboxLoading } = useIncomingShare();
-  const destination = target?.key === flow.draftKey ? target.value : "local";
-  const selectDestination = (value: Site | "cloud" | "local") =>
-    setTarget({ key: flow.draftKey, value });
-  const site = destination === "local" || destination === "cloud" ? null : destination;
   const { projectScopes, selectedProject, selectedProjectKey, setProject } = flow;
+  const destinationScopeKey = selectedProject
+    ? scopedProjectKey(selectedProject.environmentId, selectedProject.id)
+    : null;
+  const destination = resolveDestination(
+    target,
+    flow.draftKey,
+    destinationScopeKey,
+    flow.siteServers,
+  );
+  const selectDestination = (value: Destination) =>
+    setTarget({ key: flow.draftKey, projectKey: destinationScopeKey, value });
+  const site = isSite(destination) ? destination : null;
   // selectedProject falls back to the environment's first project; remember only a chosen one.
   useRememberThreadProject(
     selectedProject &&
@@ -718,11 +730,11 @@ export function NewTaskDraftScreen(props: {
     const pending = flow.buildPendingTaskMessage(creationMetadata, {
       currentCheckoutBranch: queuesInsteadOfStarting ? null : flow.currentCheckoutBranchName,
     });
-    if (!pending || destination === "cloud" || (site && !flow.siteServers[site]?.enabled))
-      return null;
+    if (!pending || destination === "cloud") return null;
+    const toolOverrides = siteOverrides(site, flow.siteServers);
     const message =
-      site && pending.creation
-        ? { ...pending, creation: { ...pending.creation, toolOverrides: siteOverrides(site) } }
+      toolOverrides && pending.creation
+        ? { ...pending, creation: { ...pending.creation, toolOverrides } }
         : pending;
     // Persist locally before clearing or leaving the draft; server setup runs on the thread.
     flow.setSubmitting(true);
@@ -762,18 +774,16 @@ export function NewTaskDraftScreen(props: {
   if (!selectedProject) return null;
 
   const setupBlockReason =
-    site && !flow.siteServers[site]?.enabled
-      ? gt("Choose environment")
-      : isIncomingShareReady && !isImportingShare
-        ? cloneBlocksStart
-          ? gt("Wait for the project clone to finish.")
-          : flow.submitting
-            ? gt("Starting the thread…")
-            : flow.workspaceMode === "worktree" &&
-                (!flow.isGitRepoKnown || (flow.isGitRepo && !flow.selectedBranchName))
-              ? gt("Choose a base branch before creating a worktree.")
-              : null
-        : gt("Wait for shared content to finish importing.");
+    isIncomingShareReady && !isImportingShare
+      ? cloneBlocksStart
+        ? gt("Wait for the project clone to finish.")
+        : flow.submitting
+          ? gt("Starting the thread…")
+          : flow.workspaceMode === "worktree" &&
+              (!flow.isGitRepoKnown || (flow.isGitRepo && !flow.selectedBranchName))
+            ? gt("Choose a base branch before creating a worktree.")
+            : null
+      : gt("Wait for shared content to finish importing.");
   const chooseProject = () => {
     if (isComposerInteractionLocked) {
       return;

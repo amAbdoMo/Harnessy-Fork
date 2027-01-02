@@ -75,6 +75,9 @@ const reactTests = [
   "src/features/devices/device-stream.browser.test.ts",
   "src/features/keyboard/keyboardControllerState.test.tsx",
   "src/features/voice-input/useVoiceInputController.test.tsx",
+  "src/features/cloud/CloudChatRow.test.tsx",
+  "src/features/cloud/ProjectCloudScreen.test.tsx",
+  "src/features/layout/WorkspaceEmptyDetail.test.tsx",
 ];
 
 const sourceRoot = `${normalizePath(NodeURL.fileURLToPath(new URL("./src", import.meta.url)))}/`;

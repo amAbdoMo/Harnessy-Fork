@@ -1,41 +1,87 @@
 import { RelativeTime } from "../../components/RelativeTime";
 import { useNavigation } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppState, Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { cloudStatus, isRunning } from "./ProjectCloudScreen";
-import { savedProject, syncProject, type CloudProject } from "./projectGateway";
-import type { CloudItem } from "./cloudHistory";
+import { cloudStatus } from "./ProjectCloudScreen";
+import { isGatewayError, savedProject, syncProject, type CloudProject } from "./projectGateway";
+import { isRunning, subscribeCloudHistoryInvalidation, type CloudItem } from "./cloudHistory";
 
 export function useCloudHistory(visible: boolean) {
   const [project, setProject] = useState<CloudProject | null>(null);
+  const lastGoodRef = useRef<CloudProject | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sync the saved VPS grant while Chats is visible, including when the paired computer is offline
   useEffect(() => {
     if (!visible) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let loading = false;
-    async function refresh() {
-      if (loading || !active || AppState.currentState !== "active") return;
-      clearTimeout(timer);
-      loading = true;
-      const data = await savedProject()
-        .then((token) => (token ? syncProject(token) : null))
-        .catch(() => null);
-      loading = false;
-      if (!active) return;
-      setProject(data);
-      if (data?.tasks.some((row) => isRunning(row.status))) timer = setTimeout(refresh, 10000);
+    let pendingRefresh = false;
+
+    const scheduleIfRunning = (current: CloudProject | null) => {
+      if (current?.tasks.some((row) => isRunning(row.status))) {
+        timer = setTimeout(() => {
+          void refresh();
+        }, 10000);
+      }
+    };
+
+    async function runRefresh() {
+      try {
+        const token = await savedProject();
+        if (!active) return;
+        if (!token) {
+          lastGoodRef.current = null;
+          setProject(null);
+          return;
+        }
+        const data = await syncProject(token);
+        if (!active) return;
+        lastGoodRef.current = data;
+        setProject(data);
+        scheduleIfRunning(data);
+      } catch (error) {
+        if (!active) return;
+        if (isGatewayError(error) && error.message === "auth") {
+          lastGoodRef.current = null;
+          setProject(null);
+        } else {
+          scheduleIfRunning(lastGoodRef.current);
+        }
+      }
     }
+
+    async function refresh() {
+      if (!active || AppState.currentState !== "active") return;
+      if (loading) {
+        pendingRefresh = true;
+        return;
+      }
+      clearTimeout(timer);
+      timer = undefined;
+      loading = true;
+      await runRefresh().finally(() => {
+        loading = false;
+        if (active && pendingRefresh) {
+          pendingRefresh = false;
+          void refresh();
+        }
+      });
+    }
+
     void refresh();
+    const unsubscribe = subscribeCloudHistoryInvalidation(() => {
+      void refresh();
+    });
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "active") void refresh();
     });
     return () => {
       active = false;
       clearTimeout(timer);
+      unsubscribe();
       sub.remove();
     };
   }, [visible]);

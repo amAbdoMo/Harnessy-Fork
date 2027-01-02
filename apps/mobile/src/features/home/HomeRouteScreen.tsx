@@ -167,11 +167,14 @@ export function HomeRouteScreen() {
     setSelection(effectiveSelection);
   }
 
+  const openCloud = () => navigation.navigate("ProjectCloud", {});
+
   if (layout.usesSplitView && !nativePrimaryColumn) {
     return (
       <WorkspaceListEmptyDetail
         hasConnections={catalogState.hasConnections}
         onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
+        onOpenCloud={openCloud}
         onStartNewTask={startNewTask}
       />
     );
@@ -213,6 +216,7 @@ export function HomeRouteScreen() {
           catalogState={catalogState}
           environments={environments}
           onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
+          onOpenCloud={openCloud}
           onArchiveThread={archiveThread}
           onDeleteThread={confirmDeleteThread}
           onSettleThread={settleThread}

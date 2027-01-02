@@ -1,5 +1,5 @@
 import { CloudChatRow, useCloudHistory } from "../cloud/CloudChatRow";
-import { mergeCloudHistory, type ChatItem } from "../cloud/cloudHistory";
+import { chatItemsAreEqual, mergeCloudHistory, type ChatItem } from "../cloud/cloudHistory";
 import { useGT, useMessages } from "gt-react-native";
 
 import { useContentTopInset } from "../../components/ui/useBarInset";
@@ -50,6 +50,7 @@ import {
   ANDROID_READING_MAX_WIDTH,
   deriveCenteredContentHorizontalPadding,
 } from "../../lib/layout";
+import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { FloatingActionButton } from "../../components/ui/FloatingActionButton";
 import type { WorkspaceEnvironment, WorkspaceState } from "../../state/workspaceModel";
@@ -90,7 +91,6 @@ import { useThreadRowProviderInstanceResolver } from "../threads/thread-provider
 import { useOpenThreadPullRequests } from "../threads/use-open-thread-pull-requests";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
 import {
-  threadListV2ListItemsAreEqual,
   THREAD_LIST_V2_SETTLED_INITIAL_COUNT,
   THREAD_LIST_V2_SETTLED_PAGE_COUNT,
 } from "../threads/threadListV2";
@@ -142,6 +142,7 @@ interface HomeScreenProps {
   readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
   readonly onProjectChange: (projectKey: string | null) => void;
   readonly onAddConnection: () => void;
+  readonly onOpenCloud?: () => void;
   readonly onOpenSettings: () => void;
   readonly onStartNewTask: () => void;
   readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
@@ -736,13 +737,23 @@ export function HomeScreen(props: HomeScreenProps) {
                 onAction={emptyState.showsAddEnvironment ? props.onAddConnection : undefined}
                 action={
                   Platform.OS === "android" && emptyState.showsAddEnvironment ? (
-                    <FloatingActionButton
-                      label={gt("Add environment")}
-                      icon="plus"
-                      variant="extended"
-                      tone="primary"
-                      onPress={props.onAddConnection}
-                    />
+                    <View className="items-center gap-3">
+                      <FloatingActionButton
+                        label={gt("Add environment")}
+                        icon="plus"
+                        variant="extended"
+                        tone="primary"
+                        onPress={props.onAddConnection}
+                      />
+                      {props.onOpenCloud ? (
+                        <Button
+                          label={gt("Codex Cloud")}
+                          icon="cloud"
+                          tone="secondary"
+                          onPress={props.onOpenCloud}
+                        />
+                      ) : null}
+                    </View>
                   ) : undefined
                 }
                 variant="plain"
@@ -873,11 +884,7 @@ export function HomeScreen(props: HomeScreenProps) {
                 renderItem={renderV2Item}
                 keyExtractor={v2KeyExtractor}
                 getItemType={(item) => item.type}
-                itemsAreEqual={(a, b) =>
-                  a.type === "cloud" || b.type === "cloud"
-                    ? a === b
-                    : threadListV2ListItemsAreEqual(a, b)
-                }
+                itemsAreEqual={chatItemsAreEqual}
                 estimatedItemSize={ESTIMATED_THREAD_LIST_V2_ROW_HEIGHT}
                 drawDistance={THREAD_LIST_V2_DRAW_DISTANCE}
                 recycleItems

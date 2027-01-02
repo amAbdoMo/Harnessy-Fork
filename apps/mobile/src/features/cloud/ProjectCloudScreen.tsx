@@ -15,6 +15,8 @@ import {
 } from "../../components/ComposerSurface";
 import { ComposerActionButton, ComposerInlineControl } from "../../components/ComposerToolbar";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
+import { invalidateCloudHistory, isRunning } from "./cloudHistory";
 import { DestinationMenu } from "./DestinationMenu";
 import type { Site } from "./destinations";
 import { AppBar } from "../../components/ui/AppBar";
@@ -71,22 +73,55 @@ function Choice({
 
 export function ProjectCloudScreen({
   route,
-}: StaticScreenProps<{ taskId?: string; repository?: string }>) {
+}: StaticScreenProps<{ taskId?: string; repository?: string } | undefined>) {
   const gt = useGT();
   const navigation = useNavigation();
+  const { startNewTask } = useAdaptiveWorkspaceLayout();
+  const routeTaskId = route.params?.taskId;
+  const routeRepository = route.params?.repository;
+  const [routeSnapshot, setRouteSnapshot] = useState({
+    taskId: routeTaskId,
+    repository: routeRepository,
+  });
+  const [activeTask, setActiveTask] = useState<{
+    taskId: string | undefined;
+    repository: string | undefined;
+  }>({ taskId: routeTaskId, repository: routeRepository });
+  if (routeSnapshot.taskId !== routeTaskId || routeSnapshot.repository !== routeRepository) {
+    setRouteSnapshot({ taskId: routeTaskId, repository: routeRepository });
+    setActiveTask({ taskId: routeTaskId, repository: routeRepository });
+  }
   const back = () => navigation.goBack();
+  const handleSelect = (value: Site | "local" | "cloud") => {
+    if (value === "cloud") return;
+    const state = navigation.getState();
+    const previous = state && state.index > 0 ? state.routes[state.index - 1] : undefined;
+    if (previous?.name === "NewTaskProject") {
+      back();
+      return;
+    }
+    startNewTask();
+  };
   return (
     <View className="flex-1">
       <AppBar
         title={
-          route.params.taskId
-            ? (route.params.repository?.split("/").at(-1) ?? gt("Codex Cloud"))
+          activeTask.taskId
+            ? (activeTask.repository?.split("/").at(-1) ?? gt("Codex Cloud"))
             : gt("New thread")
         }
         onBack={back}
       />
       <ScreenContent surface="canvas">
-        <CloudConversation {...route.params} servers={{}} onSelect={back} />
+        <CloudConversation
+          taskId={routeTaskId}
+          repository={routeRepository}
+          servers={{}}
+          onSelect={handleSelect}
+          onTaskChange={(taskId, repository) =>
+            setActiveTask({ taskId, repository: repository ?? activeTask.repository })
+          }
+        />
       </ScreenContent>
     </View>
   );
@@ -102,6 +137,7 @@ export type CloudDraft = {
 export function CloudConversation(props: {
   initialDraft?: CloudDraft | undefined;
   onLeave?: (draft: CloudDraft | undefined) => void;
+  onTaskChange?: (taskId: string | undefined, repository?: string) => void;
   taskId?: string;
   repository?: string;
   servers: Readonly<Record<string, { enabled: boolean }>>;
@@ -109,7 +145,17 @@ export function CloudConversation(props: {
 }) {
   const gt = useGT();
   const [id, setId] = useState(props.taskId);
+  const [routeTaskId, setRouteTaskId] = useState(props.taskId);
   const [sent, setSent] = useState("");
+  const [uncertainSubmit, setUncertainSubmit] = useState<string | null>(null);
+  const [patch, setPatch] = useState<CloudPatch>();
+  if (routeTaskId !== props.taskId) {
+    setRouteTaskId(props.taskId);
+    setId(props.taskId);
+    setSent("");
+    setUncertainSubmit(null);
+    setPatch(undefined);
+  }
   const chrome = useComposerChrome();
   const bottomInset = useComposerBottomInset();
   const textStyle = useComposerTextStyle(useComposerTextRole());
@@ -127,11 +173,18 @@ export function CloudConversation(props: {
   const [height, setHeight] = useState(0);
   const [busy, setBusy] = useState(true);
   const [notice, setNotice] = useState("");
-  const [patch, setPatch] = useState<CloudPatch>();
   const [uncertain, setUncertain] = useState(false);
   const lock = useRef(false);
+  const uncertainNotice = gt("Delivery is uncertain. Check task history before sending again.");
 
-  async function run(action: () => Promise<void>, write = false) {
+  async function run(
+    action: () => Promise<void>,
+    writeOrOptions: boolean | { write?: boolean; onUncertain?: () => void } = false,
+  ) {
+    const write =
+      typeof writeOrOptions === "boolean" ? writeOrOptions : Boolean(writeOrOptions.write);
+    const onUncertain =
+      typeof writeOrOptions === "boolean" ? undefined : writeOrOptions.onUncertain;
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
@@ -156,7 +209,8 @@ export function CloudConversation(props: {
         setNotice(gt("Could not reach the project. Check your connection and refresh."));
       else if (write) {
         setUncertain(true);
-        setNotice(gt("Delivery is uncertain. Check task history before sending again."));
+        onUncertain?.();
+        setNotice(uncertainNotice);
       } else setNotice(gt("Could not reach the project. Check your connection and refresh."));
     }
   }
@@ -181,6 +235,7 @@ export function CloudConversation(props: {
       if (key) {
         setToken(key);
         await refresh(key);
+        invalidateCloudHistory();
       }
     });
   }
@@ -231,9 +286,12 @@ export function CloudConversation(props: {
       gt("Disconnect"),
       async () => {
         await forgetProject();
+        invalidateCloudHistory();
         props.onLeave?.(undefined);
+        props.onTaskChange?.(undefined);
         setId(undefined);
         setSent("");
+        setUncertainSubmit(null);
         setToken("");
         setProject(undefined);
         setPatch(undefined);
@@ -258,6 +316,7 @@ export function CloudConversation(props: {
       setToken(key);
       setCode("");
       await refresh(key);
+      invalidateCloudHistory();
     });
   }
 
@@ -279,15 +338,32 @@ export function CloudConversation(props: {
   }
   function submit() {
     if (!project || !paths.length || !draft.trim() || blocked || !accountReady) return;
+    const prompt = draft.trim();
     Keyboard.dismiss();
-    void run(async () => {
-      const submitted = await queueTask(token, paths, draft, account);
-      props.onLeave?.(undefined);
-      setId(submitted.id);
-      setSent(draft.trim());
-      setDraft("");
-      await refresh(token).catch(() => setNotice(gt("Task queued. You can close the app.")));
-    }, true);
+    void run(
+      async () => {
+        const submitted = await queueTask(token, paths, prompt, account);
+        props.onLeave?.(undefined);
+        props.onTaskChange?.(submitted.id, project.repository);
+        setUncertainSubmit(null);
+        setId(submitted.id);
+        setSent(prompt);
+        setDraft("");
+        invalidateCloudHistory();
+        await refresh(token).catch(() => setNotice(gt("Task queued. You can close the app.")));
+      },
+      {
+        write: true,
+        onUncertain: () => {
+          props.onLeave?.(undefined);
+          props.onTaskChange?.(undefined);
+          setDraft("");
+          setSent(prompt);
+          setUncertainSubmit(prompt);
+          invalidateCloudHistory();
+        },
+      },
+    );
   }
   function review(data: CloudPatch, decision: "approved" | "rejected") {
     const title = decision === "approved" ? gt("Approve patch") : gt("Reject patch");
@@ -301,6 +377,7 @@ export function CloudConversation(props: {
         await reviewPatch(token, data, decision);
         setPatch(undefined);
         await refresh(token);
+        invalidateCloudHistory();
       },
     );
   }
@@ -342,13 +419,15 @@ export function CloudConversation(props: {
     Keyboard.dismiss();
     setOptions(true);
   };
-  const chat = !id && !options && !scanning;
+  const chat = !id && !uncertainSubmit && !options && !scanning;
   const repo = project?.repository.split("/").at(-1);
   return (
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
       <View className="flex-1">
         <ScreenScrollView
-          key={patch?.id ?? (options ? "options" : (id ?? "draft"))}
+          key={
+            patch?.id ?? (options ? "options" : (id ?? (uncertainSubmit ? "uncertain" : "draft")))
+          }
           className="flex-1"
           keyboardShouldPersistTaps="handled"
           contentInsetAdjustmentBehavior="automatic"
@@ -360,7 +439,7 @@ export function CloudConversation(props: {
             ...(chat && project ? { flexGrow: 1, justifyContent: "center" } : {}),
           }}
         >
-          {notice ? (
+          {notice && (!uncertainSubmit || notice !== uncertainNotice) ? (
             <Text accessibilityLiveRegion="polite" className="rounded-xl bg-subtle p-3">
               {notice}
             </Text>
@@ -516,11 +595,28 @@ export function CloudConversation(props: {
                 confirm(gt("Cancel task?"), task.title, gt("Cancel task"), async () => {
                   await cancelTask(token, task.id);
                   await refresh(token);
+                  invalidateCloudHistory();
                 })
               }
             />
           ) : id ? (
             <Text className="text-foreground-muted">{sent || gt("Codex Cloud")}</Text>
+          ) : uncertainSubmit ? (
+            <View className="gap-4 py-1">
+              <View className="max-w-[90%] self-end rounded-3xl bg-subtle px-4 py-3">
+                <Text selectable>{uncertainSubmit}</Text>
+              </View>
+              <View className="gap-1 py-2">
+                <Text className="font-t3-medium">{gt("Codex Cloud")}</Text>
+                <Text textRole="footnote" className="text-foreground-muted">
+                  {gt("Delivery uncertain")} ·{" "}
+                  {gt("Chats", { $context: "navigation tab, list of chat threads" })}
+                </Text>
+                <Text accessibilityLiveRegion="polite" className="mt-2 rounded-xl bg-subtle p-3">
+                  {uncertainNotice}
+                </Text>
+              </View>
+            </View>
           ) : project ? (
             <View className="items-center gap-2">
               <Text className="text-center text-2xl font-t3-medium tracking-tight">
@@ -531,10 +627,11 @@ export function CloudConversation(props: {
                 label={repo ?? project.repository}
                 onPress={openOptions}
                 maxWidth="100%"
+                className="h-[48px] min-w-[48px]"
               />
             </View>
           ) : null}
-          {!patch && !options && (id || notice) && !busy ? (
+          {!patch && !options && (id || uncertainSubmit || notice) && !busy ? (
             <Button label={gt("Refresh tasks")} tone="text" onPress={restore} />
           ) : null}
           {token && !project && !busy ? (
@@ -569,6 +666,7 @@ export function CloudConversation(props: {
                       onPress={openOptions}
                       disabled={busy}
                       maxWidth="100%"
+                      className="h-[48px] min-w-[48px]"
                     />
                   </View>
                 ) : null}
@@ -601,7 +699,7 @@ export function CloudConversation(props: {
                         multiline
                         style={{
                           height: Math.max(
-                            44,
+                            48,
                             Math.min(textStyle.lineHeight * 4 + 12, height + 12),
                           ),
                         }}
@@ -619,18 +717,23 @@ export function CloudConversation(props: {
                       accessibilityLabel={gt("Send message")}
                       disabled={blocked || !paths.length || !draft.trim() || !accountReady}
                       onPress={submit}
+                      className="size-[48px]"
                     />
                   </View>
                 </ComposerSurface>
               ) : null}
             </>
-          ) : id && !patch ? (
+          ) : (id || uncertainSubmit) && !patch ? (
             <Button
               label={gt("New thread")}
               disabled={busy}
               onPress={() => {
                 setSent("");
                 setId(undefined);
+                setUncertainSubmit(null);
+                setUncertain(false);
+                setNotice("");
+                props.onTaskChange?.(undefined);
               }}
             />
           ) : null}
@@ -640,9 +743,7 @@ export function CloudConversation(props: {
   );
 }
 
-export function isRunning(status: string) {
-  return ["queued", "fetching", "requesting", "verifying"].includes(status);
-}
+export { isRunning };
 
 function TaskRow({
   row,

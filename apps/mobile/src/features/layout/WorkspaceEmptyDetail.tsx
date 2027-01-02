@@ -3,6 +3,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { Platform, Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
 import { NewThreadButton } from "../../components/NewThreadButton";
 import { FloatingActionButton } from "../../components/ui/FloatingActionButton";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -13,6 +14,7 @@ export function WorkspaceEmptyDetail(props: {
   readonly tab?: WorkspaceTab | "settings";
   readonly onStartNewTask?: () => void;
   readonly onAddConnection?: () => void;
+  readonly onOpenCloud?: () => void;
 }) {
   const gt = useGT();
   const pullRequests = props.tab === "pullRequests";
@@ -36,13 +38,23 @@ export function WorkspaceEmptyDetail(props: {
               detail={gt("Add an environment to load projects and start coding sessions.")}
               variant="plain"
               action={
-                <FloatingActionButton
-                  label={gt("Add environment")}
-                  icon="plus"
-                  variant="extended"
-                  tone="primary"
-                  onPress={props.onAddConnection}
-                />
+                <View className="items-center gap-3">
+                  <FloatingActionButton
+                    label={gt("Add environment")}
+                    icon="plus"
+                    variant="extended"
+                    tone="primary"
+                    onPress={props.onAddConnection}
+                  />
+                  {props.onOpenCloud ? (
+                    <Button
+                      label={gt("Codex Cloud")}
+                      icon="cloud"
+                      tone="secondary"
+                      onPress={props.onOpenCloud}
+                    />
+                  ) : null}
+                </View>
               }
             />
           </View>
