@@ -74,6 +74,9 @@ export type ProviderGroup = {
   readonly models: ReadonlyArray<ModelOption>;
   readonly updateRequired?: ProviderUpdateRequired;
   readonly subProviders?: ModelOption["providerSubProviders"];
+  readonly providerDetail?: string | undefined;
+  readonly providerDetailWarn?: boolean | undefined;
+  readonly defaultCollapsed?: boolean | undefined;
 };
 
 function providerDisplayLabel(provider: {

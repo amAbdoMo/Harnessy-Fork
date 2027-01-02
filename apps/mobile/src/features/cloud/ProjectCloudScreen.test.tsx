@@ -1,12 +1,16 @@
+import type { ModelSelection, ProviderDriverKind } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import type { ModelOption } from "../../lib/modelOptions";
+import { getCloudComposerSettingsSnapshot } from "./cloudComposerSession";
 import type { CloudProject } from "./projectGateway";
 
 const mocks = vi.hoisted(() => ({
   navigation: {
     goBack: vi.fn(),
+    dispatch: vi.fn(),
     getState: vi.fn<() => { index: number; routes: Array<{ name: string }> }>(),
   },
   startNewTask: vi.fn(),
@@ -29,6 +33,13 @@ const mocks = vi.hoisted(() => ({
     accessibilityLabel?: string;
     className?: string;
     onPress?: () => void;
+  }>,
+  modelControls: [] as Array<{
+    modelOption: ModelOption | null;
+    selection: ModelSelection | null;
+    provider: ProviderDriverKind | undefined;
+    className?: string;
+    onPress: () => void;
   }>,
   editors: [] as Array<{
     value: string;
@@ -54,6 +65,12 @@ const mocks = vi.hoisted(() => ({
   appBarTitle: "",
 }));
 
+vi.mock("@effect/atom-react", () => ({
+  useAtomValue: () => new Map(),
+}));
+vi.mock("../../state/server", () => ({
+  environmentServerConfigsAtom: Symbol("environmentServerConfigsAtom"),
+}));
 vi.mock("react-native", () => ({
   Alert: { alert: vi.fn() },
   AppState: {
@@ -68,15 +85,18 @@ vi.mock("react-native", () => ({
     onPress,
     disabled,
     accessibilityLabel,
+    className,
   }: {
     children?: ReactNode;
     onPress?: () => void;
     disabled?: boolean;
     accessibilityLabel?: string;
+    className?: string;
   }) => (
     <button
       type="button"
       aria-label={accessibilityLabel}
+      data-class={className}
       disabled={disabled}
       onClick={() => onPress?.()}
     >
@@ -104,11 +124,20 @@ vi.mock("react-native-keyboard-controller", () => ({
   KeyboardAvoidingView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("@react-navigation/native", () => ({
+  StackActions: {
+    push: (name: string, params?: object) => ({ type: "PUSH", payload: { name, params } }),
+  },
   useIsFocused: () => true,
   useNavigation: () => mocks.navigation,
 }));
 vi.mock("gt-react-native", () => ({
-  useGT: () => (text: string) => text,
+  T: ({ children }: { children?: ReactNode }) => <>{children}</>,
+  Var: ({ children }: { children?: ReactNode }) => <>{children}</>,
+  msg: (text: string) => text,
+  useGT: () => (text: string, vars?: Record<string, string | number>) =>
+    vars
+      ? text.replace(/\{(\w+)\}/g, (_match, key: string) => String(vars[key] ?? `{${key}}`))
+      : text,
   useMessages: () => (text: string) => text,
 }));
 vi.mock("../settings/appearance/useScaledTextRole", () => ({
@@ -120,20 +149,39 @@ vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
     themeVariables: {
       "--color-foreground": "#ededed",
       "--color-card-alt": "#111111",
+      "--color-composer-panel": "#0b0b0c",
     },
   }),
+}));
+vi.mock("../../lib/mobileTheme", () => ({
+  themeColorWithAlpha: (color: string) => color,
+}));
+vi.mock("../connection/ConnectionStatusDot", () => ({
+  ConnectionStatusDot: () => <span data-testid="connection-dot" />,
 }));
 vi.mock("../layout/AdaptiveWorkspaceLayout", () => ({
   useAdaptiveWorkspaceLayout: () => ({ startNewTask: mocks.startNewTask }),
 }));
-vi.mock("../../lib/backHandler", () => ({
-  useHardwareBack: () => {},
-}));
-vi.mock("../../components/ui/OverlayPortal", () => ({
-  OverlayPortal: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-}));
-vi.mock("../../components/ProviderIcon", () => ({
-  ProviderIcon: () => null,
+vi.mock("../../components/ComposerModelControl", () => ({
+  ComposerModelControl: (props: {
+    modelOption: ModelOption | null;
+    selection: ModelSelection | null;
+    provider: ProviderDriverKind | undefined;
+    className?: string;
+    onPress: () => void;
+  }) => {
+    mocks.modelControls.push(props);
+    return (
+      <button
+        type="button"
+        aria-label={`Model and reasoning settings, ${props.modelOption?.label ?? "Choose model"}`}
+        data-class={props.className}
+        onClick={props.onPress}
+      >
+        {props.modelOption?.label ?? "Choose model"}
+      </button>
+    );
+  },
 }));
 vi.mock("../voice-input/useVoiceInputController", () => ({
   useVoiceInputController: () => ({
@@ -357,6 +405,12 @@ const project: CloudProject = {
       efforts: ["low", "medium", "high"],
       default_effort: "low",
     },
+    {
+      id: "gpt-6.2-sol",
+      name: "GPT-6.2-Sol",
+      efforts: ["medium", "high"],
+      default_effort: "medium",
+    },
   ],
   tasks: [
     {
@@ -387,6 +441,7 @@ describe("ProjectCloudScreen and CloudConversation", () => {
   beforeEach(() => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     mocks.navigation.goBack.mockReset();
+    mocks.navigation.dispatch.mockReset();
     mocks.navigation.getState.mockReset();
     mocks.navigation.getState.mockReturnValue({
       index: 1,
@@ -402,6 +457,7 @@ describe("ProjectCloudScreen and CloudConversation", () => {
     mocks.voiceQueueSend.mockReset();
     mocks.compactEditorOptions.length = 0;
     mocks.inlineControls.length = 0;
+    mocks.modelControls.length = 0;
     mocks.editors.length = 0;
     mocks.dictationButtons.length = 0;
     mocks.actionButtons.length = 0;
@@ -442,18 +498,17 @@ describe("ProjectCloudScreen and CloudConversation", () => {
       );
     });
 
-    await vi.waitFor(() => expect(container.textContent).toContain("What should we work on?"));
+    await vi.waitFor(() =>
+      expect(container.querySelector('[data-testid="cloud-draft-hero"]')).not.toBeNull(),
+    );
 
-    // Trigger ambiguous submit failure.
     await act(async () => {
       clickButton(container, "Send message");
     });
 
     expect(mocks.queueTask).toHaveBeenCalledTimes(1);
-    // Parent draft cleared and Chats invalidated.
     expect(onLeave).toHaveBeenLastCalledWith(undefined);
     expect(invalidated).toHaveBeenCalled();
-    // Non-sendable result displays prompt + uncertain notice directing to Chats, no editor/send button.
     expect(container.textContent).toContain("Ship build 41");
     expect(container.textContent).toContain("Delivery uncertain");
     expect(container.textContent).toContain("Chats");
@@ -462,7 +517,6 @@ describe("ProjectCloudScreen and CloudConversation", () => {
     );
     expect(container.querySelector('[data-testid="cloud-editor"]')).toBeNull();
 
-    // Refreshing must NOT unlock the composer or allow re-sending with a fresh request ID.
     await act(async () => {
       clickButton(container, "Refresh tasks");
     });
@@ -471,7 +525,6 @@ describe("ProjectCloudScreen and CloudConversation", () => {
     expect(container.textContent).toContain("Delivery uncertain");
     expect(mocks.queueTask).toHaveBeenCalledTimes(1);
 
-    // Explicit New thread resets to a fresh empty composer.
     await act(async () => {
       clickButton(container, "New thread");
     });
@@ -503,7 +556,9 @@ describe("ProjectCloudScreen and CloudConversation", () => {
         />,
       );
     });
-    await vi.waitFor(() => expect(container.textContent).toContain("What should we work on?"));
+    await vi.waitFor(() =>
+      expect(container.querySelector('[data-testid="cloud-draft-hero"]')).not.toBeNull(),
+    );
 
     await act(async () => {
       clickButton(container, "Send message");
@@ -519,7 +574,7 @@ describe("ProjectCloudScreen and CloudConversation", () => {
     );
   });
 
-  it("enforces at least 48dp touch targets on empty cloud draft controls, voice button, model picker, and editor", async () => {
+  it("enforces at least 48dp touch targets on hero controls, ComposerModelControl, voice button, send button, and editor", async () => {
     const container = document.createElement("div");
     const root = createRoot(container);
     using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
@@ -527,15 +582,15 @@ describe("ProjectCloudScreen and CloudConversation", () => {
     await act(async () => {
       root.render(<CloudConversation servers={{}} onSelect={vi.fn()} />);
     });
-    await vi.waitFor(() => expect(container.textContent).toContain("What should we work on?"));
-
-    const projectControl = mocks.inlineControls.find((c) => c.label === "pilot");
-    expect(projectControl?.className).toContain("h-[48px]");
-    expect(projectControl?.className).toContain("min-w-[48px]");
-
-    const modelControl = mocks.inlineControls.find((c) =>
-      c.accessibilityLabel?.includes("Model and reasoning settings"),
+    await vi.waitFor(() =>
+      expect(container.querySelector('[data-testid="cloud-draft-hero"]')).not.toBeNull(),
     );
+
+    const repoButton = container.querySelector('button[aria-label="pilot"]');
+    expect(repoButton?.getAttribute("data-class")).toContain("min-h-[48px]");
+    expect(repoButton?.getAttribute("data-class")).toContain("min-w-[48px]");
+
+    const modelControl = mocks.modelControls.at(-1);
     expect(modelControl?.className).toContain("h-[48px]");
     expect(modelControl?.className).toContain("min-w-[48px]");
 
@@ -550,7 +605,7 @@ describe("ProjectCloudScreen and CloudConversation", () => {
     expect(sendButton?.className).toContain("size-[48px]");
   });
 
-  it("lets the user start voice dictation and select a Codex model and reasoning effort before sending", async () => {
+  it("opens native CloudThreadSettings from ComposerModelControl, applies model and effort, and marks non-VPS providers unavailable", async () => {
     mocks.queueTask.mockResolvedValueOnce({ id: "b".repeat(32) });
     const container = document.createElement("div");
     const root = createRoot(container);
@@ -570,14 +625,16 @@ describe("ProjectCloudScreen and CloudConversation", () => {
         />,
       );
     });
-    await vi.waitFor(() => expect(container.textContent).toContain("What should we work on?"));
+    await vi.waitFor(() =>
+      expect(container.querySelector('[data-testid="cloud-draft-hero"]')).not.toBeNull(),
+    );
 
     await act(async () => {
       clickButton(container, "Start dictation");
     });
     expect(mocks.voiceStart).toHaveBeenCalledTimes(1);
 
-    // Open model & reasoning picker sheet and pick GPT-6.3-Astra + High.
+    // Tapping the real ComposerModelControl pushes the native CloudThreadSettings sheet route.
     const modelTrigger = [...container.querySelectorAll("button")].find((el) =>
       el.getAttribute("aria-label")?.includes("Model and reasoning settings"),
     );
@@ -585,12 +642,23 @@ describe("ProjectCloudScreen and CloudConversation", () => {
     await act(async () => {
       modelTrigger!.click();
     });
-    expect(container.querySelector('[data-testid="cloud-model-picker-sheet"]')).not.toBeNull();
+    expect(mocks.navigation.dispatch).toHaveBeenCalledWith({
+      type: "PUSH",
+      payload: { name: "CloudThreadSettings", params: undefined },
+    });
 
+    const snapshot = getCloudComposerSettingsSnapshot();
+    expect(snapshot).not.toBeNull();
+    const codexGroup = snapshot!.providerGroups.find((g) => g.providerLabel === "Codex");
+    expect(codexGroup?.models.every((m) => !m.isUnavailable)).toBe(true);
+    const claudeGroup = snapshot!.providerGroups.find((g) => g.providerLabel === "Claude");
+    expect(claudeGroup?.providerDetail).toContain("Not signed in on VPS");
+    expect(claudeGroup?.models.every((m) => m.isUnavailable === true)).toBe(true);
+
+    const solOption = codexGroup!.models.find((m) => m.selection.model === "gpt-6.2-sol")!;
     await act(async () => {
-      clickButton(container, "GPT-6.3-Astra");
-      clickButton(container, "High");
-      clickButton(container, "Done");
+      snapshot!.onSelectModel(solOption);
+      snapshot!.onUpdateOptionSelections([{ id: "reasoningEffort", value: "high" }]);
     });
 
     await act(async () => {
@@ -598,7 +666,7 @@ describe("ProjectCloudScreen and CloudConversation", () => {
     });
 
     expect(mocks.queueTask).toHaveBeenCalledWith(token, ["add.js"], "Use chosen model", "", {
-      model: "gpt-6.3-astra",
+      model: "gpt-6.2-sol",
       effort: "high",
     });
   });
@@ -608,7 +676,6 @@ describe("ProjectCloudScreen and CloudConversation", () => {
     const root = createRoot(container);
     using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
 
-    // Missing route.params must not crash.
     await act(async () => {
       root.render(
         <ProjectCloudScreen
@@ -618,14 +685,12 @@ describe("ProjectCloudScreen and CloudConversation", () => {
     });
     await vi.waitFor(() => expect(mocks.appBarTitle).toBe("New thread"));
 
-    // Selecting Local when previous route is Home opens regular new thread flow.
     await act(async () => {
       mocks.destinationProps?.onSelect("local");
     });
     expect(mocks.startNewTask).toHaveBeenCalledTimes(1);
     expect(mocks.navigation.goBack).not.toHaveBeenCalled();
 
-    // Selecting Local when previous route is NewTaskProject goes back to project chooser.
     mocks.navigation.getState.mockReturnValue({
       index: 2,
       routes: [{ name: "Home" }, { name: "NewTaskProject" }, { name: "ProjectCloud" }],
@@ -636,7 +701,6 @@ describe("ProjectCloudScreen and CloudConversation", () => {
     expect(mocks.navigation.goBack).toHaveBeenCalledTimes(1);
     expect(mocks.startNewTask).toHaveBeenCalledTimes(1);
 
-    // Opening a task sets repo title, then tapping New thread resets title to "New thread".
     await act(async () => {
       root.render(
         <ProjectCloudScreen

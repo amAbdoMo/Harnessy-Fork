@@ -194,7 +194,7 @@ it("blocks Cloud when depleted, refreshes without submitting and stops Enter aft
   expect(bridge.mock.calls.filter(([input]) => input.action === "send")).toHaveLength(1);
 });
 
-it("lets the user pick a Codex Cloud model and reasoning effort before sending", async () => {
+it("uses the native ProviderModelPicker with docked effort and marks non-Cloud providers unavailable", async () => {
   const bridge = vi.fn(async (input: HarnessyRequest): Promise<HarnessyResult> => {
     if (input.action === "quota") {
       return {
@@ -206,6 +206,12 @@ it("lets the user pick a Codex Cloud model and reasoning effort before sending",
             efforts: ["low", "medium", "high"],
             defaultEffort: "low",
           },
+          {
+            id: "gpt-6.2-sol",
+            name: "GPT-6.2-Sol",
+            efforts: ["medium", "high"],
+            defaultEffort: "medium",
+          },
         ],
       };
     }
@@ -214,10 +220,22 @@ it("lets the user pick a Codex Cloud model and reasoning effort before sending",
   });
   await using screen = await render(<Fixture bridge={bridge} />);
   await choose(/^Codex Cloud$/);
-  await screen.getByRole("button", { name: "Cloud model and reasoning" }).click();
-  await page.getByRole("menuitem", { name: "GPT-6.3-Astra" }).click();
-  await screen.getByRole("button", { name: "Cloud model and reasoning" }).click();
-  await page.getByRole("menuitem", { name: "High" }).click();
+  await screen.container
+    .querySelector<HTMLButtonElement>('[data-chat-provider-model-picker="true"]')!
+    .click();
+
+  // Other main-app providers (e.g. Claude) appear on the rail and list their models as unavailable.
+  await page.getByRole("button", { name: /Claude/ }).click();
+  await expect.element(page.getByText(/Not available for Codex Cloud/)).toBeVisible();
+  const claudeOption = page.getByRole("option", { name: /Claude Opus/ });
+  await expect.element(claudeOption).toHaveAttribute("aria-disabled", "true");
+
+  // Switch back to active Codex, pick GPT-6.2-Sol and High effort in the docked column.
+  await page.getByRole("button", { name: /^Codex$/ }).click();
+  await page.getByRole("option", { name: /GPT-6\.2-Sol/ }).click();
+  await page.getByRole("radio", { name: "High" }).click();
+  await userEvent.keyboard("{Escape}");
+
   await screen.getByRole("textbox", { name: "Cloud message" }).fill("Use high effort");
   await screen.getByRole("button", { name: "Send to Codex Cloud" }).click();
   expect(bridge.mock.calls.filter(([input]) => input.action === "send")).toEqual([
@@ -226,9 +244,69 @@ it("lets the user pick a Codex Cloud model and reasoning effort before sending",
         action: "send",
         profile: "default",
         text: "Use high effort",
-        model: "gpt-6.3-astra",
+        model: "gpt-6.2-sol",
         effort: "high",
       },
+    ],
+  ]);
+});
+
+it("shows signed-in VPS CLI accounts as active and unsigned VPS accounts as unavailable for Cloud", async () => {
+  const revision = "b".repeat(40);
+  const bridge = vi.fn(async (input: HarnessyRequest): Promise<HarnessyResult> => {
+    if (input.action === "list")
+      return { profiles: [{ id: "pilot", name: "VPS · example/pilot" }] };
+    if (input.action === "head") return { revision };
+    if (input.action === "send") return { notice: "Queued" };
+    return {
+      files: ["add.js"],
+      maxFiles: 4,
+      supportsOptions: true,
+      accounts: [
+        { name: "Work CLI", available: true },
+        { name: "Exhausted CLI", available: false },
+      ],
+      models: [
+        {
+          id: "gpt-6.3-astra",
+          name: "GPT-6.3-Astra",
+          efforts: ["low", "high"],
+          defaultEffort: "low",
+        },
+      ],
+      tasks: [],
+    };
+  });
+  await using screen = await render(<Fixture bridge={bridge} />);
+  await choose(/VPS · example/);
+  await screen.container
+    .querySelector<HTMLButtonElement>('[data-chat-provider-model-picker="true"]')!
+    .click();
+
+  await page.getByRole("button", { name: /Exhausted CLI/ }).click();
+  await expect
+    .element(page.getByText(/Not signed in or limit reached on VPS · Unavailable for Cloud/))
+    .toBeVisible();
+  await page.getByRole("button", { name: /Claude/ }).click();
+  await expect
+    .element(page.getByText(/Not signed in on VPS · Unavailable for Cloud/))
+    .toBeVisible();
+  await page.getByRole("button", { name: /^Work CLI$/ }).click();
+  await page.getByRole("radio", { name: "High" }).click();
+  await userEvent.keyboard("{Escape}");
+
+  await screen.getByRole("textbox", { name: "Cloud message" }).fill("Run on Work CLI");
+  await screen.getByRole("button", { name: "Get latest commit" }).click();
+  await screen.getByRole("button", { name: "Queue on VPS" }).click();
+  expect(bridge.mock.calls.filter(([input]) => input.action === "send")).toEqual([
+    [
+      expect.objectContaining({
+        action: "send",
+        profile: "pilot",
+        text: "Run on Work CLI",
+        model: "gpt-6.3-astra",
+        effort: "high",
+      }),
     ],
   ]);
 });

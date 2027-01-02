@@ -315,6 +315,9 @@ type ThreadSettingsSessionProps = {
   readonly onUpdateOptionSelections: (selections: ReadonlyArray<ProviderOptionSelection>) => void;
   readonly runtimeMode: RuntimeMode;
   readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
+  readonly showRuntimeOption?: boolean;
+  readonly showManageHidden?: boolean;
+  readonly showFavorites?: boolean;
 };
 
 /** The composer draft the sheet edits: the thread's own, or a queued message being edited. */
@@ -357,6 +360,9 @@ type ThreadSettingsSessionValue = {
   readonly setSearchQuery: (query: string) => void;
   readonly setShowLegacy: (showLegacy: boolean) => void;
   readonly toggleProvider: (providerKey: string) => void;
+  readonly showRuntimeOption: boolean;
+  readonly showManageHidden: boolean;
+  readonly showFavorites: boolean;
   /** The provider whose catalog for this folder the picker keeps fresh. */
   readonly workspaceScan: { readonly instanceId: ProviderInstanceId; readonly cwd: string } | null;
 };
@@ -654,6 +660,9 @@ function ThreadSettingsSessionProvider(
     setShowLegacy: setShowLegacyToggle,
     toggleProvider,
     toggleFavorite,
+    showRuntimeOption: props.showRuntimeOption ?? true,
+    showManageHidden: props.showManageHidden ?? true,
+    showFavorites: props.showFavorites ?? true,
     workspaceScan,
   } satisfies ThreadSettingsSessionValue;
 
@@ -754,7 +763,9 @@ function ThreadSettingsModelListRow(props: {
       onPress={onPress}
       isFavorite={session.favoriteKeys.has(props.option.key)}
       favoritesLoaded={session.favoritesLoaded}
-      onToggleFavorite={() => session.toggleFavorite(props.option)}
+      onToggleFavorite={
+        session.showFavorites ? () => session.toggleFavorite(props.option) : undefined
+      }
       onToggleHidden={
         session.manageHidden && props.option.canHide
           ? () => session.toggleHidden(props.option)
@@ -910,20 +921,24 @@ function buildThreadSettingsCatalogItems(
       session.providerFilter !== null ||
       session.searchQuery.trim().length > 0;
     const collapsible = !isNarrowed;
+    const defaultExpanded =
+      group.defaultCollapsed !== undefined
+        ? !group.defaultCollapsed || containsInitialSelection
+        : isPrimary || containsInitialSelection;
     const collapsed = providerSectionIsCollapsed({
-      defaultExpanded: isPrimary || containsInitialSelection,
+      defaultExpanded,
       hasExpansionOverride: session.providerExpansionOverrides.has(group.providerKey),
       isNarrowed,
     });
     const snapshot = providersByInstanceId.get(group.providerKey);
     const usageSummary = formatProviderUsageSummary(snapshot, resolve);
-    const warnDetail = warnNearLimit && isProviderNearLimit(snapshot);
+    const warnDetail = group.providerDetailWarn ?? (warnNearLimit && isProviderNearLimit(snapshot));
     const provider: ThreadSettingsProviderCatalog = {
       key: group.providerKey,
       driver,
       iconUrl: group.models[0]?.providerIconUrl,
       label: group.providerLabel,
-      detail: usageSummary ?? undefined,
+      detail: group.providerDetail ?? usageSummary ?? undefined,
       warnDetail,
       collapsible,
       collapsed,
@@ -967,85 +982,107 @@ function ThreadSettingsOptionsItem(props: {
         ?.providers.find((provider) => provider.instanceId === session.providerInstanceId) ?? null)
     : null;
 
+  const showOptionsSection = session.displayedDescriptors.length > 0 || session.showRuntimeOption;
+
   return (
     <View style={{ paddingBottom: insets.bottom + props.bottomInset + 12 }}>
       <ChatGptSharingStatus provider={selectedProvider} />
-      <Text className="px-5 pb-2 pt-2 text-sm font-t3-medium text-foreground-muted">
-        <T>Options</T>
-      </Text>
-      <Animated.View
-        className="mx-4 overflow-hidden rounded-2xl bg-grouped-card"
-        layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}
-      >
-        {session.displayedDescriptors.map((descriptor) => {
-          if (descriptor.type === "select") {
-            return (
-              <Animated.View
-                key={descriptor.id}
-                entering={
-                  props.animationsReady ? THREAD_SETTINGS_OPTION_ENTER_TRANSITION : undefined
-                }
-                exiting={props.animationsReady ? THREAD_SETTINGS_OPTION_EXIT_TRANSITION : undefined}
-                layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}
-              >
-                <DisclosureRow
-                  label={descriptor.label}
-                  value={
-                    session.promptTraits.ultrathinkPromptControlled &&
-                    descriptor.id === session.promptTraits.primarySelectDescriptor?.id
-                      ? "Ultrathink"
-                      : getProviderOptionCurrentLabel(
-                          descriptor,
-                          session.displayedModelSelection,
-                          session.reportedModelSelection,
-                        )
+      {showOptionsSection ? (
+        <>
+          <Text className="px-5 pb-2 pt-2 text-sm font-t3-medium text-foreground-muted">
+            <T>Options</T>
+          </Text>
+          <Animated.View
+            className="mx-4 overflow-hidden rounded-2xl bg-grouped-card"
+            layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}
+          >
+            {session.displayedDescriptors.map((descriptor, index) => {
+              const isLast =
+                !session.showRuntimeOption && index === session.displayedDescriptors.length - 1;
+              if (descriptor.type === "select") {
+                return (
+                  <Animated.View
+                    key={descriptor.id}
+                    entering={
+                      props.animationsReady ? THREAD_SETTINGS_OPTION_ENTER_TRANSITION : undefined
+                    }
+                    exiting={
+                      props.animationsReady ? THREAD_SETTINGS_OPTION_EXIT_TRANSITION : undefined
+                    }
+                    layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}
+                  >
+                    <DisclosureRow
+                      isLast={isLast}
+                      label={descriptor.label}
+                      value={
+                        session.promptTraits.ultrathinkPromptControlled &&
+                        descriptor.id === session.promptTraits.primarySelectDescriptor?.id
+                          ? "Ultrathink"
+                          : getProviderOptionCurrentLabel(
+                              descriptor,
+                              session.displayedModelSelection,
+                              session.reportedModelSelection,
+                            )
+                      }
+                      onPress={() => props.onOpenSubmenu({ kind: "descriptor", id: descriptor.id })}
+                    />
+                  </Animated.View>
+                );
+              }
+              return (
+                <Animated.View
+                  key={descriptor.id}
+                  entering={
+                    props.animationsReady ? THREAD_SETTINGS_OPTION_ENTER_TRANSITION : undefined
                   }
-                  onPress={() => props.onOpenSubmenu({ kind: "descriptor", id: descriptor.id })}
+                  exiting={
+                    props.animationsReady ? THREAD_SETTINGS_OPTION_EXIT_TRANSITION : undefined
+                  }
+                  layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}
+                >
+                  <SwitchRow
+                    isLast={isLast}
+                    label={descriptor.label}
+                    value={descriptor.currentValue ?? false}
+                    onValueChange={(value) => session.applyOptionChange(descriptor.id, value)}
+                  />
+                </Animated.View>
+              );
+            })}
+            {session.showRuntimeOption ? (
+              <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
+                <DisclosureRow
+                  isLast
+                  label={gt("Runtime", { $context: "agent permission mode setting" })}
+                  value={(() => {
+                    const label = session.runtimeModeChoices.find(
+                      (choice) => choice.mode === session.runtimeMode,
+                    )?.label;
+                    return label === undefined ? undefined : m(label);
+                  })()}
+                  onPress={() => props.onOpenSubmenu({ kind: "runtime" })}
                 />
               </Animated.View>
-            );
-          }
-          return (
-            <Animated.View
-              key={descriptor.id}
-              entering={props.animationsReady ? THREAD_SETTINGS_OPTION_ENTER_TRANSITION : undefined}
-              exiting={props.animationsReady ? THREAD_SETTINGS_OPTION_EXIT_TRANSITION : undefined}
-              layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}
-            >
-              <SwitchRow
-                label={descriptor.label}
-                value={descriptor.currentValue ?? false}
-                onValueChange={(value) => session.applyOptionChange(descriptor.id, value)}
-              />
-            </Animated.View>
-          );
-        })}
-        <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
-          <DisclosureRow
-            isLast
-            label={gt("Runtime", { $context: "agent permission mode setting" })}
-            value={(() => {
-              const label = session.runtimeModeChoices.find(
-                (choice) => choice.mode === session.runtimeMode,
-              )?.label;
-              return label === undefined ? undefined : m(label);
-            })()}
-            onPress={() => props.onOpenSubmenu({ kind: "runtime" })}
-          />
-        </Animated.View>
-      </Animated.View>
+            ) : null}
+          </Animated.View>
+        </>
+      ) : null}
 
-      <Text className="px-5 pb-2 pt-7 text-sm font-t3-medium text-foreground-muted">
-        {gt("Catalog", { $context: "section heading for the model catalog" })}
-      </Text>
-      <View className="mx-4 overflow-hidden rounded-2xl bg-grouped-card">
-        <SwitchRow
-          label={gt("Manage hidden models")}
-          value={session.manageHidden}
-          onValueChange={session.setManageHidden}
-          isLast
-        />
-      </View>
+      {session.showManageHidden ? (
+        <>
+          <Text className="px-5 pb-2 pt-7 text-sm font-t3-medium text-foreground-muted">
+            {gt("Catalog", { $context: "section heading for the model catalog" })}
+          </Text>
+          <View className="mx-4 overflow-hidden rounded-2xl bg-grouped-card">
+            <SwitchRow
+              label={gt("Manage hidden models")}
+              value={session.manageHidden}
+              onValueChange={session.setManageHidden}
+              isLast
+            />
+          </View>
+        </>
+      ) : null}
     </View>
   );
 }
@@ -1380,12 +1417,16 @@ function ThreadSettingsModelsScreen() {
               ? "line.3.horizontal.decrease.circle.fill"
               : "line.3.horizontal.decrease",
             items: [
-              {
-                id: "favorites-only",
-                title: gt("Favorites only"),
-                selected: session.favoritesOnly,
-                onPress: () => session.setFavoritesOnly(!session.favoritesOnly),
-              },
+              ...(session.showFavorites
+                ? [
+                    {
+                      id: "favorites-only",
+                      title: gt("Favorites only"),
+                      selected: session.favoritesOnly,
+                      onPress: () => session.setFavoritesOnly(!session.favoritesOnly),
+                    },
+                  ]
+                : []),
               {
                 id: "provider",
                 title: gt("Provider"),

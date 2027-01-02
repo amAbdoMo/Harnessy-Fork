@@ -46,6 +46,15 @@ const project = Schema.Struct({
       Schema.Struct({
         name: Schema.String,
         available: Schema.optional(Schema.Boolean),
+        windows: Schema.optional(
+          Schema.Array(
+            Schema.Struct({
+              used: Schema.Number,
+              minutes: Schema.optional(Schema.NullOr(Schema.Number)),
+              reset: Schema.optional(Schema.NullOr(Schema.Number)),
+            }),
+          ),
+        ),
       }),
     ),
   ),

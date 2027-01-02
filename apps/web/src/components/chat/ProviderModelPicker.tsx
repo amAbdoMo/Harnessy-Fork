@@ -130,6 +130,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    */
   effortColumn?: ReactNode;
   footer?: ReactNode;
+  showFavorites?: boolean;
+  dimmedInstanceIds?: ReadonlySet<ProviderInstanceId>;
+  getDimmedInstanceTooltip?: (entry: ProviderInstanceEntry) => string;
+  getInstanceNotice?: (entry: ProviderInstanceEntry) => string | null;
 }) {
   const composerFloatingLayerProps = useComposerMenuProps();
   const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
@@ -314,6 +318,12 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       modelOptionsByInstance={props.modelOptionsByInstance}
       terminalOpen={props.terminalOpen ?? false}
       onRequestClose={() => setIsMenuOpen(false)}
+      {...(props.showFavorites !== undefined ? { showFavorites: props.showFavorites } : {})}
+      {...(props.dimmedInstanceIds ? { dimmedInstanceIds: props.dimmedInstanceIds } : {})}
+      {...(props.getDimmedInstanceTooltip
+        ? { getDimmedInstanceTooltip: props.getDimmedInstanceTooltip }
+        : {})}
+      {...(props.getInstanceNotice ? { getInstanceNotice: props.getInstanceNotice } : {})}
       {...(props.onOpenProviderSetup ? { onOpenProviderSetup: props.onOpenProviderSetup } : {})}
       {...(props.onAddProvider
         ? {

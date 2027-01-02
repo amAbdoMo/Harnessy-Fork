@@ -50,6 +50,7 @@ import {
   type RenderFailureProps,
 } from "./components/RenderErrorBoundary";
 import { ArchivedThreadsRouteScreen } from "./features/archive/ArchivedThreadsRouteScreen";
+import { CloudThreadSettingsRouteScreen } from "./features/cloud/CloudThreadSettingsRouteScreen";
 import { ProjectCloudScreen } from "./features/cloud/ProjectCloudScreen";
 import { ConnectOnboardingRouteScreen } from "./features/cloud/ConnectOnboardingRouteScreen";
 import { AttachmentFileScreen } from "./features/files/AttachmentFileScreen";
@@ -749,6 +750,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
     NewTaskThreadSettings: createNativeStackScreen({
       screen: NewTaskThreadSettingsRouteScreen,
       linking: "new/draft/settings",
+      options: THREAD_SETTINGS_ROUTE,
+    }),
+    CloudThreadSettings: createNativeStackScreen({
+      screen: CloudThreadSettingsRouteScreen,
+      linking: "cloud/settings",
       options: THREAD_SETTINGS_ROUTE,
     }),
     ThreadTerminal: createNativeStackScreen({

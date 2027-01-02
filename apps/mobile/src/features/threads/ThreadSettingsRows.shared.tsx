@@ -12,7 +12,7 @@ export type ModelRowProps = {
   readonly onPress: () => void;
   readonly isFavorite: boolean;
   readonly favoritesLoaded: boolean;
-  readonly onToggleFavorite: () => void;
+  readonly onToggleFavorite?: () => void;
   readonly onToggleHidden?: () => void;
   readonly hiddenUpdatePending?: boolean;
   readonly isFirst: boolean;
@@ -64,7 +64,7 @@ export function ModelRowContent(
         onPress={props.onPress}
       >
         {props.leadingSelection}
-        <View className="min-w-0 flex-1">
+        <View className={cn("min-w-0 flex-1", props.option.isUnavailable && "opacity-55")}>
           <View className="flex-row items-center gap-2">
             <Text
               className="min-w-0 shrink text-base font-t3-medium text-foreground"
@@ -92,9 +92,11 @@ export function ModelRowContent(
               </Text>
             ) : null}
             {props.option.isUnavailable ? (
-              <Text className="text-xs text-foreground">
-                {gt("Unavailable", { $context: "model cannot be used" })}
-              </Text>
+              <View className="rounded-md bg-subtle px-1.5 py-0.5">
+                <Text className="text-3xs font-t3-medium text-foreground-muted">
+                  {gt("Unavailable", { $context: "model cannot be used" })}
+                </Text>
+              </View>
             ) : null}
           </View>
           {props.option.subtitle ? (
@@ -135,31 +137,33 @@ export function ModelRowContent(
           />
         </Pressable>
       ) : null}
-      <Pressable
-        accessibilityLabel={
-          props.isFavorite
-            ? gt("Remove from favorites: {provider}, {model}", {
-                provider: props.option.providerLabel,
-                model: props.option.label,
-              })
-            : gt("Add to favorites: {provider}, {model}", {
-                provider: props.option.providerLabel,
-                model: props.option.label,
-              })
-        }
-        accessibilityRole="button"
-        accessibilityState={{ disabled: !props.favoritesLoaded, selected: props.isFavorite }}
-        className="min-h-[44px] min-w-[44px] items-center justify-center android:min-h-[48px] android:min-w-[48px]"
-        disabled={!props.favoritesLoaded}
-        onPress={props.onToggleFavorite}
-      >
-        <SymbolView
-          name={props.isFavorite ? "star.fill" : "star"}
-          size={18}
-          tintColorClassName={props.isFavorite ? "accent-icon" : "accent-icon-subtle"}
-          type="monochrome"
-        />
-      </Pressable>
+      {props.onToggleFavorite ? (
+        <Pressable
+          accessibilityLabel={
+            props.isFavorite
+              ? gt("Remove from favorites: {provider}, {model}", {
+                  provider: props.option.providerLabel,
+                  model: props.option.label,
+                })
+              : gt("Add to favorites: {provider}, {model}", {
+                  provider: props.option.providerLabel,
+                  model: props.option.label,
+                })
+          }
+          accessibilityRole="button"
+          accessibilityState={{ disabled: !props.favoritesLoaded, selected: props.isFavorite }}
+          className="min-h-[44px] min-w-[44px] items-center justify-center android:min-h-[48px] android:min-w-[48px]"
+          disabled={!props.favoritesLoaded}
+          onPress={props.onToggleFavorite}
+        >
+          <SymbolView
+            name={props.isFavorite ? "star.fill" : "star"}
+            size={18}
+            tintColorClassName={props.isFavorite ? "accent-icon" : "accent-icon-subtle"}
+            type="monochrome"
+          />
+        </Pressable>
+      ) : null}
     </View>
   );
 }

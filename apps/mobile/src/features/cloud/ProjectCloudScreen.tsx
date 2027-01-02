@@ -1,10 +1,18 @@
+import { useAtomValue } from "@effect/atom-react";
+import { ProviderDriverKind } from "@t3tools/contracts";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
-import { type StaticScreenProps, useIsFocused, useNavigation } from "@react-navigation/native";
-import { useGT, useMessages } from "gt-react-native";
+import {
+  StackActions,
+  type StaticScreenProps,
+  useIsFocused,
+  useNavigation,
+} from "@react-navigation/native";
+import { T, useGT, useMessages, Var } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Alert, AppState, Keyboard, Linking, Platform, Pressable, View } from "react-native";
 import Animated from "react-native-reanimated";
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { useComposerTextRole } from "../settings/appearance/useScaledTextRole";
 
 import {
@@ -12,6 +20,7 @@ import {
   type ComposerEditorHandle,
   type ComposerEditorSelection,
 } from "../../components/ComposerEditor";
+import { ComposerModelControl } from "../../components/ComposerModelControl";
 import {
   COMPOSER_BOTTOM_GUTTER,
   ComposerSurface,
@@ -22,8 +31,10 @@ import {
   useComposerTextStyle,
 } from "../../components/ComposerSurface";
 import { ComposerActionButton, ComposerInlineControl } from "../../components/ComposerToolbar";
-import { ProviderIcon } from "../../components/ProviderIcon";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { themeColorWithAlpha } from "../../lib/mobileTheme";
+import { environmentServerConfigsAtom } from "../../state/server";
+import { ConnectionStatusDot } from "../connection/ConnectionStatusDot";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import {
   ComposerDictationButton,
@@ -33,13 +44,12 @@ import {
 } from "../voice-input/ComposerDictationControl";
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
-import { invalidateCloudHistory, isRunning } from "./cloudHistory";
 import {
-  CloudModelPickerSheet,
-  DEFAULT_CLOUD_MODELS,
-  formatCloudEffortLabel,
-  shortCloudModelLabel,
-} from "./CloudModelPickerSheet";
+  setCloudComposerSettingsSnapshot,
+  type CloudComposerSettingsSnapshot,
+} from "./cloudComposerSession";
+import { invalidateCloudHistory, isRunning } from "./cloudHistory";
+import { buildCloudModelCatalog, resolveCloudEffortFromOptions } from "./cloudModelCatalog";
 import { DestinationMenu } from "./DestinationMenu";
 import type { Site } from "./destinations";
 import { AppBar } from "../../components/ui/AppBar";
@@ -65,15 +75,22 @@ import {
   type CloudTask,
 } from "./projectGateway";
 
-function Choice({
+const HEADING_PROJECT_SLOT = "\uE000";
+const CODEX_DRIVER = ProviderDriverKind.make("codex");
+
+function GroupedOptionRow({
   label,
+  description,
   checked,
   disabled,
+  isLast,
   onPress,
 }: {
   label: string;
+  description?: string;
   checked: boolean;
   disabled: boolean;
+  isLast: boolean;
   onPress: () => void;
 }) {
   return (
@@ -82,14 +99,25 @@ function Choice({
       accessibilityState={{ checked, disabled }}
       disabled={disabled}
       onPress={onPress}
-      className="min-h-[48px] flex-row items-center gap-3 rounded-xl bg-subtle px-3 py-2 active:opacity-70"
+      className={
+        isLast
+          ? "min-h-[56px] flex-row items-center gap-3 bg-grouped-card px-4 py-3 active:bg-subtle"
+          : "min-h-[56px] flex-row items-center gap-3 border-b border-border-subtle bg-grouped-card px-4 py-3 active:bg-subtle"
+      }
     >
-      <SymbolView
-        name={checked ? "checkmark.circle.fill" : "circle"}
-        size={20}
-        tintColorClassName={checked ? "accent-primary-text" : "accent-icon-muted"}
-      />
-      <Text className={disabled ? "flex-1 text-foreground-muted" : "flex-1"}>{label}</Text>
+      <View className={disabled ? "min-w-0 flex-1 gap-0.5 opacity-50" : "min-w-0 flex-1 gap-0.5"}>
+        <Text className="text-base font-t3-medium text-foreground">{label}</Text>
+        {description ? <Text className="text-xs text-foreground-muted">{description}</Text> : null}
+      </View>
+      {checked ? (
+        <SymbolView
+          name="checkmark"
+          size={16}
+          tintColorClassName="accent-icon"
+          type="monochrome"
+          weight="semibold"
+        />
+      ) : null}
     </Pressable>
   );
 }
@@ -170,6 +198,10 @@ export function CloudConversation(props: {
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const navigation = useNavigation();
+  const { themeVariables: materialTheme } = useAppearancePreferences();
+  const composerPanel = materialTheme["--color-composer-panel"];
+  const serverConfigs = useAtomValue(environmentServerConfigsAtom);
   const [id, setId] = useState(props.taskId);
   const [routeTaskId, setRouteTaskId] = useState(props.taskId);
   const [sent, setSent] = useState("");
@@ -195,7 +227,6 @@ export function CloudConversation(props: {
   const [selection, setSelection] = useState(props.initialDraft?.selection);
   const paths = selection ?? (project ? initialSelection(project) : []);
   const [options, setOptions] = useState(false);
-  const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [, requestCamera] = useCameraPermissions();
   const focused = useIsFocused();
@@ -222,17 +253,66 @@ export function CloudConversation(props: {
   const repo = project?.repository.split("/").at(-1);
   const blocked = busy || uncertain;
   const accountReady =
-    !account || project?.accounts?.some((a) => a.name === account && a.available);
+    !account || project?.accounts?.some((a) => a.name === account && a.available !== false);
 
-  const supportsOptions = Boolean(project?.models?.length);
-  const availableModels = supportsOptions ? project!.models! : DEFAULT_CLOUD_MODELS;
-  const selectedModelEntry = model
-    ? availableModels.find((entry) => entry.id === model)
-    : undefined;
-  const supportedEfforts = selectedModelEntry?.efforts ?? availableModels[0]?.efforts ?? [];
-  const effectiveEffort = effort && supportedEfforts.includes(effort) ? effort : "";
-  const modelLabel = shortCloudModelLabel(selectedModelEntry, gt);
-  const effortLabel = effectiveEffort ? formatCloudEffortLabel(effectiveEffort, gt) : "";
+  const cloudCatalog = project
+    ? buildCloudModelCatalog({
+        project,
+        serverConfigs,
+        selectedAccount: account,
+        selectedModel: model,
+        selectedEffort: effort,
+        resolve: messages,
+      })
+    : null;
+  const supportsOptions = cloudCatalog?.supportsOptions ?? false;
+  const effectiveEffort = cloudCatalog?.effectiveEffort ?? "";
+
+  const buildSettingsSnapshot = (): CloudComposerSettingsSnapshot | null => {
+    if (!cloudCatalog) return null;
+    return {
+      providerGroups: cloudCatalog.providerGroups,
+      selectedModel: cloudCatalog.selectedModelSelection,
+      prompt: draft,
+      optionDescriptors: cloudCatalog.optionDescriptors,
+      onPromptChange: changeDraft,
+      onSelectModel: (option) => {
+        const nextAccount = cloudCatalog.accountForInstanceId(option.selection.instanceId);
+        if (project?.accounts?.length) {
+          setAccount(nextAccount);
+        }
+        const nextModel = option.selection.model;
+        setModel(nextModel);
+        const pickedEntry = cloudCatalog.availableModels.find((entry) => entry.id === nextModel);
+        if (effort && pickedEntry && !pickedEntry.efforts.includes(effort)) {
+          setEffort("");
+        }
+      },
+      onUpdateOptionSelections: (selections) => {
+        const nextEffort = resolveCloudEffortFromOptions(selections);
+        setEffort(nextEffort);
+        if (nextEffort && cloudCatalog.effectiveModelId) {
+          setModel((current) => current || cloudCatalog.effectiveModelId);
+        }
+      },
+    };
+  };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the native ThreadSettings sheet route synchronized with live Cloud composer state
+  useEffect(() => {
+    const snapshot = buildSettingsSnapshot();
+    if (snapshot) {
+      setCloudComposerSettingsSnapshot(snapshot);
+    }
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the shared Cloud ThreadSettings snapshot when the Cloud conversation unmounts
+  useEffect(
+    () => () => {
+      setCloudComposerSettingsSnapshot(null);
+    },
+    [],
+  );
 
   const compactEditor = useCompactComposerEditor(
     bodyText,
@@ -247,7 +327,7 @@ export function CloudConversation(props: {
     readDraftMessage: () => latestDraft.current,
     selection: editorSelection,
     disabled: blocked || !project || !chat,
-    hidden: !focused || !project || !chat || modelPickerOpen,
+    hidden: !focused || !project || !chat,
     onChangeDraftMessage: changeDraft,
     onChangeSelection: setEditorSelection,
   });
@@ -390,7 +470,6 @@ export function CloudConversation(props: {
         setPatch(undefined);
         setSelection(undefined);
         setOptions(false);
-        setModelPickerOpen(false);
         changeDraft("");
         setAccount("");
         setModel("");
@@ -542,6 +621,7 @@ export function CloudConversation(props: {
               ...previous,
               tasks: data.tasks,
               ...(data.models ? { models: data.models } : {}),
+              ...(data.accounts ? { accounts: data.accounts } : {}),
             }
           : previous,
       );
@@ -564,50 +644,42 @@ export function CloudConversation(props: {
 
   const openOptions = () => {
     Keyboard.dismiss();
-    setModelPickerOpen(false);
     setOptions(true);
   };
   const openModelPicker = () => {
+    if (isSubmissionLocked) return;
     Keyboard.dismiss();
-    setModelPickerOpen(true);
+    const snapshot = buildSettingsSnapshot();
+    if (!snapshot) return;
+    setCloudComposerSettingsSnapshot(snapshot);
+    navigation.dispatch(StackActions.push("CloudThreadSettings"));
   };
 
   const modelControl = (
     <View className={compactEditor.isExpanded ? "min-w-0 shrink" : "shrink-0"}>
-      <ComposerInlineControl
-        accessibilityLabel={[
-          gt("Model and reasoning settings"),
-          selectedModelEntry?.name ?? gt("Codex default"),
-          effortLabel,
-        ]
-          .filter(Boolean)
-          .join(", ")}
+      <ComposerModelControl
         size={chrome.controlSize}
+        modelOption={cloudCatalog?.selectedModelOption ?? null}
+        selection={cloudCatalog?.selectedModelSelection ?? null}
+        provider={CODEX_DRIVER}
+        prompt={draft}
+        surfaceColor={composerPanel}
         disabled={isSubmissionLocked}
-        emphasized
-        renderIcon={(size) => <ProviderIcon provider="codex" size={size} />}
-        label={modelLabel}
         iconOnly={!compactEditor.isExpanded}
-        suffix={
-          effortLabel ? (
-            <Text
-              className={
-                chrome.usesLargeControls
-                  ? "text-sm text-foreground-muted"
-                  : "text-xs text-foreground-muted"
-              }
-              numberOfLines={1}
-            >
-              {effortLabel}
-            </Text>
-          ) : undefined
-        }
-        maxWidth="100%"
         className="h-[48px] min-w-[48px]"
         onPress={openModelPicker}
       />
     </View>
   );
+
+  const headingParts = gt("What should we build in {project}?", {
+    project: HEADING_PROJECT_SLOT,
+  }).split(HEADING_PROJECT_SLOT);
+  const headingBefore = headingParts[0] ?? "";
+  const headingAfter = headingParts[1] ?? "";
+  const headingBreak = headingBefore.trimEnd().lastIndexOf(" ");
+  const headingFirstLine = headingBreak < 0 ? headingBefore : headingBefore.slice(0, headingBreak);
+  const headingLead = headingBreak < 0 ? "" : headingBefore.slice(headingBreak + 1);
 
   return (
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
@@ -719,49 +791,74 @@ export function CloudConversation(props: {
               )}
             </View>
           ) : project && options ? (
-            <View className="gap-3">
-              <Text className="text-foreground-muted">
-                {gt("Choose up to {count} files.", { count: project.max_files })}
-              </Text>
-              {project.files.map((path) => (
-                <Choice
-                  key={path}
-                  label={path}
-                  checked={paths.includes(path)}
-                  disabled={busy || (!paths.includes(path) && paths.length >= project.max_files)}
-                  onPress={() => {
-                    setSelection(
-                      paths.includes(path) ? paths.filter((p) => p !== path) : [...paths, path],
-                    );
-                  }}
-                />
-              ))}
-              {project.accounts?.length ? (
-                <View className="gap-1">
-                  <Text className="font-t3-medium">{gt("Account")}</Text>
-                  <Choice
-                    label={gt("Automatic")}
-                    checked={!account}
-                    disabled={busy}
-                    onPress={() => setAccount("")}
-                  />
-                  {project.accounts.map((a) => (
-                    <Choice
-                      key={a.name}
-                      label={a.name}
-                      checked={account === a.name}
-                      disabled={busy || !a.available}
-                      onPress={() => setAccount(a.name)}
+            <View className="gap-5">
+              <View className="gap-2">
+                <Text className="px-1 text-sm font-t3-medium text-foreground-muted">
+                  {gt("Choose up to {count} files.", { count: project.max_files })}
+                </Text>
+                <View className="overflow-hidden rounded-2xl bg-grouped-card">
+                  {project.files.map((path, index) => (
+                    <GroupedOptionRow
+                      key={path}
+                      label={path}
+                      checked={paths.includes(path)}
+                      disabled={
+                        busy || (!paths.includes(path) && paths.length >= project.max_files)
+                      }
+                      isLast={index === project.files.length - 1}
+                      onPress={() => {
+                        setSelection(
+                          paths.includes(path) ? paths.filter((p) => p !== path) : [...paths, path],
+                        );
+                      }}
                     />
                   ))}
                 </View>
+              </View>
+              {project.accounts?.length ? (
+                <View className="gap-2">
+                  <Text className="px-1 text-sm font-t3-medium text-foreground-muted">
+                    {gt("Account")}
+                  </Text>
+                  <View className="overflow-hidden rounded-2xl bg-grouped-card">
+                    <GroupedOptionRow
+                      label={gt("Automatic")}
+                      description={gt("Uses any signed-in VPS account with remaining quota")}
+                      checked={!account}
+                      disabled={busy}
+                      isLast={false}
+                      onPress={() => setAccount("")}
+                    />
+                    {project.accounts.map((a, index) => (
+                      <GroupedOptionRow
+                        key={a.name}
+                        label={a.name}
+                        description={
+                          a.available === false
+                            ? gt("Not signed in or limit reached on VPS · Unavailable for Cloud")
+                            : gt("Signed in on VPS (CLI)")
+                        }
+                        checked={account === a.name}
+                        disabled={busy || a.available === false}
+                        isLast={index === project.accounts!.length - 1}
+                        onPress={() => setAccount(a.name)}
+                      />
+                    ))}
+                  </View>
+                </View>
               ) : null}
-              <Button
-                label={gt("Disconnect project")}
-                tone="text"
-                disabled={busy}
-                onPress={disconnect}
-              />
+              <View className="overflow-hidden rounded-2xl bg-grouped-card">
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy}
+                  onPress={disconnect}
+                  className="min-h-[52px] items-center justify-center bg-grouped-card px-4 py-3 active:bg-subtle disabled:opacity-50"
+                >
+                  <Text className="text-base font-t3-medium text-danger-foreground">
+                    {gt("Disconnect project")}
+                  </Text>
+                </Pressable>
+              </View>
               <Button
                 fullWidth
                 tone="primary"
@@ -806,17 +903,67 @@ export function CloudConversation(props: {
               </View>
             </View>
           ) : project ? (
-            <View className="items-center gap-2">
-              <Text className="text-center text-2xl font-t3-medium tracking-tight">
-                {gt("What should we work on?")}
-              </Text>
-              <ComposerInlineControl
-                icon="folder"
-                label={repo ?? project.repository}
+            <View className="items-center gap-6 px-2" testID="cloud-draft-hero">
+              <View className="w-full items-center gap-1.5">
+                <Text className="text-center text-2xl font-t3-medium tracking-tight text-foreground">
+                  {headingFirstLine}
+                </Text>
+                <View className="max-w-full flex-row items-center justify-center">
+                  <Text className="text-2xl font-t3-medium tracking-tight text-foreground">
+                    {headingLead}
+                  </Text>
+                  <Pressable
+                    accessibilityHint={gt("Opens project files and options")}
+                    accessibilityLabel={repo ?? project.repository}
+                    accessibilityRole="button"
+                    disabled={isSubmissionLocked}
+                    onPress={openOptions}
+                    className="min-h-[48px] min-w-[48px] max-w-[250px] justify-center active:opacity-65"
+                  >
+                    <View className="border-b border-foreground-muted">
+                      <Text
+                        className="text-2xl font-t3-medium tracking-tight text-foreground"
+                        numberOfLines={1}
+                      >
+                        {repo ?? project.repository}
+                      </Text>
+                    </View>
+                  </Pressable>
+                  <Text className="text-2xl font-t3-medium tracking-tight text-foreground">
+                    {headingAfter}
+                  </Text>
+                </View>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt("Codex Cloud project options")}
+                disabled={isSubmissionLocked}
                 onPress={openOptions}
-                maxWidth="100%"
-                className="h-[48px] min-w-[48px]"
-              />
+                className="min-h-[48px] flex-row items-center gap-1.5 rounded-xl px-3 py-2 active:opacity-65"
+              >
+                <SymbolView
+                  name="cloud"
+                  size={13}
+                  tintColorClassName="accent-icon-muted"
+                  type="monochrome"
+                />
+                <Text className="shrink text-sm text-foreground-muted" numberOfLines={1}>
+                  <T>
+                    on <Var>{gt("Codex Cloud")}</Var>
+                  </T>
+                </Text>
+                <SymbolView
+                  name="chevron.right"
+                  size={11}
+                  tintColorClassName="accent-icon-muted"
+                  type="monochrome"
+                />
+                <ConnectionStatusDot
+                  state={uncertain ? "error" : "connected"}
+                  pulse={false}
+                  size={6}
+                />
+              </Pressable>
             </View>
           ) : null}
           {!patch && !options && (id || uncertainSubmit || notice) && !busy ? (
@@ -828,8 +975,21 @@ export function CloudConversation(props: {
         </ScreenScrollView>
         <View
           className="px-[12px]"
-          style={{ paddingTop: 6, paddingBottom: bottomInset + COMPOSER_BOTTOM_GUTTER }}
+          style={{
+            paddingTop: 6,
+            paddingBottom: bottomInset + COMPOSER_BOTTOM_GUTTER,
+            backgroundColor:
+              Platform.OS === "android" ? themeColorWithAlpha(composerPanel, 1) : undefined,
+          }}
         >
+          <View
+            className={
+              Platform.OS === "android"
+                ? "hidden"
+                : "absolute inset-0 bg-linear-to-b from-screen/0 via-screen/60 to-screen/90"
+            }
+            pointerEvents="none"
+          />
           {chat ? (
             <View className="relative w-full">
               {dictationLevelFloats ? (
@@ -868,12 +1028,12 @@ export function CloudConversation(props: {
                     props.onSelect(value);
                   }}
                 />
-                {project && (!paths.length || project.accounts?.length) ? (
+                {project && (!paths.length || !accountReady) ? (
                   <View className="min-w-0 shrink">
                     <ComposerInlineControl
                       icon="slider.horizontal.3"
                       label={!paths.length ? gt("Choose files") : account || gt("Automatic")}
-                      tone={!paths.length || !accountReady ? "warning" : undefined}
+                      tone="warning"
                       onPress={openOptions}
                       disabled={isSubmissionLocked}
                       maxWidth="100%"
@@ -1037,22 +1197,6 @@ export function CloudConversation(props: {
           ) : null}
         </View>
       </View>
-      {project ? (
-        <CloudModelPickerSheet
-          open={modelPickerOpen}
-          models={availableModels}
-          supportsOptions={supportsOptions}
-          model={model}
-          effort={effectiveEffort}
-          accounts={project.accounts}
-          account={account}
-          busy={isSubmissionLocked}
-          onSelectModel={setModel}
-          onSelectEffort={setEffort}
-          onSelectAccount={setAccount}
-          onClose={() => setModelPickerOpen(false)}
-        />
-      ) : null}
     </KeyboardAvoidingView>
   );
 }

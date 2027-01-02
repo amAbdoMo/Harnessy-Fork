@@ -148,11 +148,12 @@ function adjacentModelPickerProvider(input: {
   entries: ReadonlyArray<ProviderInstanceEntry>;
   selectedInstanceId: ProviderInstanceId | "favorites";
   direction: 1 | -1;
+  showFavorites: boolean;
   disabledInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
   selectableUnavailableInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
 }) {
   const providers: Array<ProviderInstanceId | "favorites"> = [
-    "favorites",
+    ...(input.showFavorites ? (["favorites"] as const) : []),
     ...input.entries
       .filter(
         (entry) =>
@@ -371,6 +372,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   /** Closes the list column, inside the popup's fixed height. */
   listFooter?: ReactNode;
   onAddProvider?: () => void;
+  showFavorites?: boolean;
+  dimmedInstanceIds?: ReadonlySet<ProviderInstanceId>;
+  getDimmedInstanceTooltip?: (entry: ProviderInstanceEntry) => string;
+  getInstanceNotice?: (entry: ProviderInstanceEntry) => string | null;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -386,6 +391,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     onRequestClose,
     onOpenProviderSetup,
   } = props;
+  const showFavorites = props.showFavorites ?? true;
   const [searchQuery, setSearchQuery] = useState("");
   const modelListRef = useRef<LegendListRef | null>(null);
   const pickerContentRef = useRef<HTMLDivElement>(null);
@@ -439,6 +445,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const [selectedInstanceId, setSelectedInstanceId] = useState<ProviderInstanceId | "favorites">(
     () => {
       if (
+        !showFavorites ||
         props.lockedProvider !== null ||
         activeInstanceHasSelectableUnavailableModel ||
         activeInstanceNeedsSetup
@@ -810,6 +817,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
 
   const selectedEntry =
     selectedInstanceId === "favorites" ? undefined : entryByInstanceId.get(selectedInstanceId);
+  const selectedInstanceNotice =
+    !isSearching && selectedEntry ? (props.getInstanceNotice?.(selectedEntry) ?? null) : null;
   const providerSetupEntries =
     !isSearching && canOpenProviderSetup
       ? instanceEntries.filter(
@@ -922,6 +931,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         entries: sidebarInstanceEntries,
         selectedInstanceId,
         direction: command === "modelPicker.nextProvider" ? 1 : -1,
+        showFavorites,
         disabledInstanceIds: lockedDisabledInstanceIds,
         selectableUnavailableInstanceIds,
       });
@@ -984,7 +994,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             onSelectInstance={handleSelectInstance}
             onFocusSearch={focusSearchInput}
             instanceEntries={sidebarInstanceEntries}
-            showFavorites
+            showFavorites={showFavorites}
+            {...(props.dimmedInstanceIds ? { dimmedInstanceIds: props.dimmedInstanceIds } : {})}
+            {...(props.getDimmedInstanceTooltip
+              ? { getDimmedInstanceTooltip: props.getDimmedInstanceTooltip }
+              : {})}
             {...(props.onAddProvider ? { onAddProvider: props.onAddProvider } : {})}
             {...(selectableUnavailableInstanceIds ? { selectableUnavailableInstanceIds } : {})}
             {...(lockedDisabledInstanceIds
@@ -1144,6 +1158,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               onTouchStart={(e) => e.stopPropagation()}
             />
 
+            {selectedInstanceNotice ? (
+              <p className="shrink-0 border-b border-border/70 px-3 py-2 text-xs leading-snug text-muted-foreground">
+                {selectedInstanceNotice}
+              </p>
+            ) : null}
+
             <ModelPickerList
               listRef={modelListRef}
               itemKeys={filteredItemKeys}
@@ -1238,6 +1258,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     unavailable={model.isUnavailable === true}
                     jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
                     disabledReason={disabledReason}
+                    showFavoriteButton={showFavorites}
                     onToggleFavorite={toggleFavorite}
                   />
                 );

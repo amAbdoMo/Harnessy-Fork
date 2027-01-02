@@ -1,14 +1,14 @@
-import { ComposerSurface } from "./ComposerSurface";
-import type {
-  EnvironmentId,
-  HarnessyCloudModel,
-  HarnessyCloudTurn,
-  HarnessyRequest,
-  HarnessyResult,
-  ProjectId,
-  ThreadToolOverrides,
+import { useAtomValue } from "@effect/atom-react";
+import {
+  ProviderDriverKind,
+  type EnvironmentId,
+  type HarnessyCloudTurn,
+  type HarnessyRequest,
+  type HarnessyResult,
+  type ProjectId,
+  type ThreadToolOverrides,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import {
   ArrowUpIcon,
   CheckIcon,
@@ -20,15 +20,24 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { randomUUID } from "../../lib/utils";
+import { cn, randomUUID } from "../../lib/utils";
 import { SpeechTextField, TextFieldSpeechControls } from "../../speech/useTextFieldSpeech";
-import { OpenAI } from "../Icons";
+import { environmentServerConfigsAtom } from "../../state/server";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Input } from "../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Textarea } from "../ui/textarea";
 import { ComposerControl } from "./ComposerControl";
+import { ComposerEffortColumn, describeComposerEffort } from "./ComposerModelEffort";
+import { ComposerSurface } from "./ComposerSurface";
+import { ProviderModelPicker } from "./ProviderModelPicker";
+import type { TraitsSelectionInput } from "./TraitsPicker";
+import {
+  buildDesktopCloudModelCatalog,
+  DEFAULT_CLOUD_MODELS,
+  resolveCloudEffortFromOptions,
+} from "./cloudModelCatalog";
 import { invalidateVpsCloudTasks } from "./useVpsCloudTasks";
 
 type Bridge = (input: HarnessyRequest) => Promise<HarnessyResult>;
@@ -37,83 +46,8 @@ const shaLabel = "SHA-256";
 const dev = "dev_abdom_me";
 const live = "abdo_mohamed";
 const defaultProfile = { id: "default", name: "Codex Cloud" };
-const DEFAULT_CLOUD_MODELS: readonly HarnessyCloudModel[] = [
-  {
-    id: "gpt-6.3-astra",
-    name: "GPT-6.3-Astra",
-    efforts: ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"],
-    defaultEffort: "low",
-  },
-  {
-    id: "gpt-6.2-astra",
-    name: "GPT-6.2-Astra",
-    efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
-    defaultEffort: "low",
-  },
-  {
-    id: "gpt-6.2-sol",
-    name: "GPT-6.2-Sol",
-    efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
-    defaultEffort: "medium",
-  },
-  {
-    id: "gpt-6.1-terra",
-    name: "GPT-6.1 Terra",
-    efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
-    defaultEffort: "low",
-  },
-  {
-    id: "gpt-6.1-sol",
-    name: "GPT-6.1-Sol",
-    efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
-    defaultEffort: "medium",
-  },
-  {
-    id: "gpt-6-astra",
-    name: "GPT-6-Astra",
-    efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
-    defaultEffort: "low",
-  },
-  {
-    id: "gpt-6-sol",
-    name: "GPT-6-Sol",
-    efforts: ["low", "medium", "high", "xhigh", "max", "ultra"],
-    defaultEffort: "medium",
-  },
-  {
-    id: "gpt-6-luna",
-    name: "GPT-6-Luna",
-    efforts: ["low", "medium", "high", "xhigh", "max"],
-    defaultEffort: "medium",
-  },
-  {
-    id: "gpt-5.6-luna",
-    name: "GPT-5.6-Luna",
-    efforts: ["low", "medium", "high", "xhigh", "max"],
-    defaultEffort: "medium",
-  },
-];
-
-function formatCloudEffortLabel(effort: string, gt: ReturnType<typeof useGT>): string {
-  switch (effort) {
-    case "low":
-      return gt("Low");
-    case "medium":
-      return gt("Medium");
-    case "high":
-      return gt("High");
-    case "xhigh":
-      return gt("Extra High");
-    case "max":
-      return gt("Max");
-    case "ultra":
-      return gt("Ultra");
-    case "persistent":
-      return gt("Persistent");
-    default:
-      return effort;
-  }
-}
+const CODEX_DRIVER = ProviderDriverKind.make("codex");
+const MODEL_TRIGGER_STATES = "data-popup-open:bg-accent data-popup-open:text-foreground";
 
 function siteTools(tools: ThreadToolOverrides | undefined, site: string) {
   const servers = { ...tools?.mcpServers };
@@ -412,6 +346,8 @@ function CloudComposer({
   bridge: Bridge;
 }) {
   const gt = useGT();
+  const messages = useMessages();
+  const serverConfigs = useAtomValue(environmentServerConfigsAtom);
   const adding = profile.id === "codex" || profile.id === "vps";
   const [name, setName] = useState("");
   const [credential, setCredential] = useState("");
@@ -449,10 +385,40 @@ function CloudComposer({
     (limits.models?.length ? limits.models : data.models?.length ? data.models : undefined) ??
     DEFAULT_CLOUD_MODELS;
   const canSelectModel = !vps || data.supportsOptions !== false;
-  const selectedModelMeta =
-    availableModels.find((entry) => entry.id === model) ?? availableModels[0];
-  const supportedEfforts = selectedModelMeta?.efforts ?? ["low", "medium", "high", "xhigh"];
-  const effectiveEffort = effort && supportedEfforts.includes(effort) ? effort : "";
+
+  const cloudCatalog = buildDesktopCloudModelCatalog({
+    vps,
+    canSelectModel,
+    models: availableModels,
+    ...(data.accounts ? { accounts: data.accounts } : {}),
+    selectedAccount: account,
+    selectedModel: model,
+    selectedEffort: effort,
+    serverConfigs,
+    resolve: messages,
+  });
+  const effectiveEffort = cloudCatalog.effectiveEffort;
+
+  const cloudTraitsInput: TraitsSelectionInput | null =
+    canSelectModel && cloudCatalog.activeProviderModels.length > 0
+      ? {
+          provider: CODEX_DRIVER,
+          instanceId: cloudCatalog.activeInstanceId,
+          models: cloudCatalog.activeProviderModels,
+          model: cloudCatalog.activeModelSlug,
+          modelOptions: cloudCatalog.activeModelOptions,
+          allowPromptInjectedEffort: false,
+          onModelOptionsChange: (nextOptions) => {
+            const nextEffort = resolveCloudEffortFromOptions(nextOptions);
+            setEffort(nextEffort);
+            if (nextEffort && cloudCatalog.effectiveModelId) {
+              setModel((current) => current || cloudCatalog.effectiveModelId);
+            }
+          },
+        }
+      : null;
+  const effortDisplay = describeComposerEffort(cloudTraitsInput, "label", "sm", messages);
+
   const inTimeline =
     !!current &&
     thread?.turns.some((turn) => turn.task === current.id && turn.profile === profile.id);
@@ -702,13 +668,47 @@ function CloudComposer({
     );
   }
   const approved = preview.decision === "approved";
+  const sendLabel = vps ? gt("Queue on VPS") : gt("Send to Codex Cloud");
+  const modelPicker = (
+    <ProviderModelPicker
+      environmentId={null}
+      activeInstanceId={cloudCatalog.activeInstanceId}
+      model={cloudCatalog.activeModelSlug}
+      lockedProvider={null}
+      instanceEntries={cloudCatalog.instanceEntries}
+      modelOptionsByInstance={cloudCatalog.modelOptionsByInstance}
+      size="sm"
+      popupAlign="end"
+      isComposerOwned
+      disabled={busy}
+      showFavorites={false}
+      dimmedInstanceIds={cloudCatalog.dimmedInstanceIds}
+      getDimmedInstanceTooltip={cloudCatalog.getDimmedInstanceTooltip}
+      getInstanceNotice={cloudCatalog.getInstanceNotice}
+      getModelDisabledReason={cloudCatalog.getModelDisabledReason}
+      triggerClassName={cn("group/model-trigger min-w-13", MODEL_TRIGGER_STATES)}
+      triggerSuffix={effortDisplay.suffix}
+      triggerDetail={effortDisplay.detail}
+      effortColumn={
+        cloudTraitsInput ? <ComposerEffortColumn traits={cloudTraitsInput} /> : undefined
+      }
+      onInstanceModelChange={(instanceId, nextModel) => {
+        if (vps && data.accounts?.length) {
+          setAccount(cloudCatalog.accountForInstanceId(instanceId));
+        }
+        setModel(nextModel);
+        const picked = availableModels.find((entry) => entry.id === nextModel);
+        if (effort && picked && !picked.efforts.includes(effort)) {
+          setEffort("");
+        }
+      }}
+    />
+  );
+
   const body = (
-    <div
-      className="relative z-10 max-h-[48dvh] space-y-2 overflow-auto rounded-2xl p-3"
-      aria-busy={busy}
-    >
+    <div className="relative z-10 max-h-[52dvh] overflow-auto rounded-2xl" aria-busy={busy}>
       {adding ? (
-        <div className="space-y-2">
+        <div className="space-y-2 p-3">
           {profile.id === "codex" ? (
             <>
               <Input
@@ -750,7 +750,7 @@ function CloudComposer({
         </div>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-border/50 px-3 py-1.5">
             <Menu>
               <MenuTrigger
                 disabled={busy}
@@ -795,16 +795,39 @@ function CloudComposer({
                 {forget ? gt("Confirm removal from PC") : gt("Forget")}
               </Button>
             )}
+            {vps && !current && (
+              <div className="ms-auto flex flex-wrap items-center gap-1.5">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void act("head")}
+                >
+                  {gt("Get latest commit")}
+                </Button>
+                {revision ? (
+                  <code className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-muted-foreground">
+                    {revision.slice(0, 8)}
+                  </code>
+                ) : null}
+              </div>
+            )}
           </div>
           {current && (
-            <div className={vps ? "space-y-2" : "flex flex-wrap items-center gap-2"}>
+            <div
+              className={
+                vps
+                  ? "space-y-2 border-b border-border/50 px-4 py-2.5"
+                  : "flex flex-wrap items-center gap-2 border-b border-border/50 px-4 py-2.5"
+              }
+            >
               {current.answer && !inTimeline && (
                 <div className="max-h-48 overflow-auto whitespace-pre-wrap text-sm wrap-anywhere">
                   {current.answer}
                 </div>
               )}
               {vps && (
-                <p className="wrap-anywhere">
+                <p className="text-muted-foreground wrap-anywhere">
                   {[
                     current.status,
                     current.model,
@@ -834,7 +857,7 @@ function CloudComposer({
                   <pre className="max-h-44 overflow-auto rounded-lg bg-muted p-2">
                     {preview.patch}
                   </pre>
-                  <p className="font-mono wrap-anywhere">
+                  <p className="font-mono text-muted-foreground wrap-anywhere">
                     {shaLabel} {preview.sha}
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -911,62 +934,39 @@ function CloudComposer({
           {data.tasks && (!vps || !current) && (
             <>
               {vps ? (
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => void act("head")}
-                    >
-                      {gt("Get latest commit")}
-                    </Button>
-                    <code className="wrap-anywhere">{revision}</code>
-                    {!!data.accounts?.length && (
-                      <Menu>
-                        <MenuTrigger disabled={busy} render={<ComposerControl size="xs" />}>
-                          {account || gt("Automatic account")}
-                          <ChevronDownIcon />
-                        </MenuTrigger>
-                        <MenuPopup>
-                          <MenuItem onClick={() => setAccount("")}>
-                            {gt("Automatic account")}
-                          </MenuItem>
-                          {data.accounts.map((a) => (
-                            <MenuItem
-                              key={a.name}
-                              disabled={!a.available}
-                              onClick={() => setAccount(a.name)}
-                            >
-                              {a.name}
-                            </MenuItem>
-                          ))}
-                        </MenuPopup>
-                      </Menu>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-3">
-                    {data.files?.map((path) => (
-                      <label className="flex items-center gap-1 wrap-anywhere" key={path}>
-                        <input
-                          type="checkbox"
-                          checked={paths.includes(path)}
-                          disabled={
-                            busy || (!paths.includes(path) && paths.length >= (data.maxFiles ?? 1))
+                data.files?.length ? (
+                  <div className="flex flex-wrap items-center gap-1.5 border-b border-border/50 px-3 py-2">
+                    {data.files.map((path) => {
+                      const checked = paths.includes(path);
+                      const fileDisabled =
+                        busy || (!checked && paths.length >= (data.maxFiles ?? 1));
+                      return (
+                        <button
+                          key={path}
+                          type="button"
+                          role="checkbox"
+                          aria-checked={checked}
+                          disabled={fileDisabled}
+                          onClick={() =>
+                            setPaths(checked ? paths.filter((p) => p !== path) : [...paths, path])
                           }
-                          onChange={(e) =>
-                            setPaths(
-                              e.target.checked ? [...paths, path] : paths.filter((p) => p !== path),
-                            )
-                          }
-                        />
-                        {path}
-                      </label>
-                    ))}
+                          className={cn(
+                            "inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs transition-colors",
+                            checked
+                              ? "border-foreground/30 bg-accent text-foreground"
+                              : "border-border/70 bg-transparent text-muted-foreground hover:text-foreground",
+                            fileDisabled && "cursor-not-allowed opacity-45",
+                          )}
+                        >
+                          {checked ? <CheckIcon className="size-3 shrink-0" aria-hidden /> : null}
+                          <span className="max-w-52 truncate">{path}</span>
+                        </button>
+                      );
+                    })}
                   </div>
-                </div>
+                ) : null
               ) : (
-                <>
+                <div className="space-y-0.5 px-4 pt-2.5">
                   <p
                     role={limits.error || limits.blocked ? "alert" : undefined}
                     className={
@@ -988,79 +988,12 @@ function CloudComposer({
                       )}
                     </p>
                   )}
-                </>
+                </div>
               )}
               {(() => {
-                const modelPickerLabel = [
-                  model
-                    ? (availableModels.find((entry) => entry.id === model)?.name ?? model)
-                    : gt("Codex default"),
-                  effectiveEffort ? formatCloudEffortLabel(effectiveEffort, gt) : "",
-                ]
-                  .filter(Boolean)
-                  .join(" · ");
-                const modelPicker = canSelectModel ? (
-                  <Menu>
-                    <MenuTrigger
-                      disabled={busy}
-                      aria-label={gt("Cloud model and reasoning")}
-                      render={<ComposerControl size="xs" className="max-w-60" />}
-                    >
-                      <OpenAI className="size-3.5 shrink-0" aria-hidden="true" />
-                      <span className="truncate">{modelPickerLabel}</span>
-                      <ChevronDownIcon />
-                    </MenuTrigger>
-                    <MenuPopup align="start" side="top" width="content">
-                      <MenuItem
-                        onClick={() => {
-                          setModel("");
-                          setEffort("");
-                        }}
-                      >
-                        <OpenAI className="size-3.5 shrink-0" aria-hidden="true" />
-                        <span className="flex-1">{gt("Codex default")}</span>
-                        {!model && <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" />}
-                      </MenuItem>
-                      {availableModels.map((entry) => (
-                        <MenuItem
-                          key={entry.id}
-                          onClick={() => {
-                            setModel(entry.id);
-                            if (effort && !entry.efforts.includes(effort)) setEffort("");
-                          }}
-                        >
-                          <OpenAI className="size-3.5 shrink-0" aria-hidden="true" />
-                          <span className="flex-1">{entry.name}</span>
-                          {model === entry.id && (
-                            <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" />
-                          )}
-                        </MenuItem>
-                      ))}
-                      {supportedEfforts.length > 0 && (
-                        <>
-                          <MenuSeparator />
-                          <MenuItem onClick={() => setEffort("")}>
-                            <span className="flex-1">{gt("Default effort")}</span>
-                            {!effectiveEffort && (
-                              <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" />
-                            )}
-                          </MenuItem>
-                          {supportedEfforts.map((level) => (
-                            <MenuItem key={level} onClick={() => setEffort(level)}>
-                              <span className="flex-1">{formatCloudEffortLabel(level, gt)}</span>
-                              {effectiveEffort === level && (
-                                <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" />
-                              )}
-                            </MenuItem>
-                          ))}
-                        </>
-                      )}
-                    </MenuPopup>
-                  </Menu>
-                ) : null;
                 const renderComposer = (speechControls?: ReactNode, freezesEditor = false) => (
                   <>
-                    <div className="text-sm">
+                    <div className="px-4 pt-3.5 pb-2 text-sm sm:pt-4">
                       <Textarea
                         ref={textareaRef}
                         unstyled
@@ -1084,9 +1017,8 @@ function CloudComposer({
                         onChange={(e) => setText(e.target.value)}
                       />
                     </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                        {modelPicker}
+                    <div className="flex min-w-0 flex-nowrap items-center justify-between gap-2 px-2 pb-2">
+                      <div className="flex min-w-0 items-center gap-1">
                         <Button
                           size="xs"
                           variant="ghost"
@@ -1096,16 +1028,23 @@ function CloudComposer({
                           {gt("Copy local draft text")}
                         </Button>
                       </div>
-                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <div className="flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-1.5">
+                        {modelPicker}
                         {speechControls}
-                        <Button
-                          size="xs"
-                          disabled={cannotSend || freezesEditor}
-                          onClick={() => void act("send")}
+                        <SharedTooltipTrigger
+                          label={sendLabel}
+                          render={
+                            <button
+                              type="button"
+                              aria-label={sendLabel}
+                              disabled={cannotSend || freezesEditor}
+                              onClick={() => void act("send")}
+                              className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-message-action text-message-action-foreground transition-colors hover:bg-message-action-hover disabled:cursor-not-allowed disabled:opacity-64"
+                            />
+                          }
                         >
-                          {!vps && <ArrowUpIcon />}
-                          {vps ? gt("Queue on VPS") : gt("Send to Codex Cloud")}
-                        </Button>
+                          <ArrowUpIcon className="size-4" aria-hidden="true" />
+                        </SharedTooltipTrigger>
                       </div>
                     </div>
                   </>
@@ -1137,19 +1076,21 @@ function CloudComposer({
         </>
       )}
       {uncertain && (
-        <Button
-          size="xs"
-          variant="outline"
-          onClick={() => {
-            setUncertain(false);
-            setNotice("");
-          }}
-        >
-          {gt("I checked Cloud history")}
-        </Button>
+        <div className="px-3 pb-2">
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => {
+              setUncertain(false);
+              setNotice("");
+            }}
+          >
+            {gt("I checked Cloud history")}
+          </Button>
+        </div>
       )}
       {(busy || notice) && (
-        <p role="status" className="wrap-anywhere">
+        <p role="status" className="px-4 pb-2.5 text-muted-foreground wrap-anywhere">
           {busy ? gt("Working…") : notice}
         </p>
       )}

@@ -20,6 +20,7 @@ export function ComposerModelControl(props: {
   readonly disabled?: boolean;
   readonly size?: "regular" | "large";
   readonly iconOnly?: boolean;
+  readonly className?: string;
   readonly onPress: () => void;
 }) {
   const gt = useGT();
@@ -115,6 +116,7 @@ export function ComposerModelControl(props: {
         ) : undefined
       }
       maxWidth="100%"
+      className={props.className}
       onPress={props.onPress}
     />
   );
